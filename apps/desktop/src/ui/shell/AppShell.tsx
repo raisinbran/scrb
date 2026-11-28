@@ -102,11 +102,6 @@ export function AppShell({ screenId, onSelectScreen, children }: AppShellProps) 
           />
         </div>
         <div className={styles.workspaceFrame}>
-          <NoticeStack className={styles.notices}>
-            <SharedLibraryNotice />
-            {screenId !== 'live' && <PrivacyBanner />}
-            <ModelsNotice />
-          </NoticeStack>
           {screenId !== 'live' && screenId !== 'recordings' && <TeachingToast />}
           <OpenNotificationSettings.Provider value={openNotificationSettings}>
             <main
@@ -124,6 +119,11 @@ export function AppShell({ screenId, onSelectScreen, children }: AppShellProps) 
               {children}
             </main>
           </OpenNotificationSettings.Provider>
+          <NoticeStack className={styles.notices}>
+            <SharedLibraryNotice />
+            {screenId !== 'live' && <PrivacyBanner />}
+            <ModelsNotice />
+          </NoticeStack>
         </div>
       </div>
     </div>

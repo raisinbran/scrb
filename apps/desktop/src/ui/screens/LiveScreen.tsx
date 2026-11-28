@@ -162,25 +162,6 @@ export function LiveScreen() {
           <LevelMeters active={status === 'recording'} />
         </div>
       </div>
-      <LiveAlerts
-        health={health}
-        lag={lag}
-        active={active}
-        device={device}
-        error={error}
-        onUseDevice={(chosen) => {
-          if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
-          setDevice(null);
-        }}
-        onDismissDevice={() => setDevice(null)}
-        onClearError={() => setError(null)}
-      >
-        <PrivacyBanner />
-        {status === 'idle' && lastMeetingId && (
-          <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
-        )}
-      </LiveAlerts>
-      <TeachingToast />
       {meetingId ? (
         <TranscriptView
           key={meetingId}
@@ -216,6 +197,25 @@ export function LiveScreen() {
           )}
         </div>
       )}
+      <LiveAlerts
+        health={health}
+        lag={lag}
+        active={active}
+        device={device}
+        error={error}
+        onUseDevice={(chosen) => {
+          if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
+          setDevice(null);
+        }}
+        onDismissDevice={() => setDevice(null)}
+        onClearError={() => setError(null)}
+      >
+        <PrivacyBanner />
+        {status === 'idle' && lastMeetingId && (
+          <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+        )}
+      </LiveAlerts>
+      <TeachingToast />
     </div>
   );
 }

@@ -221,12 +221,13 @@ describe('Recordings', () => {
       expect(screen.getByRole('tab', { name: 'Transcript' })).toBeTruthy();
     });
 
-    it('anchors the banner inside the transcript panel, never over the header or tabs', async () => {
+    it('docks the notice under the panel, so nothing above it moves', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
       const banner = screen.getByText(/Processing final transcript\. Text may change/);
-      const panel = document.getElementById('meeting-panel');
-      expect(panel?.contains(banner)).toBe(true);
+      const panel = document.getElementById('meeting-panel') as HTMLElement;
+      expect(panel.contains(banner)).toBe(false);
+      expect(panel.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.getByRole('tablist', { name: 'Meeting' }).contains(banner)).toBe(false);
       expect(document.querySelector('header')?.contains(banner)).toBe(false);
     });
@@ -1388,14 +1389,15 @@ describe('Recordings', () => {
       expect(await button('Generate Summary')).toBeTruthy();
     });
 
-    it('puts summary notices below the summary bar, so the bar never moves', async () => {
+    it('docks summary notices under the panel with the meeting ones', async () => {
       renderScreen();
       await openTab(/Weekly project sync/, 'Summary');
       const action = await screen.findByRole('button', { name: 'Regenerate' });
       const strip = action.closest('[data-type="notice"]') as HTMLElement;
       expect(strip).not.toBeNull();
-      const bar = document.querySelector('[class*="summaryBar"]') as HTMLElement;
-      expect(bar.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const panel = document.getElementById('meeting-panel') as HTMLElement;
+      expect(panel.contains(strip)).toBe(false);
+      expect(panel.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('flags an outdated summary and its warnings', async () => {

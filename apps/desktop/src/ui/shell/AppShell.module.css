@@ -17,7 +17,7 @@
   min-height: 0;
 }
 
-/* Holds the app-level notice strips above the workspace; they take their own row and nudge it. */
+/* Holds the workspace and, docked under it, the app-level notice strips: a strip only shrinks the workspace from the bottom. */
 .workspaceFrame {
   display: flex;
   flex: 1;
@@ -27,7 +27,7 @@
 }
 
 .notices {
-  padding: var(--space-card-gap) var(--space-card-gap) 0;
+  padding: 0 var(--space-card-gap) var(--space-card-gap);
   background: var(--color-surface);
 }
 

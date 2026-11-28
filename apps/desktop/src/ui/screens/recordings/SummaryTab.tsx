@@ -1,6 +1,7 @@
-import { NoticeStack, NoticeStrip } from '../../components/Notices.tsx';
+import { NoticeStrip } from '../../components/Notices.tsx';
 import { noteOptionalDismiss, useNotificationEnabled } from '../../lib/notification-prefs.ts';
 import { Button } from '../../components/Button.tsx';
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import type {
   ActionItem,
@@ -415,15 +416,15 @@ function LengthToggle({
 interface SummaryTabProps {
   meeting: MeetingDetail;
   defaultLength: SummaryLength;
-  /** The detail view's own notice strips; they share one stack with the summary's. */
-  notices?: ReactNode;
+  /** The detail view's docked notice stack: summary strips join it so all share one width and edge. */
+  noticeSlot?: HTMLElement | null;
   onPlay(ms: number): void;
 }
 
 /** Meetings whose outdated-summary banner was dismissed; it stays gone until the app restarts. */
 const outdatedDismissals = new Set<string>();
 
-export function SummaryTab({ meeting, defaultLength, notices, onPlay }: SummaryTabProps) {
+export function SummaryTab({ meeting, defaultLength, noticeSlot, onPlay }: SummaryTabProps) {
   const backend = useBackend();
   const openModels = useOpenModels();
   const meetingId = meeting.id;
@@ -518,7 +519,6 @@ export function SummaryTab({ meeting, defaultLength, notices, onPlay }: SummaryT
           if (generating) {
             return (
               <>
-                <NoticeStack>{notices}</NoticeStack>
                 <div role="status" className={styles.generating}>
                   <p className={styles.fileName}>
                     {progress ? SUMMARY_STAGE_LABELS[progress.stage] : 'Generating the summary'}
@@ -534,7 +534,6 @@ export function SummaryTab({ meeting, defaultLength, notices, onPlay }: SummaryT
           if (doc.state === 'notGenerated') {
             return (
               <>
-                <NoticeStack>{notices}</NoticeStack>
                 <div className={styles.generating}>
                   <p className={styles.fileName}>No summary yet</p>
                   {!summaryModelMissing && (
@@ -608,10 +607,7 @@ export function SummaryTab({ meeting, defaultLength, notices, onPlay }: SummaryT
                   </button>
                 )}
               </div>
-              <NoticeStack>
-                {notices}
-                {banners}
-              </NoticeStack>
+              {noticeSlot && createPortal(banners, noticeSlot)}
               <section className={styles.summarySection}>
                 {sections ? (
                   sections.map((section) => (

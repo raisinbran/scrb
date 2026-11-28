@@ -530,6 +530,7 @@ function LoadedDetail(props: LoadedDetailProps) {
   const tipsOn = useNotificationEnabled('tips');
   const [hintShown, setHintShown] = useState(() => readStored<boolean>(HINT_KEY) !== true);
   const [placed, setPlaced] = useState(false);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
   const [recoveredSeen, setRecoveredSeen] = useState(false);
   const [processingDismissed, setProcessingDismissed] = useState(false);
   const [fontPx, setFontPx] = useState(settings.transcriptFontPx);
@@ -826,7 +827,6 @@ function LoadedDetail(props: LoadedDetailProps) {
         aria-labelledby={`meeting-tab-${tab}`}
         className={styles.panel}
       >
-        {tab !== 'Summary' && <NoticeStack className={styles.panelNotices}>{notices}</NoticeStack>}
         <Toast message={undoState.error} role="alert" />
         <Toast message={copyError} role="alert" onGone={() => setCopyError(null)} />
         <Toast
@@ -864,13 +864,15 @@ function LoadedDetail(props: LoadedDetailProps) {
           <SummaryTab
             meeting={meeting}
             defaultLength={settings.summaryDefaultLength}
-            notices={notices}
+            noticeSlot={noticeSlot}
             onPlay={playback.play}
           />
         )}
         {tab === 'Speakers' && <MeetingSpeakersTab meetingId={meetingId} onChanged={onChanged} />}
         {tab === 'Audio' && <AudioTab meeting={meeting} onOpenAudio={() => openFolder('audio')} />}
       </div>
+
+      <NoticeStack stackRef={setNoticeSlot}>{notices}</NoticeStack>
 
       {!live && (
         <div className={styles.playerRow}>

@@ -28,10 +28,24 @@ describe('notice strips and toasts', () => {
     expect(rule(notices, '.toast')).toMatch(/background: var\(--color-toast\)/);
   });
 
-  it('puts the app-level strips above the workspace in their own row', () => {
+  it('docks the app-level strips under the workspace, which shrinks from the bottom', () => {
     const frame = rule(css('shell/AppShell.module.css'), '.workspaceFrame');
     expect(frame).toMatch(/flex-direction: column/);
     expect(css('shell/AppShell.module.css')).not.toMatch(/position: absolute/);
+    const shell = readFileSync(join(__dirname, 'shell/AppShell.tsx'), 'utf8');
+    expect(shell.indexOf('<NoticeStack')).toBeGreaterThan(shell.indexOf('</main>'));
+  });
+
+  it('docks Live and meeting strips after the content, never before it', () => {
+    const live = readFileSync(join(__dirname, 'screens/LiveScreen.tsx'), 'utf8');
+    expect(live.indexOf('<LiveAlerts')).toBeGreaterThan(live.indexOf('<TranscriptView'));
+    const detail = readFileSync(
+      join(__dirname, 'screens/recordings/MeetingDetailView.tsx'),
+      'utf8',
+    );
+    const stack = detail.indexOf('<NoticeStack');
+    expect(stack).toBeGreaterThan(detail.indexOf('id="meeting-panel"'));
+    expect(stack).toBeLessThan(detail.indexOf('styles.playerRow'));
   });
 });
 

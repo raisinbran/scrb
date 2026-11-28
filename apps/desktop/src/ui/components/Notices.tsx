@@ -1,20 +1,26 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { DismissButton } from './DismissButton.tsx';
 import styles from './Notices.module.css';
 
 /**
  * Holds notice and alert strips in the page flow, one width and one left edge, with no height of its
- * own when empty. Put it directly below a screen's control bar, never above it, so a strip that
- * appears nudges the content and never the controls.
+ * own when empty. Dock it at the bottom edge of the content area, after the scrolling content, so a
+ * strip that appears only shrinks that content from the bottom: nothing above it ever moves.
  */
 export function NoticeStack({
   children,
   className,
+  stackRef,
 }: {
   children?: ReactNode;
   className?: string | undefined;
+  stackRef?: Ref<HTMLDivElement>;
 }) {
-  return <div className={[styles.stack, className].filter(Boolean).join(' ')}>{children}</div>;
+  return (
+    <div ref={stackRef} className={[styles.stack, className].filter(Boolean).join(' ')}>
+      {children}
+    </div>
+  );
 }
 
 interface StripAction {
