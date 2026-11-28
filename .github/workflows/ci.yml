@@ -87,6 +87,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run check:register
+      - run: npm run check:gate-status
       - run: npm run build -w @scrb/summary
       - name: Test
         run: npm test
