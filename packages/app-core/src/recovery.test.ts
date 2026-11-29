@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunk } from './chunk-fixture.ts';
-import { lateStartNsFor, readPages, sealAudio, type TrackName } from './recovery.ts';
+import {
+  lateStartNsFor,
+  readPages,
+  readSealedGaps,
+  sealAudio,
+  type TrackName,
+} from './recovery.ts';
 
 const dead = async () => false;
 const SECOND = 1_000_000_000;
@@ -401,15 +407,50 @@ describe('sealAudio', () => {
     ]);
   });
 
-  it('does not call a silent whole-computer track lost', async () => {
+  it('marks nothing when a whole-computer track heard silence and stopped cleanly', async () => {
     put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
     mkdirSync(join(audio, 'meeting'));
     events([{ event: 'open', wholeComputer: true, seq: 1 }, stopEvent(2 * SECOND)]);
     const { outcome, gaps } = await sealAudio(audio, dead);
     expect(outcome).toBe('ready');
+    expect(gaps).toEqual([]);
+  });
+
+  it('still warns about a silent whole-computer track after a crash', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
+    mkdirSync(join(audio, 'meeting'));
+    events([{ event: 'open', wholeComputer: true, seq: 1 }]);
+    const { gaps } = await sealAudio(audio, dead);
     expect(gaps).toEqual([
       { kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND },
     ]);
+  });
+
+  it('still warns about a silent whole-computer track after a worker restart', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
+    mkdirSync(join(audio, 'meeting'));
+    events([
+      { event: 'open', wholeComputer: true, seq: 1 },
+      { event: 'restart', atNs: 1 * SECOND, seq: 2 },
+      stopEvent(2 * SECOND),
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.filter((gap) => gap.track === 'meeting')).not.toEqual([]);
+  });
+
+  it('drops the old warning when reading a meeting sealed before this rule', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
+    mkdirSync(join(audio, 'meeting'));
+    events([{ event: 'open', wholeComputer: true, seq: 1 }, stopEvent(2 * SECOND)]);
+    await sealAudio(audio, dead);
+    const path = join(audio, 'meeting', 'chunks.json');
+    const sealed = JSON.parse(readFileSync(path, 'utf8'));
+    sealed.gaps = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
+    writeFileSync(path, JSON.stringify(sealed));
+    expect(readSealedGaps(audio, 2 * SECOND)).toEqual([]);
+    sealed.endedBy = 'crash';
+    writeFileSync(path, JSON.stringify(sealed));
+    expect(readSealedGaps(audio, 2 * SECOND)).toHaveLength(1);
   });
 
   it.each(['device', 'serviceRestarted'])(

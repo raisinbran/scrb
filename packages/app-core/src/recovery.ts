@@ -257,6 +257,21 @@ function restartTimes(audioDir: string): number[] {
 
 const MIN_GAP_NS = 2_000_000;
 
+/**
+ * A whole-computer meeting track that stopped cleanly with no restart and no chunks at all heard
+ * silence: a failed open, device loss or crash would show as a restart, a failed-stream chunk or
+ * no clean stop. Nothing was lost, so nothing is marked.
+ */
+function isHealthySilence(
+  track: TrackName,
+  value: { chunks?: unknown[]; endedBy?: 'stop' | 'crash' },
+  restarted: boolean,
+): boolean {
+  return (
+    track === 'meeting' && value.chunks?.length === 0 && value.endedBy === 'stop' && !restarted
+  );
+}
+
 // A planned chunk rollover leaves a few tens of milliseconds between chunks: 32 ms, the only
 // figure measured (a real meeting), is inaudible. 50 ms leaves headroom without hiding a
 // truncated chunk tail. A gap that small between two rollover chunks is not a loss; any other
@@ -409,10 +424,17 @@ export function readSealedGaps(audioDir: string, endNs: number): AudioSpan[] {
     track: 'both',
     ...span,
   }));
+  const restarted = restartTimes(audioDir).length > 0;
   for (const track of TRACKS) {
     const path = join(audioDir, track, 'chunks.json');
     if (!existsSync(path)) continue;
-    gaps.push(...(JSON.parse(readFileSync(path, 'utf8')) as SealedTrack).gaps);
+    const sealed = JSON.parse(readFileSync(path, 'utf8')) as SealedTrack;
+    // Meetings sealed before `isHealthySilence` existed carry its false warning; judge them again.
+    gaps.push(
+      ...sealed.gaps.filter(
+        (gap) => !(gap.kind === 'possiblyMissing' && isHealthySilence(track, sealed, restarted)),
+      ),
+    );
   }
   return gaps.sort((a, b) => a.startNs - b.startNs);
 }
@@ -464,6 +486,15 @@ export async function sealAudio(
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
     if (track === 'meeting' && wholeComputer) {
+      if (
+        isHealthySilence(
+          track,
+          { chunks: value.chunks, endedBy: stopped ? 'stop' : 'crash' },
+          restarts.length > 0,
+        )
+      ) {
+        found.length = 0;
+      }
       for (const gap of found) {
         // A silent computer sends nothing, but a dead worker or stream's time is known to be lost.
         const workerDown = restarts.some((at) => gap.startNs <= at && at <= gap.endNs);
