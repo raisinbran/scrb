@@ -1,4 +1,4 @@
-import { YOU_ID, type FinalTranscript } from '@scrb/transcription';
+import { isMicVoiceId, YOU_ID, type FinalTranscript } from '@scrb/transcription';
 import { errorFields, type Library, type VoiceEntry } from '@scrb/storage';
 import {
   APPROVED_EMBEDDING_SHA256,
@@ -34,6 +34,7 @@ export async function saveFinalVoices(
       const norm = Math.hypot(...vector);
       if (
         voice.id === YOU_ID ||
+        isMicVoiceId(voice.id) ||
         vector.length === 0 ||
         !(norm > 0) ||
         !Number.isFinite(norm) ||

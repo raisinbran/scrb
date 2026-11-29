@@ -1,0 +1,342 @@
+import {
+  assignSpeakers,
+  dot,
+  relabelClusters,
+  unit,
+  type RawCluster,
+  type Span,
+} from './speakers.js';
+import type { RawSegment } from './sherpa.js';
+import type { FinalSpeaker } from './types.js';
+
+/**
+ * Kill switch for separating voices on the microphone track
+ * (docs/plans/mic-track-speaker-separation-20261128.md, slice 1).  Off: every mic word is "You".
+ */
+export const MIC_SEPARATION = false;
+
+export const MIC_UNSURE_ID = 'mic-unsure';
+export const MIC_UNSURE_LABEL = 'Speaker ?';
+
+/** Mic-derived voices stay out of voices.json, profile matching and learning. */
+export const isMicVoiceId = (id: string): boolean => id.startsWith('mic-');
+
+export const MIC_RULES = {
+  /** Split line to You, and the AMI-validated short-merge line. */
+  micSplitLine: 0.4,
+  mergeLine: 0.7,
+  minSpeakerMs: 30_000,
+  shortSpeakerMs: 10_000,
+  /** A cluster with less of its time under kept words than this is room bleed, not a voice. */
+  minCoverage: 0.5,
+  /** A short voice needs this many stretches of at least `stretchMs`. */
+  minStretches: 2,
+  stretchMs: 1500,
+  micEchoLine: 0.6,
+  echoOverlap: 0.6,
+  ambiguousOverlap: 0.3,
+  micRecoverLine: 0.4,
+  micMargin: 0.15,
+  shortTurnMinMs: 400,
+  shortTurnMaxMs: 1500,
+  shortTurnGapMs: 700,
+  /** The sidecar needs this much audio to embed (scrb-sherpa.cpp). */
+  embedFloorMs: 1000,
+} as const;
+
+export interface MicWord {
+  startMs: number;
+  endMs: number;
+}
+
+export interface MicShortTurn {
+  /** Indices into the kept mic words, first to last. */
+  first: number;
+  last: number;
+  /** Seconds, padded to the sidecar's embedding floor. */
+  start: number;
+  end: number;
+}
+
+/** Runs of kept mic words 0.4 to 1.5 s long: the candidates for rule 1b. */
+export function micShortTurns(words: readonly MicWord[]): MicShortTurn[] {
+  const out: MicShortTurn[] = [];
+  let first = 0;
+  const flush = (last: number): void => {
+    const start = words[first]!.startMs;
+    const end = words[last]!.endMs;
+    const len = end - start;
+    if (len < MIC_RULES.shortTurnMinMs || len > MIC_RULES.shortTurnMaxMs) return;
+    const pad = Math.max(0, MIC_RULES.embedFloorMs - len) / 2;
+    const from = Math.max(0, start - pad);
+    out.push({
+      first,
+      last,
+      start: from / 1000,
+      end: (from + Math.max(len, MIC_RULES.embedFloorMs)) / 1000,
+    });
+  };
+  for (let i = 1; i < words.length; i++) {
+    if (words[i]!.startMs - words[i - 1]!.endMs > MIC_RULES.shortTurnGapMs) {
+      flush(i - 1);
+      first = i;
+    }
+  }
+  if (words.length > 0) flush(words.length - 1);
+  return out;
+}
+
+export interface MicDecisionInput {
+  raw: RawSegment[];
+  embedded: { segment: RawSegment; vector: number[] }[];
+  /** Kept (non-echo) mic words, in the order they will be stored. */
+  words: readonly MicWord[];
+  /** Embeddings of `micShortTurns(words)`, same order; null where none came back. */
+  shortTurnVectors?: readonly (number[] | null)[];
+  meeting?: { speakers: readonly FinalSpeaker[]; spans: readonly Span[] };
+  /** Meeting speakers already numbered; extra mic voices continue the numbering. */
+  meetingSpeakerCount: number;
+}
+
+export interface MicDiagnostics {
+  micClustersBefore: number;
+  micClustersAfter: number;
+  micClusterSecondsBefore: string;
+  micClosestSimilarity: number;
+  micUncertainWords: number;
+}
+
+export interface MicDecision {
+  /** One speaker id per kept word. */
+  ids: string[];
+  /** Extra mic voices (not You), without embeddings so nothing can reach voices.json. */
+  speakers: FinalSpeaker[];
+  diagnostics: MicDiagnostics;
+}
+
+const overlapMs = (a0: number, a1: number, b0: number, b1: number): number =>
+  Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+
+function coveredMs(seg: RawSegment, words: readonly MicWord[]): number {
+  const s = seg.start * 1000;
+  const e = seg.end * 1000;
+  let sum = 0;
+  for (const w of words) {
+    if (w.endMs < s) continue;
+    if (w.startMs > e) break;
+    sum += overlapMs(s, e, w.startMs, w.endMs);
+  }
+  return sum;
+}
+
+function joinSeconds(ms: number[]): string {
+  return [...ms]
+    .sort((a, b) => b - a)
+    .map((v) => Math.round(v / 1000))
+    .join(':')
+    .slice(0, 64);
+}
+
+/**
+ * Pure decision for the mic track.  Returns null when no second voice is established, in which
+ * case the caller keeps today's all-"You" result exactly.
+ */
+export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
+  const { raw, embedded, words } = input;
+  if (words.length === 0 || raw.length === 0) return null;
+  const R = MIC_RULES;
+
+  interface C extends RawCluster {
+    total: number;
+    sum: number[] | null;
+    stretches: number;
+  }
+  const clusters = new Map<number, C>();
+  for (const s of raw) {
+    const cov = coveredMs(s, words);
+    const c = clusters.get(s.speaker) ?? {
+      raw: s.speaker,
+      speechMs: 0,
+      embedding: null,
+      embeddedSegments: 0,
+      total: 0,
+      sum: null,
+      stretches: 0,
+    };
+    c.total += (s.end - s.start) * 1000;
+    c.speechMs += cov;
+    if (cov >= R.stretchMs) c.stretches++;
+    clusters.set(s.speaker, c);
+  }
+  const bleed = new Set<number>();
+  for (const c of clusters.values()) if (c.speechMs < R.minCoverage * c.total) bleed.add(c.raw);
+  for (const { segment, vector } of embedded) {
+    const c = clusters.get(segment.speaker);
+    if (!c) continue;
+    const weight = segment.end - segment.start;
+    c.sum ??= vector.map(() => 0);
+    for (let i = 0; i < vector.length; i++) c.sum[i]! += vector[i]! * weight;
+    c.embeddedSegments++;
+  }
+  for (const c of clusters.values()) if (c.sum) c.embedding = unit(c.sum);
+
+  const live = [...clusters.values()].filter((c) => !bleed.has(c.raw));
+  const map = relabelClusters(live, {
+    minSpeakerMs: R.minSpeakerMs,
+    shortSpeakerMs: R.shortSpeakerMs,
+    shortMergeLine: R.micSplitLine,
+    mergeLine: R.mergeLine,
+  });
+  const groupsByIndex = new Map<number, C[]>();
+  for (const c of live) {
+    const i = map.get(c.raw) ?? 0;
+    groupsByIndex.set(i, [...(groupsByIndex.get(i) ?? []), c]);
+  }
+  const centroid = (cs: C[]): number[] | null => {
+    const sum = cs.reduce<number[] | null>((acc, c) => {
+      if (!c.embedding) return acc;
+      const v = c.embedding.map((x) => (x * c.speechMs) / 1000);
+      return acc ? acc.map((x, i) => x + v[i]!) : v;
+    }, null);
+    return sum ? unit(sum) : null;
+  };
+  const youIdx = 0;
+  const youCentroid = centroid(groupsByIndex.get(youIdx) ?? []);
+
+  const meetingSpeakers = input.meeting?.speakers.filter((s) => s.embedding) ?? [];
+  const status = new Map<number, 'voice' | 'you' | 'unsure'>();
+  const centroids = new Map<number, number[]>();
+  if (youCentroid) centroids.set(youIdx, youCentroid);
+  for (const [idx, cs] of groupsByIndex) {
+    if (idx === youIdx) continue;
+    const speechMs = cs.reduce((s, c) => s + c.speechMs, 0);
+    const stretches = cs.reduce((s, c) => s + c.stretches, 0);
+    const v = centroid(cs);
+    const sim = v && youCentroid ? dot(v, youCentroid) : 1;
+    const established =
+      !!v &&
+      sim < R.micSplitLine &&
+      (speechMs >= R.minSpeakerMs || (speechMs >= R.shortSpeakerMs && stretches >= R.minStretches));
+    if (!established) {
+      status.set(idx, 'you');
+      continue;
+    }
+    // Time-aligned bleed rule: similarity alone never discards a voice.
+    let echoSim = -1;
+    let overlap = 0;
+    for (const m of meetingSpeakers) {
+      const ms = dot(v, m.embedding!);
+      if (ms <= echoSim) continue;
+      echoSim = ms;
+      let total = 0;
+      let both = 0;
+      for (const c of cs) {
+        for (const s of raw) {
+          if (s.speaker !== c.raw) continue;
+          const a = s.start * 1000;
+          const b = s.end * 1000;
+          total += b - a;
+          for (const sp of input.meeting!.spans) {
+            if (sp.speakerId === m.id) both += overlapMs(a, b, sp.startMs, sp.endMs);
+          }
+        }
+      }
+      overlap = total > 0 ? both / total : 0;
+    }
+    if (echoSim >= R.micEchoLine && overlap >= R.echoOverlap) status.set(idx, 'you');
+    else if (
+      (echoSim >= R.micSplitLine && echoSim < R.micEchoLine && overlap >= R.ambiguousOverlap) ||
+      (echoSim >= R.micEchoLine && overlap >= R.ambiguousOverlap && overlap < R.echoOverlap)
+    )
+      status.set(idx, 'unsure');
+    else {
+      status.set(idx, 'voice');
+      centroids.set(idx, v);
+    }
+  }
+  const voiceIdx = [...status].filter(([, s]) => s === 'voice').map(([i]) => i);
+  const diagBase = {
+    micClustersBefore: clusters.size,
+    micClusterSecondsBefore: joinSeconds([...clusters.values()].map((c) => c.speechMs)),
+    micClosestSimilarity: closest([...centroids.values()]),
+  };
+  if (voiceIdx.length === 0) return null;
+
+  // Ids by size, biggest first.
+  const size = (i: number): number => groupsByIndex.get(i)!.reduce((s, c) => s + c.speechMs, 0);
+  voiceIdx.sort((a, b) => size(b) - size(a));
+  const idOf = new Map<number, string>([[youIdx, 'you']]);
+  voiceIdx.forEach((i, k) => idOf.set(i, `mic-${k + 1}`));
+  for (const [i, s] of status) {
+    if (s === 'you') idOf.set(i, 'you');
+    else if (s === 'unsure') idOf.set(i, MIC_UNSURE_ID);
+  }
+  const spans: Span[] = raw
+    .filter((s) => !bleed.has(s.speaker))
+    .map((s) => ({
+      startMs: Math.round(s.start * 1000),
+      endMs: Math.round(s.end * 1000),
+      speakerId: idOf.get(map.get(s.speaker) ?? youIdx) ?? 'you',
+    }))
+    .sort((a, b) => a.startMs - b.startMs);
+  const ids = assignSpeakers([...words], spans, 'you');
+
+  // Rule 1b: short turns folded into You are compared with every established voice.
+  const turns = micShortTurns(words);
+  const idByCentroid = [...centroids.keys()].map((i) => [idOf.get(i)!, centroids.get(i)!] as const);
+  turns.forEach((t, k) => {
+    const v = input.shortTurnVectors?.[k];
+    if (!v) return;
+    let all = true;
+    for (let i = t.first; i <= t.last; i++) if (ids[i] !== 'you') all = false;
+    if (!all) return;
+    const ranked = idByCentroid
+      .map(([id, c]) => [id, dot(v, c)] as const)
+      .sort((a, b) => b[1] - a[1]);
+    const best = ranked[0];
+    const second = ranked[1];
+    const pick =
+      best && best[1] >= R.micRecoverLine && (!second || best[1] - second[1] >= R.micMargin)
+        ? best[0]
+        : MIC_UNSURE_ID;
+    for (let i = t.first; i <= t.last; i++) ids[i] = pick;
+  });
+
+  const ms = new Map<string, number>();
+  words.forEach((w, i) => ms.set(ids[i]!, (ms.get(ids[i]!) ?? 0) + (w.endMs - w.startMs)));
+  const speakers: FinalSpeaker[] = [];
+  voiceIdx.forEach((_, k) => {
+    const id = `mic-${k + 1}`;
+    if (!ms.has(id)) return;
+    speakers.push({
+      id,
+      label: `Speaker ${Math.max(input.meetingSpeakerCount, 1) + 1 + k}`,
+      speechMs: ms.get(id)!,
+      embeddingSegments: 0,
+    });
+  });
+  if (ms.has(MIC_UNSURE_ID)) {
+    speakers.push({
+      id: MIC_UNSURE_ID,
+      label: MIC_UNSURE_LABEL,
+      speechMs: ms.get(MIC_UNSURE_ID)!,
+      embeddingSegments: 0,
+    });
+  }
+  return {
+    ids,
+    speakers,
+    diagnostics: {
+      ...diagBase,
+      micClustersAfter: 1 + voiceIdx.length,
+      micUncertainWords: ids.filter((i) => i === MIC_UNSURE_ID).length,
+    },
+  };
+}
+
+function closest(vs: number[][]): number {
+  let best = -1;
+  for (let i = 0; i < vs.length; i++)
+    for (let j = i + 1; j < vs.length; j++) best = Math.max(best, dot(vs[i]!, vs[j]!));
+  return Math.round(best * 100) / 100;
+}
