@@ -299,6 +299,16 @@ export function diagnose(m: AgendaMeeting, r: TwoPassResult): PassDiagnosis {
 }
 
 export interface DecisionDiag {
+  /** Claim, reference and evidence text per kept ok decision. Invented meetings only; never write this for real data. */
+  texts: {
+    claim: string;
+    reference: string;
+    evidence: string;
+    value: string;
+    sim: number;
+    cos: number;
+    credited: boolean;
+  }[];
   /** Gold decisions with an evidence line. */
   gold: number;
   /** Pass 1 span covers the evidence line. */
@@ -350,6 +360,7 @@ export async function decisionDiag(
     notCredited: { claimTextBelowTau: 0, citationNotSupported: 0, otherFactCheckOrAssignment: 0 },
     topicRight: 0,
     rows: [],
+    texts: [],
   };
   const credited = new Set(pair.filter((g) => g >= 0));
   const cite = (c: { from: number; to: number } | null | undefined) =>
@@ -390,6 +401,15 @@ export async function decisionDiag(
       supp(cover) ? 1 : 0,
       credited.has(cover.i) ? 1 : 0,
     ]);
+    out.texts.push({
+      claim: cover.f.text,
+      reference: g.f.text,
+      evidence: m.lines[line - 1]?.text ?? '',
+      value: g.f.value ?? '',
+      sim: +s.toFixed(3),
+      cos: +cos.toFixed(3),
+      credited: pair[g.i]! >= 0,
+    });
   });
   return out;
 }
