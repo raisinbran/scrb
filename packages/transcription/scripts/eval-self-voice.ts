@@ -9,7 +9,7 @@
 //   mixbuild <split> <count> <seed>             two-voice mixes with the owner's own enrolment series
 //   mixdump <id>                                sidecar run on one mix
 //   mixscore <dir> <speechSec> [rules]          tests 2, 4 and 6 numbers
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SherpaWorker, decideMicSpeakers, unit, type MicWord } from '../src/index.js';
 import {
@@ -57,13 +57,31 @@ const rulesArg = (a: string | undefined): Record<string, number> =>
   a ? (JSON.parse(a) as Record<string, number>) : {};
 const seriesOf = (meeting: string): string => meeting.slice(0, 6);
 
-/** Enrolment: speech turns of 1.5 s or more from the enrolment window, up to `speechSec` of it. */
+const enrolManifest = JSON.parse(readFileSync(join(base, 'enrol-manifest.json'), 'utf8')) as {
+  series: string;
+  ch: number;
+  start: number;
+  end: number;
+  speech: number;
+}[];
+
+/** Enrolment: speech turns of 1.5 s or more from the speaker's best 5 minutes of meeting a, up to `speechSec` of it. */
 async function enroll(meetingA: string, ch: number, speechSec: number): Promise<void> {
-  const s = sliceOf(meetingA, ch);
+  const e = enrolManifest.find((x) => x.series === seriesOf(meetingA) && x.ch === ch);
+  if (!e || e.speech < 30) {
+    console.log(
+      JSON.stringify({
+        enrolled: `${meetingA}.${ch}`,
+        skipped: 'under 30 s of speech in meeting a',
+      }),
+    );
+    return;
+  }
+  const path = join(base, 'enrol-slices', `${meetingA}.Headset-${ch}.${e.start}-${e.end}.wav`);
   const words = windowWords(
     loadWords(annDir, meetingA, CHANNEL_LETTER[ch]!),
-    s.start * 1000,
-    s.end * 1000,
+    e.start * 1000,
+    e.end * 1000,
   );
   const turns = turnsOf(words).filter((t) => t.endMs - t.startMs >= 1500);
   const spans: { start: number; end: number }[] = [];
@@ -77,7 +95,7 @@ async function enroll(meetingA: string, ch: number, speechSec: number): Promise<
     got += endMs - startMs;
   }
   const w = await SherpaWorker.start(tools, models, 2);
-  const vectors = await w.embedSpans(s.path, spans);
+  const vectors = await w.embedSpans(path, spans);
   await w.close();
   const sum: number[] = [];
   let used = 0;
@@ -88,6 +106,15 @@ async function enroll(meetingA: string, ch: number, speechSec: number): Promise<
     used += wgt;
     v.forEach((x, k) => (sum[k] = (sum[k] ?? 0) + x * wgt));
   });
+  if (used < 30) {
+    console.log(
+      JSON.stringify({
+        enrolled: `${meetingA}.${ch}`,
+        skipped: `only ${used.toFixed(1)} s embedded`,
+      }),
+    );
+    return;
+  }
   const out = join(base, 'enroll', `${meetingA}.${ch}.${speechSec}.json`);
   mkdirSync(join(base, 'enroll'), { recursive: true });
   writeFileSync(out, JSON.stringify({ vector: unit(sum), speechSec: used }));
@@ -155,6 +182,8 @@ function selfSingle(
     const [meeting, chStr] = f.split('.') as [string, string];
     const ch = Number(chStr);
     const ownerCh = absent ? chans[(ch + 1) % 4]! : ch;
+    const ownerFile = join(base, 'enroll', `${seriesOf(meeting)}a.${ownerCh}.${speechSec}.json`);
+    if (!existsSync(ownerFile)) continue;
     const d = readDump(join(dir, f));
     const r = labelShare(d, enrolOf(seriesOf(meeting), ownerCh, speechSec), rules);
     rows.push({ you: r.youShare, extra: r.extraShare });
