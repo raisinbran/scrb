@@ -208,8 +208,17 @@ function selfSingle(
 
 function mixbuild(split: string, count: number, seed: number): void {
   const rand = rng(seed);
-  const own = manifest.filter((m) => m.split === split && m.meeting.endsWith('b'));
-  const guestSrc = manifest.filter((m) => m.split === split && m.meeting.endsWith('c'));
+  const own = manifest.filter(
+    (m) =>
+      m.split === split &&
+      m.meeting.endsWith('b') &&
+      existsSync(sliceOf(m.meeting, m.ch).path) &&
+      existsSync(join(base, 'enroll', `${seriesOf(m.meeting)}a.${m.ch}.45.json`)),
+  );
+  const guestSrc = manifest.filter(
+    (m) =>
+      m.split === split && m.meeting.endsWith('c') && existsSync(sliceOf(m.meeting, m.ch).path),
+  );
   const shares = [0.1, 0.25, 0.5, 0.6, 0.8];
   const windowMs = 300_000;
   const dir = join(base, 'mixes');
