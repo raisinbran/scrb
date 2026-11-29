@@ -148,7 +148,10 @@ async function dump(
   const t0 = Date.now();
   const w = await SherpaWorker.start(tools, models, threads);
   const t1 = Date.now();
-  const raw = await w.diarizeFile(wav, OVERSPLIT_THRESHOLD);
+  const raw = await w.diarizeFile(
+    wav,
+    Number(process.env['SCRB_MIC_THRESHOLD'] ?? OVERSPLIT_THRESHOLD),
+  );
   const t2 = Date.now();
   const spans = embeddingSpans(raw);
   const vectors = await w.embedSpans(wav, spans);
@@ -384,7 +387,7 @@ if (cmd === 'dump') {
 } else if (cmd === 'mixbuild') {
   mixbuild(args[0]!, Number(args[1]), Number(args[2]));
 } else if (cmd === 'mixdump') {
-  const dir = join(root, 'mixes');
+  const dir = process.env['SCRB_MIC_MIXDIR'] ?? join(root, 'mixes');
   await dump(
     join(dir, `${args[0]}.wav`),
     join(dir, `${args[0]}.json`),
