@@ -1,4 +1,4 @@
-### A-1245 — 2026-11-28 — Claude — Usage meter not read at task start (third repeat), and incident not filed at the time
+### A-1246 — 2026-11-28 — Claude — Usage meter not read at task start (third repeat), and incident not filed at the time
 
 - **Agent:** Claude (Sonnet 5.5, Mac desktop app)
 - **Attribution:** Confirmed self-induced: the start-of-task get_usage reading required by AGENTS.md was skipped again on the handoff-docs PR; the incident was also left unfiled in the same turn until the owner asked.
