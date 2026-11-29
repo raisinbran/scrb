@@ -287,3 +287,42 @@ describe('enrolled owner voice (pure, invented embeddings)', () => {
     expect(d.ids.at(-1)).toBe('mic-1');
   });
 });
+
+describe('enrolled owner voice: short turns', () => {
+  // Owner 0-60 s on voice A, guest 60-100 s on voice B, then a short turn after a gap.
+  function base(shortVector: number[]) {
+    const own = seg(0, 60, 0);
+    const guest = seg(60, 100, 1);
+    const w = [
+      ...words(0, 100_000),
+      { text: 'ok', startMs: 104_000, endMs: 104_800, confidence: 1 },
+    ];
+    return {
+      raw: [own, guest],
+      embedded: [emb(own, [1, 0]), emb(guest, [0, 1])],
+      words: w,
+      shortTurnVectors: [shortVector],
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    };
+  }
+  const last = (r: ReturnType<typeof decideMicSpeakers>) => r!.ids.at(-1);
+
+  it('is off by default (centroid rule unchanged)', () => {
+    expect(last(decideMicSpeakers(base([0.1, 0.99])))).toBe('mic-1');
+  });
+
+  it('gives a turn close to the self voice to You, even if folded elsewhere', () => {
+    expect(last(decideMicSpeakers({ ...base([0.9, 0.1]), rules: { selfShortLine: 0.3 } }))).toBe(
+      'you',
+    );
+  });
+
+  it('marks a turn between the two lines uncertain', () => {
+    const r = decideMicSpeakers({
+      ...base([0.2, 1]),
+      rules: { selfShortLine: 0.5, selfShortLow: 0.1 },
+    });
+    expect(last(r)).toBe(MIC_UNSURE_ID);
+  });
+});

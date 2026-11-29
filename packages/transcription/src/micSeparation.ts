@@ -44,6 +44,12 @@ export const MIC_RULES = {
   selfBlend: 0.5,
   /** A cluster needs this much kept speech to be matched to the self voice. */
   selfMinMs: 5000,
+  /** Short turns: a cosine to the self voice at or above this is You (0 = use the centroid rule). */
+  selfShortLine: 0,
+  /** Short turns between this and `selfShortLine` are uncertain, whatever voice they were given (0 = off). */
+  selfShortLow: 0,
+  /** Small clusters clearly not the owner (cosine to the self voice below this) are uncertain, not You (0 = off). */
+  selfUnsureLine: 0,
   micMargin: 0.15,
   shortTurnMinMs: 400,
   shortTurnMaxMs: 1500,
@@ -253,7 +259,9 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
       sim < (S ? R.selfLine : R.micSplitLine) &&
       (speechMs >= R.minSpeakerMs || (speechMs >= R.shortSpeakerMs && stretches >= R.minStretches));
     if (!established) {
-      status.set(idx, noYou ? 'unsure' : 'you');
+      const clearlyNotOwner =
+        !!S && R.selfUnsureLine > 0 && !!v && sim < R.selfUnsureLine && speechMs >= R.selfMinMs;
+      status.set(idx, noYou || clearlyNotOwner ? 'unsure' : 'you');
       continue;
     }
     // Time-aligned bleed rule: similarity alone never discards a voice.
@@ -324,7 +332,32 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     if (!v) return;
     let all = true;
     for (let i = t.first; i <= t.last; i++) if (ids[i] !== 'you') all = false;
-    if (!all) return;
+    // With an enrolled voice every short turn is re-examined, not only those folded into You.
+    if (!all && !(S && R.selfShortLine > 0)) return;
+    if (S && R.selfShortLine > 0) {
+      // With an enrolled voice a short turn is judged against it directly.
+      const toOwner = dot(unit([...v]), S);
+      const others = idByCentroid
+        .filter(([id]) => id !== 'you')
+        .map(([id, c]) => [id, dot(v, c)] as const)
+        .sort((a, b) => b[1] - a[1]);
+      const o1 = others[0];
+      const o2 = others[1];
+      const pickSelf =
+        toOwner >= R.selfShortLine
+          ? 'you'
+          : o1 && o1[1] >= R.micRecoverLine && (!o2 || o1[1] - o2[1] >= R.micMargin)
+            ? o1[0]
+            : MIC_UNSURE_ID;
+      if (R.selfShortLow > 0 && toOwner >= R.selfShortLow && toOwner < R.selfShortLine) {
+        for (let i = t.first; i <= t.last; i++) ids[i] = MIC_UNSURE_ID;
+        return;
+      }
+      // A turn already given to another voice keeps it unless it clearly matches the owner.
+      if (!all && pickSelf !== 'you') return;
+      for (let i = t.first; i <= t.last; i++) ids[i] = pickSelf;
+      return;
+    }
     const ranked = idByCentroid
       .map(([id, c]) => [id, dot(v, c)] as const)
       .sort((a, b) => b[1] - a[1]);
