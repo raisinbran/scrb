@@ -196,7 +196,15 @@ function readLogLines<T>(path: string): T[] {
 }
 
 interface SessionEvent {
-  event: 'open' | 'restart' | 'pause' | 'resume' | 'pauseFailed' | 'stop';
+  event:
+    | 'open'
+    | 'meetingOpened'
+    | 'meetingFailed'
+    | 'restart'
+    | 'pause'
+    | 'resume'
+    | 'pauseFailed'
+    | 'stop';
   wholeComputer?: boolean;
   followApp?: string;
   atNs: number;
@@ -256,6 +264,20 @@ function restartTimes(audioDir: string): number[] {
 }
 
 const MIN_GAP_NS = 2_000_000;
+
+/**
+ * Silence, not loss: the helper logged that the meeting source opened and never logged it failing,
+ * and the track stopped cleanly with no restart and no chunks. Meetings recorded before the helper
+ * logged this keep their warning, because a failed open looked the same.
+ */
+function isHealthySilence(events: SessionEvent[], chunkCount: number, stopped: boolean): boolean {
+  return (
+    stopped &&
+    chunkCount === 0 &&
+    events.some(({ event }) => event === 'meetingOpened') &&
+    !events.some(({ event }) => event === 'meetingFailed' || event === 'restart')
+  );
+}
 
 // A planned chunk rollover leaves a few tens of milliseconds between chunks: 32 ms, the only
 // figure measured (a real meeting), is inaudible. 50 ms leaves headroom without hiding a
@@ -448,7 +470,8 @@ export async function sealAudio(
     (alreadySealed ? present.every(([, value]) => value.endedBy === 'stop') : stopNs !== null);
   const paused = pausedSpans(audioDir, endNs);
 
-  const wholeComputer = readLogLines<SessionEvent>(join(audioDir, 'session.log')).some(
+  const sessionEvents = readLogLines<SessionEvent>(join(audioDir, 'session.log'));
+  const wholeComputer = sessionEvents.some(
     ({ event, wholeComputer: value, followApp }) =>
       event === 'open' && (value === true || Boolean(followApp)),
   );
@@ -464,6 +487,7 @@ export async function sealAudio(
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
     if (track === 'meeting' && wholeComputer) {
+      if (isHealthySilence(sessionEvents, value.chunks.length, stopped)) found.length = 0;
       for (const gap of found) {
         // A silent computer sends nothing, but a dead worker or stream's time is known to be lost.
         const workerDown = restarts.some((at) => gap.startNs <= at && at <= gap.endNs);
