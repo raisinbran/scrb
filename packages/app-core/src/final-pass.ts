@@ -12,6 +12,7 @@ import {
 } from '@scrb/storage';
 import {
   importAudioFile,
+  isMicVoiceId,
   runFinalPass,
   toolsIn,
   YOU_ID,
@@ -52,6 +53,15 @@ export const WORKER_FAILED_MESSAGE =
 export const NOT_ENABLED_MESSAGE =
   'Transcription was interrupted and is not turned on in this build. Your audio is saved.';
 
+/** User edits on mic voices or mic words (rename, merge, reassign, split override). */
+export function hasMicEdits(t: TranscriptFile | null): boolean {
+  if (!t) return false;
+  return (
+    t.speakers.some((s) => isMicVoiceId(s.id) && (s.userNamed || s.mergedInto !== null)) ||
+    t.speakerOverrides.some((o) => o.track === 'microphone' || isMicVoiceId(o.speakerId))
+  );
+}
+
 export class FinalPassUnavailableError extends Error {
   override readonly name = 'FinalPassUnavailableError';
 }
@@ -62,6 +72,8 @@ export type RunFinalPass = (input: {
   workDir: string;
   signal: AbortSignal;
   vocabularyHint?: string;
+  /** The saved transcript has user edits on mic voices: keep them, skip mic separation. */
+  micEdited?: boolean;
   onEmbeddingModel?: (path: string) => void;
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
   onProgress?: (progress: Progress<FinalPhase>) => void;
@@ -240,6 +252,7 @@ export function createFinalPassRunner(
     workDir,
     signal,
     vocabularyHint: hint,
+    micEdited,
     onEmbeddingModel,
     onDiagnostics,
     onProgress,
@@ -256,6 +269,7 @@ export function createFinalPassRunner(
       ...(useGpu === undefined ? {} : { useGpu }),
       ...(threads ? { threads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
+      ...(micEdited ? { micEdited } : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),
     });
@@ -367,12 +381,16 @@ export class FinalPassQueue {
         throw new Error('No readable sealed tracks');
       }
       if (tracks.length > 0) {
+        const micEdited = hasMicEdits(
+          await this.library.readTranscript(meetingId).catch(() => null),
+        );
         const job = () =>
           this.run({
             tracks,
             workDir,
             signal: this.abort.signal,
             vocabularyHint: jobVocabularyHint(this.library.vocabulary.enabledTerms()),
+            micEdited,
             onEmbeddingModel: (path) => {
               modelPath = path;
             },

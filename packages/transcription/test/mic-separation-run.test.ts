@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ mode: 'ok' as 'ok' | 'error' | 'hang', killed: 0 }));
+const state = vi.hoisted(() => ({ mode: 'ok' as 'ok' | 'single' | 'error' | 'hang', killed: 0 }));
 
 vi.mock('../src/whisper.js', () => ({
   transcribeWholeFile: async () =>
@@ -20,6 +20,7 @@ vi.mock('../src/sherpa.js', () => ({
           await new Promise((_, rej) =>
             signal?.addEventListener('abort', () => rej(new Error('aborted'))),
           );
+        if (state.mode === 'single') return [{ start: 0, end: 70, speaker: 0 }];
         return [
           { start: 0, end: 35, speaker: 0 },
           { start: 36, end: 40, speaker: 1 },
@@ -54,12 +55,18 @@ beforeEach(() => {
 });
 
 describe('runFinalPass mic separation', () => {
-  it('flag off and flag on with a single voice give identical words', async () => {
+  it('flag on with a two-voice recording adds the extra mic voice', async () => {
     const off = await runFinalPass(base());
     expect(off.speakers.map((s) => s.id)).toEqual(['you']);
     state.mode = 'ok';
     const on = await runFinalPass(base({ micSeparation: true }));
     expect(on.speakers.map((s) => s.id)).toContain('mic-1');
+  });
+  it('flag on with a single voice is identical to flag off', async () => {
+    state.mode = 'single';
+    const off = await runFinalPass(base());
+    const on = await runFinalPass(base({ micSeparation: true }));
+    expect(JSON.stringify({ ...on, timing: 0 })).toBe(JSON.stringify({ ...off, timing: 0 }));
   });
   it('default (flag off) never starts the mic stage', async () => {
     state.mode = 'error';
