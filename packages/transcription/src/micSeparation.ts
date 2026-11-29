@@ -96,6 +96,8 @@ export interface MicDecisionInput {
   meeting?: { speakers: readonly FinalSpeaker[]; spans: readonly Span[] };
   /** Meeting speakers already numbered; extra mic voices continue the numbering. */
   meetingSpeakerCount: number;
+  /** Evaluation only: overrides of `MIC_RULES` (tuning on the development split). */
+  rules?: Partial<Record<keyof typeof MIC_RULES, number>>;
 }
 
 export interface MicDiagnostics {
@@ -144,7 +146,7 @@ function joinSeconds(ms: number[]): string {
 export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
   const { raw, embedded, words } = input;
   if (words.length === 0 || raw.length === 0) return null;
-  const R = MIC_RULES;
+  const R = { ...MIC_RULES, ...input.rules };
 
   interface C extends RawCluster {
     total: number;
