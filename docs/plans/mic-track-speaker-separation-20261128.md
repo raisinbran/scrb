@@ -1,6 +1,6 @@
 # Separate voices on the microphone track (plan, draft)
 
-Status: revised 2026-11-28 after independent review and owner answers (slice 1 approved, conditional on an APPROVED independent review of the final plan head and green CI). Docs only; no code in this PR. Needs a fresh independent re-review before slice 1 starts.
+Status: revised 2026-11-28 after independent review and owner answers (slice 1 approved, conditional on an APPROVED independent review of the final plan head and green CI). Slice 1 implemented (backend, final pass, `MIC_SEPARATION` off by default; `packages/transcription/src/micSeparation.ts`). The mic stage decision is pure and unit-tested with invented embeddings; no audio acceptance has run.
 
 **Goal.** When two or more people talk into the same microphone, the transcript shows "You" plus "Speaker 2", "Speaker 3" and so on, instead of labelling every word "You". A recording with only the owner must come out exactly as it does today.
 
