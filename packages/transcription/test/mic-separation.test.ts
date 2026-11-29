@@ -221,3 +221,69 @@ describe('assemble with mic labels', () => {
     expect(isMicVoiceId('mic-1') && isMicVoiceId(MIC_UNSURE_ID) && !isMicVoiceId('you')).toBe(true);
   });
 });
+
+describe('enrolled owner voice (pure, invented embeddings)', () => {
+  // Owner 0-20 s on voice A, guest 20-80 s on voice B: the guest talks more.
+  function guestDominant() {
+    const a = seg(0, 20, 0);
+    const g = seg(20, 80, 1);
+    return {
+      raw: [a, g],
+      embedded: [emb(a, [1, 0]), emb(g, [0, 1])],
+      words: words(0, 80_000),
+    };
+  }
+
+  it('without a self voice the dominant guest is You (slice 1 behaviour)', () => {
+    const d = decideMicSpeakers({ ...guestDominant(), meetingSpeakerCount: 0 });
+    expect(d).toBeNull();
+  });
+
+  it('with a self voice the owner is You even when a guest talks more', () => {
+    const d = decideMicSpeakers({
+      ...guestDominant(),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    })!;
+    expect(d.ids[0]).toBe('you');
+    expect(d.ids.at(-1)).toBe('mic-1');
+  });
+
+  it('labels nothing You when no cluster matches the self voice, and marks small ones uncertain', () => {
+    const g = seg(0, 60, 0);
+    const small = seg(60, 66, 1);
+    const d = decideMicSpeakers({
+      raw: [g, small],
+      embedded: [emb(g, [0, 1]), emb(small, [0.1, 0.99])],
+      words: words(0, 66_000),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    })!;
+    expect(d.ids).not.toContain('you');
+    expect(d.ids[0]).toBe('mic-1');
+  });
+
+  it('is deterministic without a self voice', () => {
+    const f = twoVoices(35);
+    expect(decideMicSpeakers({ ...f, meetingSpeakerCount: 0 })).toEqual(
+      decideMicSpeakers({ ...f, meetingSpeakerCount: 0 }),
+    );
+  });
+
+  it('candidate B splits a guest span out of the owner cluster only when enabled', () => {
+    // One cluster holds the owner (voice A) for 60 s and a 40 s guest stretch (voice B).
+    const own = seg(0, 60, 0);
+    const guest = seg(60, 100, 0);
+    const f = {
+      raw: [own, guest],
+      embedded: [emb(own, [1, 0]), emb(guest, [0.3, 0.95])],
+      words: words(0, 100_000),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0] as number[],
+    };
+    expect(decideMicSpeakers(f)).toBeNull();
+    const d = decideMicSpeakers({ ...f, rules: { selfRejectLine: 0.5 } })!;
+    expect(d.ids[0]).toBe('you');
+    expect(d.ids.at(-1)).toBe('mic-1');
+  });
+});
