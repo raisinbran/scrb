@@ -115,6 +115,8 @@ final class Track {
                     converted.withUnsafeBufferPointer { writer.write($0) }
                 }
             }
+            writer.noteSlot(hostNs: ticksToNs(Int64(slot.pointee.host)), deviceFrames: UInt64(frames),
+                            droppedBefore: slot.pointee.droppedBefore)
             if writer.failed { reportWriteError("disk write failed") }
             nextHost = slot.pointee.host + UInt64(Double(frames) / rate * rtTicksPerSecond)
             rt_advance(ring)
@@ -427,7 +429,8 @@ final class Session {
         let toDb = { (peak: UInt32) -> Double in peak == 0 ? -100 : 20 * log10(Double(peak) / 32767) }
         for track in [micTrack, meetingTrack] {
             let dropped = rt_take_dropped(track.ring)
-            if dropped > 0 { say(["type": "event", "event": "framesDropped", "track": track.name, "frames": dropped]) }
+            if dropped > 0 { say(["type": "event", "event": "framesDropped", "track": track.name, "frames": dropped,
+                                      "total": rt_dropped_total(track.ring)]) }
             guard streamSilent(track) else { continue }
             // Rebuilds stay on the main queue: two at once would leave a second stream feeding the ring.
             DispatchQueue.main.async { [self] in

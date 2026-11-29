@@ -16,6 +16,7 @@ typedef struct {
   uint64_t host;
   uint32_t frames;
   uint32_t generation;
+  uint64_t droppedBefore; // cumulative frames the ring dropped before this slot (diagnostics only)
   double rate;
   int16_t samples[RT_SLOT_FRAMES];
 } RtSlot;
@@ -24,6 +25,7 @@ typedef struct {
   _Atomic uint64_t head;
   _Atomic uint64_t tail;
   _Atomic uint64_t dropped;
+  _Atomic uint64_t droppedTotal; // never reset: the health tick takes `dropped`
   _Atomic uint64_t lastPacketHost;
   _Atomic uint64_t lastSoundHost;
   _Atomic uint32_t peak;
@@ -106,6 +108,7 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     uint64_t head = atomic_load(&ring->head);
     if (head - atomic_load(&ring->tail) >= RT_SLOTS) {
       atomic_fetch_add(&ring->dropped, frames - done);
+      atomic_fetch_add(&ring->droppedTotal, frames - done);
       return;
     }
     RtSlot *slot = &ring->slots[head % RT_SLOTS];
@@ -114,6 +117,7 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     slot->frames = count;
     slot->rate = ring->rate;
     slot->generation = generation;
+    slot->droppedBefore = atomic_load_explicit(&ring->droppedTotal, memory_order_relaxed);
     for (uint32_t i = 0; i < count; i++) {
       float mixed = 0;
       for (uint32_t c = 0; c < channels; c++) mixed += input[(done + i) * channels + c];
@@ -146,6 +150,7 @@ static inline int rt_slot_silent(const RtSlot *slot) {
 static inline uint32_t rt_peak(RtRing *ring) { return atomic_load(&ring->peak); }
 static inline void rt_reset_peak(RtRing *ring) { atomic_store(&ring->peak, 0); }
 static inline int rt_empty(RtRing *ring) { return atomic_load(&ring->tail) == atomic_load(&ring->head); }
+static inline uint64_t rt_dropped_total(RtRing *ring) { return atomic_load(&ring->droppedTotal); }
 static inline uint64_t rt_take_dropped(RtRing *ring) { return atomic_exchange(&ring->dropped, 0); }
 
 static inline OpusEncoder *rt_encoder(int32_t rate, int *lookahead) {
