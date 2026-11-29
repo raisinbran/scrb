@@ -13,7 +13,7 @@
 // the Whisper words of the final pass; that makes the harness independent of transcription.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { MIC_RULES, decideMicSpeakers, type MicWord } from '../src/index.js';
+import { MIC_RULES, decideMicSpeakers } from '../src/index.js';
 import { annDir, dump, readDump, readPcm16, root, writeWav16k, type Dump } from './micEvalCore.js';
 import {
   CHANNEL_LETTER,
