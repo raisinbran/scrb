@@ -132,6 +132,11 @@ final class ChunkWriter {
     private var startNs: Int64 = 0
     private var name = ""
     private var chunkRate = 0
+    // Clock evidence for the chunk log; counters only, never touches audio.
+    private var hostStartNs: Int64 = 0
+    private var devFrames: UInt64 = 0
+    private var droppedBefore: UInt64 = 0
+    private var droppedAfter: UInt64 = 0
 
     init?(directory: String) {
         self.directory = directory
@@ -163,6 +168,10 @@ final class ChunkWriter {
             name = String(format: "%06d.opus", sequence)
         }
         self.startNs = startNs
+        hostStartNs = 0
+        devFrames = 0
+        droppedBefore = 0
+        droppedAfter = 0
         openReason = reason
         chunkRate = rate
         file = OggOpusFile(path: "\(directory)/\(name).part", rate: rate,
@@ -172,6 +181,16 @@ final class ChunkWriter {
     }
 
     func write(_ samples: UnsafeBufferPointer<Int16>) { file?.write(samples) }
+
+    /// One ring slot has been handed to this chunk: host time is mach ticks converted to ns.
+    func noteSlot(hostNs: Int64, deviceFrames: UInt64, droppedBefore before: UInt64) {
+        if devFrames == 0 {
+            hostStartNs = hostNs
+            droppedBefore = before
+        }
+        devFrames += deviceFrames
+        droppedAfter = before
+    }
 
     /// False leaves the chunk unlogged, and a `.part` for recovery if it never finished.
     func close(reason: String) -> Bool {
@@ -188,7 +207,9 @@ final class ChunkWriter {
         Darwin.close(folder)
         let endNs = startNs + Int64(Double(frames) * 1e9 / Double(chunkRate))
         let line = "{\"file\":\"\(name)\",\"seq\":\(sequence),\"startNs\":\(startNs),\"endNs\":\(endNs),"
-            + "\"frames\":\(frames),\"rate\":\(chunkRate),\"openReason\":\"\(openReason)\",\"closeReason\":\"\(reason)\"}\n"
+            + "\"frames\":\(frames),\"rate\":\(chunkRate),\"openReason\":\"\(openReason)\",\"closeReason\":\"\(reason)\","
+            + "\"hostStartNs\":\(hostStartNs),\"devFrames\":\(devFrames),"
+            + "\"droppedBefore\":\(droppedBefore),\"droppedAfter\":\(droppedAfter)}\n"
         let logged = fputs(line, log) >= 0 && fflush(log) == 0 && syncToDisk(fileno(log))
         sequence += 1
         return logged
