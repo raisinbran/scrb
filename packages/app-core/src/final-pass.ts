@@ -12,6 +12,7 @@ import {
 } from '@scrb/storage';
 import {
   importAudioFile,
+  isMicVoiceId,
   runFinalPass,
   toolsIn,
   YOU_ID,
@@ -52,6 +53,15 @@ export const WORKER_FAILED_MESSAGE =
 export const NOT_ENABLED_MESSAGE =
   'Transcription was interrupted and is not turned on in this build. Your audio is saved.';
 
+/** User edits on mic voices or mic words (rename, merge, reassign, split override). */
+export function hasMicEdits(t: TranscriptFile | null): boolean {
+  if (!t) return false;
+  return (
+    t.speakers.some((s) => isMicVoiceId(s.id) && (s.userNamed || s.mergedInto !== null)) ||
+    t.speakerOverrides.some((o) => o.track === 'microphone' || isMicVoiceId(o.speakerId))
+  );
+}
+
 export class FinalPassUnavailableError extends Error {
   override readonly name = 'FinalPassUnavailableError';
 }
@@ -62,6 +72,8 @@ export type RunFinalPass = (input: {
   workDir: string;
   signal: AbortSignal;
   vocabularyHint?: string;
+  /** The saved transcript has user edits on mic voices: keep them, skip mic separation. */
+  micEdited?: boolean;
   onEmbeddingModel?: (path: string) => void;
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
   onProgress?: (progress: Progress<FinalPhase>) => void;
@@ -240,6 +252,7 @@ export function createFinalPassRunner(
     workDir,
     signal,
     vocabularyHint: hint,
+    micEdited,
     onEmbeddingModel,
     onDiagnostics,
     onProgress,
@@ -256,6 +269,7 @@ export function createFinalPassRunner(
       ...(useGpu === undefined ? {} : { useGpu }),
       ...(threads ? { threads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
+      ...(micEdited ? { micEdited } : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),
     });
@@ -270,6 +284,7 @@ function finalPassDir(library: Library, meetingId: string): string {
 export class FinalPassQueue {
   private waiting: string[] = [];
   private readonly active = new Set<string>();
+  private readonly latest = new Map<string, FinalPassReport>();
   private running: Promise<void> | null = null;
   private closing = false;
   private readonly abort = new AbortController();
@@ -298,6 +313,11 @@ export class FinalPassQueue {
     return this.active.has(meetingId);
   }
 
+  /** The latest report of a queued or running pass; undefined once it has ended, so never stale. */
+  currentProgress(meetingId: string): FinalPassReport | undefined {
+    return this.latest.get(meetingId);
+  }
+
   /** True while any meeting is queued or running. */
   hasWork(): boolean {
     return this.active.size > 0;
@@ -313,6 +333,7 @@ export class FinalPassQueue {
     this.closing = true;
     this.waiting = [];
     this.active.clear();
+    this.latest.clear();
     this.abort.abort();
     await this.running;
   }
@@ -342,10 +363,12 @@ export class FinalPassQueue {
     let reporting = true;
     let last = 0;
     const report = (stage: FinalPassReport['stage'], fraction: number): void => {
-      if (!reporting || this.abort.signal.aborted || !this.onProgress) return;
+      if (!reporting || this.abort.signal.aborted) return;
       last = Math.max(last, Math.min(1, fraction));
+      const progress = { meetingId, stage, fraction: last, startedAt };
+      this.latest.set(meetingId, progress);
       try {
-        this.onProgress({ meetingId, stage, fraction: last, startedAt });
+        this.onProgress?.(progress);
       } catch {
         // Progress is advisory; a failing listener must not fail the pass.
       }
@@ -358,12 +381,16 @@ export class FinalPassQueue {
         throw new Error('No readable sealed tracks');
       }
       if (tracks.length > 0) {
+        const micEdited = hasMicEdits(
+          await this.library.readTranscript(meetingId).catch(() => null),
+        );
         const job = () =>
           this.run({
             tracks,
             workDir,
             signal: this.abort.signal,
             vocabularyHint: jobVocabularyHint(this.library.vocabulary.enabledTerms()),
+            micEdited,
             onEmbeddingModel: (path) => {
               modelPath = path;
             },
@@ -416,6 +443,7 @@ export class FinalPassQueue {
       await this.fail(meetingId, error);
     } finally {
       reporting = false;
+      this.latest.delete(meetingId);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }

@@ -255,6 +255,31 @@ describe('final pass after Stop', () => {
     ]);
   });
 
+  it('a re-run with user edits on a mic voice tells the pass to skip mic separation', async () => {
+    const { id } = await sealedMeeting('Mic edits', true);
+    const seen: (boolean | undefined)[] = [];
+    const withMic: FinalTranscript = {
+      ...TRANSCRIPT,
+      words: TRANSCRIPT.words.map((w, i) => (i === 1 ? { ...w, speakerId: 'mic-1' } : w)),
+      speakers: [
+        ...TRANSCRIPT.speakers,
+        { id: 'mic-1', label: 'Speaker 3', speechMs: 400, embeddingSegments: 0 },
+      ],
+    };
+    const run: RunFinalPass = async (input) => {
+      seen.push(input.micEdited);
+      return withMic;
+    };
+    await runQueue(id, run);
+    await library.renameSpeaker(id, 'mic-1', 'Invented Bo');
+    await library.updateMeeting(id, { status: 'finalPassRunning', statusBeforeReprocess: 'ready' });
+    await runQueue(id, run);
+    expect(seen).toEqual([false, true]);
+    expect((await library.readTranscript(id)).speakers.find((s) => s.id === 'mic-1')?.name).toBe(
+      'Invented Bo',
+    );
+  });
+
   it('calls onReady once the meeting is ready, and a throwing listener does not fail the pass', async () => {
     const { id } = await sealedMeeting();
     const seen: string[] = [];
@@ -321,6 +346,46 @@ describe('final pass after Stop', () => {
     expect(reports.at(-1)).toMatchObject({ stage: 'finishing', fraction: 1 });
     expect(reports.map((r) => r.stage)).toContain('diarizing');
     expect(new Set(reports.map((r) => r.startedAt)).size).toBe(1);
+  });
+
+  it('keeps the latest report while a pass runs and drops it when the pass ends, fails or is cancelled', async () => {
+    const ok = await sealedMeeting();
+    const failing = await sealedMeeting();
+    const cancelled = await sealedMeeting();
+    let seenWhileRunning: FinalPassReport | undefined;
+    let queue: FinalPassQueue;
+    queue = new FinalPassQueue(library, async ({ onProgress }) => {
+      onProgress?.({ phase: 'transcribing', fraction: 0.5 });
+      seenWhileRunning = queue.currentProgress(ok.id);
+      return TRANSCRIPT;
+    });
+    queue.enqueue(ok.id);
+    await queue.idle();
+    expect(seenWhileRunning).toMatchObject({ meetingId: ok.id, stage: 'transcribing' });
+    expect(seenWhileRunning!.fraction).toBeGreaterThan(0);
+    expect(queue.currentProgress(ok.id)).toBeUndefined();
+
+    queue = new FinalPassQueue(library, async ({ onProgress }) => {
+      onProgress?.({ phase: 'transcribing', fraction: 0.5 });
+      throw new Error('boom');
+    });
+    queue.enqueue(failing.id);
+    await queue.idle();
+    expect(queue.currentProgress(failing.id)).toBeUndefined();
+
+    queue = new FinalPassQueue(
+      library,
+      ({ signal, onProgress }) =>
+        new Promise((_, reject) => {
+          onProgress?.({ phase: 'transcribing', fraction: 0.2 });
+          signal.addEventListener('abort', () => reject(new Error('stopped')));
+        }),
+    );
+    queue.enqueue(cancelled.id);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(queue.currentProgress(cancelled.id)).toMatchObject({ stage: 'transcribing' });
+    await queue.shutdown();
+    expect(queue.currentProgress(cancelled.id)).toBeUndefined();
   });
 
   it('stops reporting when the pass fails', async () => {

@@ -11,6 +11,13 @@ import {
   type EchoLikeness,
 } from './echoEnvelope.js';
 import type { ModelPaths, ToolPaths } from './config.js';
+import {
+  decideMicSpeakers,
+  MIC_SEPARATION,
+  micShortTurns,
+  type MicDecision,
+  type MicDiagnostics,
+} from './micSeparation.js';
 import { SherpaWorker, type RawSegment } from './sherpa.js';
 import {
   assignSpeakers,
@@ -74,6 +81,12 @@ export interface FinalPassOptions {
   relabel?: RelabelOptions;
   /** Explicit override for bounded threshold evaluation; normal app calls keep the default. */
   finalDiarizationThreshold?: number;
+  /** Overrides the `MIC_SEPARATION` kill switch (tests and evaluation only). */
+  micSeparation?: boolean;
+  /** The transcript holds user edits on mic voices: keep them, skip separation. */
+  micEdited?: boolean;
+  /** Mic-stage diagnostics: counts and similarities only. */
+  onMicDiagnostics?: (fields: MicDiagnostics) => void;
   /** Called once per pass with counts and similarities only: no audio, text or names. */
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
   /**
@@ -177,10 +190,20 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     }
     const diarizeMs = Date.now() - diarizeStart;
 
+    let diarizeMsMic = 0;
     const micTrack = results.find((r) => r.kind === 'mic');
     const echoAudio =
       micTrack && meeting ? await readEchoAudio(micTrack.wavPath, meeting.wavPath) : undefined;
-    const transcript = assemble(results, speakers.spans, speakers.speakers, echoAudio);
+    let mic: MicLabels | undefined;
+    if ((o.micSeparation ?? MIC_SEPARATION) && micTrack && micTrack.words.length > 0) {
+      if (o.micEdited) console.warn('mic separation skipped: mic voices carry user edits');
+      else {
+        const micStart = Date.now();
+        mic = await separateMic(o, micTrack, meeting?.words ?? [], speakers, echoAudio, threads);
+        diarizeMsMic = Date.now() - micStart;
+      }
+    }
+    const transcript = assemble(results, speakers.spans, speakers.speakers, echoAudio, mic);
     report('done', 1);
     return {
       ...transcript,
@@ -189,10 +212,69 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
         segmentation: basename(o.models.segmentation),
         embedding: basename(o.models.embedding),
       },
-      timing: { transcribeMs, diarizeMs },
+      timing: { transcribeMs, diarizeMs: diarizeMs + diarizeMsMic },
     };
   } finally {
     await rm(o.workDir, { recursive: true, force: true });
+  }
+}
+
+type MicLabels = Pick<MicDecision, 'ids' | 'speakers'>;
+
+/**
+ * Optional stage: an error or timeout returns undefined (today's all-You result); a caller
+ * abort propagates like every other stage.
+ */
+async function separateMic(
+  o: FinalPassOptions,
+  mic: TrackResult,
+  meetingWords: { text: string; startMs: number }[],
+  meeting: { spans: SpeakerSpan[]; speakers: FinalSpeaker[] },
+  echoAudio: EchoAudio | undefined,
+  threads: number,
+): Promise<MicLabels | undefined> {
+  const kept = dropRoomEcho(mic.words, meetingWords, echoAudio);
+  if (kept.length === 0) return undefined;
+  const lastMs = kept.reduce((m, w) => Math.max(m, w.endMs), 0);
+  const budgetMs = Math.max(120_000, lastMs / 2);
+  const inner = new AbortController();
+  const timer = setTimeout(() => inner.abort(), budgetMs);
+  const signal = o.signal ? AbortSignal.any([o.signal, inner.signal]) : inner.signal;
+  try {
+    const sherpa = await SherpaWorker.start(o.tools, o.models, threads, signal);
+    try {
+      const raw = await sherpa.diarizeFile(
+        mic.wavPath,
+        resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
+        () => undefined,
+      );
+      const toEmbed = embeddingSpans(raw);
+      const vectors = await sherpa.embedSpans(mic.wavPath, toEmbed);
+      const turns = micShortTurns(kept);
+      const turnVectors = await sherpa.embedSpans(mic.wavPath, turns);
+      await sherpa.close();
+      const decision = decideMicSpeakers({
+        raw,
+        embedded: toEmbed.flatMap((s, i) =>
+          vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
+        ),
+        words: kept,
+        shortTurnVectors: turnVectors,
+        meeting,
+        meetingSpeakerCount: meeting.speakers.length,
+      });
+      if (decision) o.onMicDiagnostics?.(decision.diagnostics);
+      return decision ? { ids: decision.ids, speakers: decision.speakers } : undefined;
+    } catch (err) {
+      sherpa.kill();
+      throw err;
+    }
+  } catch (err) {
+    if (o.signal?.aborted) throw err;
+    console.warn(`mic separation failed, keeping all You: ${(err as Error).message}`);
+    return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -373,6 +455,7 @@ export function assemble(
   spans: Span[],
   speakers: FinalSpeaker[],
   echoAudio?: EchoAudio,
+  mic?: MicLabels,
 ): Pick<FinalTranscript, 'version' | 'durationMs' | 'words' | 'turns' | 'speakers' | 'spans'> {
   const words: Word[] = [];
   const all = [...speakers];
@@ -380,14 +463,20 @@ export function assemble(
   for (const t of tracks) {
     if (t.kind === 'mic') {
       t.words = dropRoomEcho(t.words, meetingWords, echoAudio);
-      for (const w of t.words) words.push({ ...w, track: 'mic', speakerId: YOU_ID });
+      const labels = mic && mic.ids.length === t.words.length ? mic : undefined;
+      t.words.forEach((w, i) =>
+        words.push({ ...w, track: 'mic', speakerId: labels?.ids[i] ?? YOU_ID }),
+      );
       if (t.words.length > 0) {
         all.unshift({
           id: YOU_ID,
           label: 'You',
-          speechMs: speechOf(t.words),
+          speechMs: labels
+            ? speechOf(t.words.filter((_, i) => labels.ids[i] === YOU_ID))
+            : speechOf(t.words),
           embeddingSegments: 0,
         });
+        if (labels) all.push(...labels.speakers);
       }
     } else {
       const ids = assignSpeakers(t.words, spans, 'speaker-1');

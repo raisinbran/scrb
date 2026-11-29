@@ -80,7 +80,10 @@ export function startProfileMatching(
       ]);
       const voices = transcript.speakers.flatMap((voice) => {
         const embedding = normalize(voice.embedding ?? []);
-        return embedding && voice.id !== 'you' && !protectedIds.has(voice.id)
+        return embedding &&
+          voice.id !== 'you' &&
+          !voice.id.startsWith('mic-') &&
+          !protectedIds.has(voice.id)
           ? [{ speakerId: voice.id, embedding, segments: voice.embeddingSegments }]
           : [];
       });

@@ -400,7 +400,10 @@ void Session::DoOpen(const Command& cmd) {
         Emit("streamDead", JsonObject().Str("track", "microphone").Int("hresult", static_cast<uint32_t>(hr)));
         slots_[kMic].needReopen = true;
     }
+    // Positive proof for the app that a silent meeting track was a source that opened, not one that failed.
+    if (meetingOk) log_->Record(JsonObject().Str("event", "meetingOpened").Done());
     if (!meetingOk) {
+        log_->Record(JsonObject().Str("event", "meetingFailed").Done());
         Emit("streamDead", JsonObject().Str("track", "meeting").Str("message", "meeting source did not open"));
         slots_[kMeeting].needReopen = !noProcess;
     }
@@ -650,6 +653,7 @@ void Session::MarkDead(int index, const std::string& reason, HRESULT hr) {
     Slot& s = slots_[index];
     if (!s.track || s.needReopen) return;
     const char* name = index == kMic ? "microphone" : "meeting";
+    if (index == kMeeting && log_) log_->Record(JsonObject().Str("event", "meetingFailed").Done());
     s.track->CloseStream();
     s.track->Post([](TrackPipeline& p) { p.OnStreamLost("device", "device"); });
     Emit("streamDead", JsonObject().Str("track", name).Str("reason", reason)

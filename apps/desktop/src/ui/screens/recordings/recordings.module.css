@@ -565,7 +565,7 @@
 
 .jumpToPosition {
   position: absolute;
-  inset-block-end: var(--space-3);
+  inset-block-end: var(--space-card-pad);
   inset-inline-start: 50%;
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
@@ -698,7 +698,7 @@
   flex-direction: column;
   gap: var(--space-2);
   max-width: 420px;
-  padding-block: var(--space-5);
+  padding-block: 0 var(--space-5);
 }
 
 .generating p {
@@ -842,7 +842,7 @@
   flex: none;
   gap: var(--space-2);
   align-items: center;
-  padding: var(--space-2) var(--space-6);
+  padding: var(--space-card-pad);
   background: var(--color-surface-sidebar);
   border-top: 1px solid var(--color-border);
 }
@@ -999,10 +999,6 @@ div.editHint button {
   margin-block-start: var(--space-1);
 }
 
-:global([data-design='tonal']) .playerRow {
-  padding: var(--space-card-pad);
-}
-
 /* Tabs and the transcript tools are a button row on the page, above the card that holds the content. */
 :global([data-design='tonal']) .tabs {
   --btn-fill: var(--color-control);
@@ -1138,4 +1134,11 @@ div.editHint button {
   stroke: currentColor;
   stroke-width: 2.4;
   stroke-linecap: round;
+}
+
+/* The X's box pulls into the banner's padding so its insets equal it. */
+.bannerDismissSlot {
+  display: flex;
+  flex: none;
+  margin-inline-end: calc(-1 * var(--space-1));
 }
