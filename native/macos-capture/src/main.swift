@@ -289,6 +289,8 @@ final class Session {
         let meetingError = meetingStream.open(source: source)
         micTrack.active = micError == nil
         meetingTrack.active = meetingError == nil
+        // Positive proof for the app that a silent meeting track was a source that opened, not one that failed.
+        record(["event": meetingError == nil ? "meetingOpened" : "meetingFailed"])
         if let micError { say(["type": "event", "event": "streamDead", "track": "microphone", "message": micError]) }
         if let meetingError { say(["type": "event", "event": "streamDead", "track": "meeting", "message": meetingError]) }
         watch()
@@ -505,6 +507,7 @@ final class Session {
         rt_touch(track.ring)
         rt_heard_now(track.ring)
         track.active = error == nil
+        if track === meetingTrack && error != nil { record(["event": "meetingFailed"]) }
         if quiet && error != nil { return error }
         if let error { say(["type": "event", "event": "streamDead", "track": track.name, "message": error]) }
         else { say(["type": "event", "event": "streamReopened", "track": track.name]) }

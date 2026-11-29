@@ -196,7 +196,15 @@ function readLogLines<T>(path: string): T[] {
 }
 
 interface SessionEvent {
-  event: 'open' | 'restart' | 'pause' | 'resume' | 'pauseFailed' | 'stop';
+  event:
+    | 'open'
+    | 'meetingOpened'
+    | 'meetingFailed'
+    | 'restart'
+    | 'pause'
+    | 'resume'
+    | 'pauseFailed'
+    | 'stop';
   wholeComputer?: boolean;
   followApp?: string;
   atNs: number;
@@ -258,17 +266,16 @@ function restartTimes(audioDir: string): number[] {
 const MIN_GAP_NS = 2_000_000;
 
 /**
- * A whole-computer meeting track that stopped cleanly with no restart and no chunks at all heard
- * silence: a failed open, device loss or crash would show as a restart, a failed-stream chunk or
- * no clean stop. Nothing was lost, so nothing is marked.
+ * Silence, not loss: the helper logged that the meeting source opened and never logged it failing,
+ * and the track stopped cleanly with no restart and no chunks. Meetings recorded before the helper
+ * logged this keep their warning, because a failed open looked the same.
  */
-function isHealthySilence(
-  track: TrackName,
-  value: { chunks?: unknown[]; endedBy?: 'stop' | 'crash' },
-  restarted: boolean,
-): boolean {
+function isHealthySilence(events: SessionEvent[], chunkCount: number, stopped: boolean): boolean {
   return (
-    track === 'meeting' && value.chunks?.length === 0 && value.endedBy === 'stop' && !restarted
+    stopped &&
+    chunkCount === 0 &&
+    events.some(({ event }) => event === 'meetingOpened') &&
+    !events.some(({ event }) => event === 'meetingFailed' || event === 'restart')
   );
 }
 
@@ -424,17 +431,10 @@ export function readSealedGaps(audioDir: string, endNs: number): AudioSpan[] {
     track: 'both',
     ...span,
   }));
-  const restarted = restartTimes(audioDir).length > 0;
   for (const track of TRACKS) {
     const path = join(audioDir, track, 'chunks.json');
     if (!existsSync(path)) continue;
-    const sealed = JSON.parse(readFileSync(path, 'utf8')) as SealedTrack;
-    // Meetings sealed before `isHealthySilence` existed carry its false warning; judge them again.
-    gaps.push(
-      ...sealed.gaps.filter(
-        (gap) => !(gap.kind === 'possiblyMissing' && isHealthySilence(track, sealed, restarted)),
-      ),
-    );
+    gaps.push(...(JSON.parse(readFileSync(path, 'utf8')) as SealedTrack).gaps);
   }
   return gaps.sort((a, b) => a.startNs - b.startNs);
 }
@@ -470,7 +470,8 @@ export async function sealAudio(
     (alreadySealed ? present.every(([, value]) => value.endedBy === 'stop') : stopNs !== null);
   const paused = pausedSpans(audioDir, endNs);
 
-  const wholeComputer = readLogLines<SessionEvent>(join(audioDir, 'session.log')).some(
+  const sessionEvents = readLogLines<SessionEvent>(join(audioDir, 'session.log'));
+  const wholeComputer = sessionEvents.some(
     ({ event, wholeComputer: value, followApp }) =>
       event === 'open' && (value === true || Boolean(followApp)),
   );
@@ -486,15 +487,7 @@ export async function sealAudio(
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
     if (track === 'meeting' && wholeComputer) {
-      if (
-        isHealthySilence(
-          track,
-          { chunks: value.chunks, endedBy: stopped ? 'stop' : 'crash' },
-          restarts.length > 0,
-        )
-      ) {
-        found.length = 0;
-      }
+      if (isHealthySilence(sessionEvents, value.chunks.length, stopped)) found.length = 0;
       for (const gap of found) {
         // A silent computer sends nothing, but a dead worker or stream's time is known to be lost.
         const workerDown = restarts.some((at) => gap.startNs <= at && at <= gap.endNs);

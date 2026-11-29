@@ -11,13 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunk } from './chunk-fixture.ts';
-import {
-  lateStartNsFor,
-  readPages,
-  readSealedGaps,
-  sealAudio,
-  type TrackName,
-} from './recovery.ts';
+import { lateStartNsFor, readPages, sealAudio, type TrackName } from './recovery.ts';
 
 const dead = async () => false;
 const SECOND = 1_000_000_000;
@@ -407,50 +401,46 @@ describe('sealAudio', () => {
     ]);
   });
 
-  it('marks nothing when a whole-computer track heard silence and stopped cleanly', async () => {
-    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
-    mkdirSync(join(audio, 'meeting'));
-    events([{ event: 'open', wholeComputer: true, seq: 1 }, stopEvent(2 * SECOND)]);
-    const { outcome, gaps } = await sealAudio(audio, dead);
-    expect(outcome).toBe('ready');
-    expect(gaps).toEqual([]);
-  });
+  describe('a silent whole-computer meeting track', () => {
+    const open = { event: 'open', wholeComputer: true, seq: 1 };
+    const opened = { event: 'meetingOpened', seq: 2 };
+    const possibly = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
+    const run = async (log: object[]) => {
+      put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
+      mkdirSync(join(audio, 'meeting'));
+      events(log);
+      return sealAudio(audio, dead);
+    };
 
-  it('still warns about a silent whole-computer track after a crash', async () => {
-    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
-    mkdirSync(join(audio, 'meeting'));
-    events([{ event: 'open', wholeComputer: true, seq: 1 }]);
-    const { gaps } = await sealAudio(audio, dead);
-    expect(gaps).toEqual([
-      { kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND },
-    ]);
-  });
+    it('marks nothing when the source opened and the stop was clean', async () => {
+      const { outcome, gaps } = await run([open, opened, stopEvent(2 * SECOND)]);
+      expect(outcome).toBe('ready');
+      expect(gaps).toEqual([]);
+    });
 
-  it('still warns about a silent whole-computer track after a worker restart', async () => {
-    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
-    mkdirSync(join(audio, 'meeting'));
-    events([
-      { event: 'open', wholeComputer: true, seq: 1 },
-      { event: 'restart', atNs: 1 * SECOND, seq: 2 },
-      stopEvent(2 * SECOND),
-    ]);
-    const { gaps } = await sealAudio(audio, dead);
-    expect(gaps.filter((gap) => gap.track === 'meeting')).not.toEqual([]);
-  });
+    it('still warns when the log has no proof the source opened (older helper, or failed open)', async () => {
+      expect((await run([open, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+    });
 
-  it('drops the old warning when reading a meeting sealed before this rule', async () => {
-    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
-    mkdirSync(join(audio, 'meeting'));
-    events([{ event: 'open', wholeComputer: true, seq: 1 }, stopEvent(2 * SECOND)]);
-    await sealAudio(audio, dead);
-    const path = join(audio, 'meeting', 'chunks.json');
-    const sealed = JSON.parse(readFileSync(path, 'utf8'));
-    sealed.gaps = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
-    writeFileSync(path, JSON.stringify(sealed));
-    expect(readSealedGaps(audio, 2 * SECOND)).toEqual([]);
-    sealed.endedBy = 'crash';
-    writeFileSync(path, JSON.stringify(sealed));
-    expect(readSealedGaps(audio, 2 * SECOND)).toHaveLength(1);
+    it('still warns when the source failed to open, e.g. permission denied', async () => {
+      const failed = { event: 'meetingFailed', seq: 2 };
+      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+    });
+
+    it('still warns when the source died after opening', async () => {
+      const died = { event: 'meetingFailed', seq: 3 };
+      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+    });
+
+    it('still warns after a crash with no clean stop', async () => {
+      expect((await run([open, opened])).gaps).toEqual(possibly);
+    });
+
+    it('still warns after a worker restart', async () => {
+      const restart = { event: 'restart', atNs: 1 * SECOND, seq: 3 };
+      const { gaps } = await run([open, opened, restart, stopEvent(2 * SECOND)]);
+      expect(gaps.filter((gap) => gap.track === 'meeting')).not.toEqual([]);
+    });
   });
 
   it.each(['device', 'serviceRestarted'])(
