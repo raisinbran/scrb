@@ -48,11 +48,12 @@ Mic differences are a real risk: the enrolled embedding comes from one microphon
 ## 4. Profile storage and privacy
 
 - **What is stored:** one embedding (a few hundred floats), the embedding model id, creation time, the number of seconds of speech it came from, and a version. Nothing else; no audio, no transcript text, no name.
-- **Where:** a new row in the existing local profile store, flagged as the self voice (migration to the next schema version; the exact migration number is set when the parent slice is implemented, after checking the store at that time). It never appears in `voices.json` as a normal named profile, is never matched against meeting-track speakers (so a meeting-track voice cannot be auto-named "You"), and is never merged into another profile. The profile-growth learning rule keeps ignoring "You".
+- **Where:** a **separate table** in the library's SQLite database (`self_voice`, at most one row; the exact schema migration number is set at implementation, after checking the store then), written and read only by a new `SelfVoiceStore`. It is deliberately **not** a row in `voice_profiles` and not in `voices.json`: `voices.json` is a per-meeting file, and `VoiceProfileStore` is the profile store behind listing, matching, merge, rename and export, so a separate table means none of that code can list, merge, rename, match or export the owner vector, and no existing query can return it. It is never matched against meeting-track speakers (a meeting-track voice cannot be auto-named "You"), and the profile-growth learning rule keeps ignoring "You".
 - **Privacy:**
   - An enrolled voice is a biometric identifier of the owner. Enrolment is opt-in, behind a plain consent line (what is stored, where, and that it is never uploaded). Whether biometric privacy laws affect a personal local tool is for the owner to judge; this plan is not legal advice.
-  - Local only, file mode 0600 like `voices.json`; excluded from export, backup, logs and the diagnostics line (which reports cosines, never vectors).
-  - Delete and re-enrol controls; deleting the self voice returns to slice 1 behaviour. Deleting all audio never keeps a voice vector alive by accident: the manual delete-audio path purges it, as for `voices.json`.
+  - Local only: it lives in the library database, whose file permissions are the owner's account only (the library folder is not synced); excluded from export, backup, logs and the diagnostics line (which reports cosines, never vectors).
+  - **Deletion.** The owner voice is global, not per meeting, so deleting one meeting's audio (manual or automatic) does **not** remove it. Only the explicit "Delete my voice" control, or "delete everything", removes it; either returns to slice 1 behaviour. Re-enrolment replaces it.
+  - **Enrolment audio.** The enrolment recording is held only until the vector is computed. An enrolment that is cancelled, or that crashes or is killed midway, deletes its audio (a leftover file is removed at the next start) and stores no vector.
   - Guests' voices are never enrolled or stored (the parent plan's rule that mic-derived voices stay out of profiles continues; this plan adds the owner only).
   - A model change invalidates the vector (stored model id mismatch skips it and falls back to slice 1, and tells the owner to re-enrol).
 - **Failure modes:** a corrupt or missing row falls back to slice 1; a wrong owner (another person enrolled by mistake) is fixed by re-enrolment, and the self voice is clearly visible and removable. The existing "Speakers" merge and reassign remain the escape for every mislabel.
@@ -79,7 +80,7 @@ All audio is AMI public data (CC BY 4.0) or invented; fixtures stay out of git, 
 
 1. **Identification (owner).** For each enrolled speaker on audio from at least 2 other meetings: share of the owner's speech (words) labelled You. Also segment-level false reject (owner span of 1.5 s or more below `selfLine`).
 2. **Guest rejection.** For 2-voice mixes built as in slice 2 (turn-taking and 10% overlap, guest shares of 10%, 25%, 50%, plus **guest-dominant** mixes with the guest at 60% and 80%): share of the guest's speech labelled You (silent wrong You) and segment-level false accept.
-3. **Single-speaker guard.** The parent plan's test 2 with the enrolled voice: 50-file smoke then at least 300 five-minute segments; a segment where the owner's own speech gets a second voice is a false split. Add the owner-absent case: single-speaker audio of a _different_ person with the owner enrolled; nothing may be labelled You, and no extra voice may take under 5% of speech by splitting one person into two.
+3. **Single-speaker guard.** The parent plan's test 2 with the enrolled voice: 50-file smoke then at least 300 five-minute segments; a segment where the owner's own speech gets a second voice is a false split. Add the owner-absent case: single-speaker audio of a _different_ person with the owner enrolled; nothing may be labelled You (measured separately from the split rule below), and, as in the first test, a false split (one person given two voices) is counted with its extra-voice share.
 4. **Close-voice pairs.** The 7 pair types that failed on slice 2 (guest cosine 0.41 to 0.82 to the dominant cluster): rebuild comparable pairs on the fresh data (same-gender, similar-score pairs found by scoring, not by listening) and report detection and silent wrong You separately.
 5. **Fused-cluster case (candidate B).** Mixes where the diarizer puts both voices in one cluster: recovery of the guest with and without segment re-scoring.
 6. **Short turns.** As in the parent plan's test 6, with the self voice.
@@ -95,7 +96,8 @@ All audio is AMI public data (CC BY 4.0) or invented; fixtures stay out of git, 
 | "You" is the owner, all mixes including guest-dominant (test 2)         | at least 95% of mixes (slice 2 dominant rule: 19 of 30 = 63%)           |
 | Word-level speaker error, overlap excluded (test 2)                     | at most 10% overall (parent plan target; slice 2 reached 17.4%)         |
 | Single-speaker false split (test 3, 300 segments)                       | below 2% of segments, extra voice under 5% of speech in any false split |
-| Owner-absent single-speaker files labelled You (test 3)                 | 0 of 20 with any You (reported with the lower bound)                    |
+| Owner-absent single-speaker files with any word labelled You (test 3)   | 0 of 20 files (lower bound reported)                                    |
+| Owner-absent single-speaker files split into two voices (test 3)        | below 2% of files, extra voice under 5% of speech in any split          |
 | Close-voice pairs: second voice detected (test 4)                       | at least 80%, else reported as unsolved                                 |
 | Short turns, owner: correct / wrong to second voice (test 6)            | at least 80% / at most 5%                                               |
 | Short turns, guest: correct / wrong to You (test 6, established guests) | at least 60% / at most 10% (parent plan targets)                        |
@@ -122,7 +124,7 @@ Candidate B ships only if it raises fused-cluster recovery without breaking the 
 4. **Settings UI** enrolment screen.
 5. **Live pass** uses the self voice only when slice 3 of the parent plan has shipped.
 
-Slice 1 is the only part that needs no owner approval beyond this plan; slices 2 to 4 need the contract approval, and none enable anything by default without the owner's decision on the numbers.
+Slice 1 is the only part that needs no owner approval beyond this plan; slices 2 to 5 need the contract approval (slice 5, the live pass, also depends on slice 2 and on the parent plan's slice 3), and none enable anything by default without the owner's decision on the numbers.
 
 ## Decisions needed from the owner
 
