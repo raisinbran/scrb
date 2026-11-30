@@ -8,7 +8,7 @@ narrow types (`src/types.ts`); they get mapped to the shared contract later.
 const worker = new LlamaServerWorker({ serverPath, modelPath });
 await worker.start();
 const extraction = await extractItems(transcript, worker);
-const summary = await writeSummary(extraction, worker, "brief"); // or "full"
+const summary = await writeSummary(extraction, worker, 'brief'); // or "full"
 await worker.stop();
 renderMarkdown(summary);
 isOutdated(summary, editedTranscript); // true: show OUTDATED_MESSAGE
@@ -45,11 +45,11 @@ raises "May be outdated — regenerate?".
 
 Judged item by item as in Phase 0; details in [eval/judgments.md](eval/judgments.md).
 
-| Set | Items | First pass alone | With coverage pass |
-| --- | ---: | ---: | ---: |
-| Tuning (ES2016b, ES2008b, TS3012b) | 50 | 64% | **86%** |
-| Held out (TS3005b, ES2015c, IS1004d) | 40 | not judged | **78%** |
-| All six | 90 | | **82%** |
+| Set                                  | Items | First pass alone | With coverage pass |
+| ------------------------------------ | ----: | ---------------: | -----------------: |
+| Tuning (ES2016b, ES2008b, TS3012b)   |    50 |              64% |            **86%** |
+| Held out (TS3005b, ES2015c, IS1004d) |    40 |       not judged |            **78%** |
+| All six                              |    90 |                  |            **82%** |
 
 - Held out is the honest number: about 2 points under the 80% pass line and well
   under 90%. One judge, who also designed the prompts; Phase 0 saw 20-point swings.
@@ -88,3 +88,7 @@ eval/run-batch.sh test/fixtures eval/out/run ES2016b ES2008b TS3012b
 Held-out fixtures come from `scripts/eval/prepare_ami_summary.py` into
 `eval/heldout/` (not committed). Always use the script: a replay whose prompts
 changed starts the model, and that must happen under the lock.
+
+## Judged recall (optional second figure)
+
+`eval/gate6.ts` also takes `--mapping-dir`, `--pack-dir` and `--llm-judge` to report recall by recorded judgement next to the word-overlap rule. See [the design note](../../docs/research/gate6-judged-recall-scorer-20261130.md). Mapping and pack files hold text: keep them out of git.
