@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type MouseEvent,
   type Ref,
+  type RefObject,
 } from 'react';
 import type { Speaker, TimelineGap, TranscriptSegment } from '@scrb/contracts';
 import { formatElapsed } from '../../lib/format.ts';
@@ -89,7 +90,7 @@ export function nameProblem(name: string, others: string[]): string | null {
 
 interface SpeakerRenameProps {
   /** The name button the popup points at. */
-  anchor: HTMLElement | null;
+  anchor: RefObject<HTMLElement | null>;
   current: string;
   others: string[];
   onSave(name: string): Promise<void>;
@@ -130,7 +131,7 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
   return (
     <AnchoredPopup
       anchor={anchor}
-      getRect={() => anchor?.getBoundingClientRect() ?? null}
+      getRect={() => anchor.current?.getBoundingClientRect() ?? null}
       label="Speaker name editor"
       onDismiss={onCancel}
     >
@@ -250,7 +251,7 @@ const SegmentRow = memo(function SegmentRow({
         )}
         {renaming && (
           <SpeakerRename
-            anchor={nameButton.current}
+            anchor={nameButton}
             current={speaker}
             others={otherNames}
             onSave={onSaveRename}

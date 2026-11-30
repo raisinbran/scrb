@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import styles from './AnchoredPopup.module.css';
 
@@ -20,7 +28,7 @@ interface AnchoredPopupProps {
   /** The target's box in viewport coordinates, or null while the target is not on screen. */
   getRect(): { left: number; right: number; top: number; bottom: number } | null;
   /** The target itself when it is one element. A press on it is not an outside click. */
-  anchor?: Element | null;
+  anchor?: RefObject<Element | null>;
   label: string;
   /** Called for an outside press, the same as the form's Cancel or X. */
   onDismiss(): void;
@@ -37,9 +45,11 @@ export function AnchoredPopup({ getRect, anchor, label, onDismiss, children }: A
   const root = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
   const rectOf = useRef(getRect);
-  rectOf.current = getRect;
+  useLayoutEffect(() => {
+    dismiss.current = onDismiss;
+    rectOf.current = getRect;
+  });
 
   const place = useCallback(() => {
     const target = rectOf.current();
@@ -77,7 +87,7 @@ export function AnchoredPopup({ getRect, anchor, label, onDismiss, children }: A
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      if (root.current?.contains(target) || anchor?.contains(target)) return;
+      if (root.current?.contains(target) || anchor?.current?.contains(target)) return;
       dismiss.current();
     };
     window.addEventListener('pointerdown', onPointerDown, true);

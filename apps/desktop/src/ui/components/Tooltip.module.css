@@ -16,7 +16,6 @@
   box-shadow: var(--shadow-overlay);
   white-space: pre-line;
   pointer-events: none;
-  transform: translateX(-50%);
   visibility: hidden;
   opacity: 0;
   transition:
@@ -35,4 +34,66 @@
   .tip[data-open] {
     transition: none;
   }
+}
+
+/* The pointer is a triangle that continues the bubble: a border-coloured one with the fill on top. */
+.arrow {
+  position: absolute;
+  width: 14px;
+  height: 7px;
+  background: var(--color-border);
+}
+
+.arrow::after {
+  position: absolute;
+  inset: 1px 0 0;
+  content: '';
+  background: var(--color-surface-raised);
+  clip-path: inherit;
+}
+
+.tip[data-side='below'] .arrow,
+.tip[data-side='above'] .arrow {
+  left: var(--arrow-pos);
+  transform: translateX(-50%);
+}
+
+.tip[data-side='below'] .arrow {
+  top: -7px;
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
+}
+
+.tip[data-side='above'] .arrow {
+  bottom: -7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.tip[data-side='above'] .arrow::after {
+  inset: 0 0 1px;
+}
+
+.tip[data-side='left'] .arrow,
+.tip[data-side='right'] .arrow {
+  top: var(--arrow-pos);
+  width: 7px;
+  height: 14px;
+  transform: translateY(-50%);
+}
+
+.tip[data-side='right'] .arrow {
+  left: -7px;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+.tip[data-side='right'] .arrow::after {
+  inset: 0 0 0 1px;
+}
+
+.tip[data-side='left'] .arrow {
+  right: -7px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.tip[data-side='left'] .arrow::after {
+  inset: 0 1px 0 0;
 }

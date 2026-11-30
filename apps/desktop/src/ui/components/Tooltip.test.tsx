@@ -95,10 +95,51 @@ describe('Tooltip', () => {
 
     fireEvent.focus(button);
 
-    expect(tip().style.left).toBe('58px');
-    expect(tip().style.top).toBe('640px');
+    expect(tip().style.left).toBe('8px');
+    expect(tip().style.top).toBe('638px');
+    expect(tip().dataset['side']).toBe('above');
     expect(tip().dataset.open).toBe('true');
     expect(button.getAttribute('aria-describedby')).toBe(tip().id);
+  });
+
+  it('moves beside the control when below would cover the next button in the list', () => {
+    render(
+      <>
+        <Tooltip label="Live">
+          <button type="button">live</button>
+        </Tooltip>
+        <button type="button">recordings</button>
+      </>,
+    );
+    const live = screen.getByText('live');
+    const next = screen.getByText('recordings');
+    const rect = (left: number, top: number, w: number, h: number) =>
+      ({
+        x: left,
+        y: top,
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+        width: w,
+        height: h,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    vi.spyOn(live.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(
+      rect(20, 100, 36, 36),
+    );
+    vi.spyOn(next, 'getBoundingClientRect').mockReturnValue(rect(20, 140, 36, 36));
+    // Above the control sits another button too (the sidebar toggle), so only the side is free.
+    const above = document.createElement('button');
+    document.body.append(above);
+    vi.spyOn(above, 'getBoundingClientRect').mockReturnValue(rect(20, 60, 36, 36));
+    vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 24));
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 720);
+    fireEvent.focus(live);
+    expect(tip().dataset['side']).toBe('right');
+    expect(tip().style.left).toBe('64px');
+    above.remove();
   });
 
   it('does not open a closed tooltip when the window resizes', () => {

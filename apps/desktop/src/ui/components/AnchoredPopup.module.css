@@ -10,23 +10,26 @@
   color: var(--color-text);
   background: var(--color-banner);
   border-radius: var(--radius-control);
-  box-shadow: var(--shadow-banner);
+  filter: var(--shadow-banner-drop);
 }
 
-/* The arrow is a rotated square of the same fill, centred on the target. */
+/* The pointer is a triangle of the same fill, part of the popup's shape and centred on the target;
+   the shadow filter wraps the whole shape, pointer included. */
 .arrow {
   position: absolute;
   left: var(--arrow-left, 50%);
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 8px;
   background: var(--color-banner);
-  transform: translateX(-50%) rotate(45deg);
+  transform: translateX(-50%);
 }
 
 .popup[data-side='above'] .arrow {
-  bottom: -5px;
+  bottom: -7px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .popup[data-side='below'] .arrow {
-  top: -5px;
+  top: -7px;
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
 }
