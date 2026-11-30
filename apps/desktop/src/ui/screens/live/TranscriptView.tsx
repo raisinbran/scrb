@@ -17,11 +17,7 @@ import { ContextMenu, CONTEXT_MENU_MARK } from '../../components/ContextMenu.tsx
 import { IconButton } from '../../components/IconButton.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatElapsed } from '../../lib/format.ts';
-import {
-  DENSITY_LABEL,
-  densityTip,
-  useTranscriptDensity,
-} from '../../lib/transcript-density.ts';
+import { DENSITY_LABEL, densityTip, useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { ANCHORED_POPUP_MARK } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from './CorrectionEditor.tsx';

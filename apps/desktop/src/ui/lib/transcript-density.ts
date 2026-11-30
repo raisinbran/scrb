@@ -23,7 +23,7 @@ export function useTranscriptDensity(): [TranscriptDensity, () => void] {
       return () => listeners.delete(listener);
     },
     load,
-    () => 'default',
+    (): TranscriptDensity => 'default',
   );
   const toggle = () => {
     current = load() === 'compact' ? 'default' : 'compact';
