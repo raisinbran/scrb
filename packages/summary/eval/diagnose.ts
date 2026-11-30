@@ -33,6 +33,10 @@ export const GROUPS: Group[] = [
   (i) => [`${i.kind} / ${i.alsoAt.length > 0 ? 'raised more than once' : 'raised once'}`],
   (i) => (i.flags.includes('weak_evidence') ? [`${i.kind} / weak evidence`] : []),
   (i) => (i.kind === 'action' && i.owner === 'Not specified' ? ['action / no owner'] : []),
+  (i) =>
+    'status' in i && i.alsoAt.length > 0
+      ? [`${i.kind} / status ${i.status} and raised more than once`]
+      : [],
   (i, earlier) =>
     hasLookalike(i, earlier)
       ? [`${i.kind} / lookalike of an earlier item (jaccard >= ${LOOKALIKE})`]
