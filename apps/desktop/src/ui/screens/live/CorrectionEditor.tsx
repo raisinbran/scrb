@@ -9,6 +9,8 @@ interface CorrectionEditorProps {
   /** Rejects with a message to show; the editor stays open with the typed text. */
   onApply(text: string, remember: boolean): Promise<void>;
   onCancel(): void;
+  /** Attributes for the popup root, so the host can recognise the editor. */
+  popupProps?: Record<string, string>;
 }
 
 /** Holds its own draft, so typing renders only this form while transcript text keeps arriving. */
@@ -17,6 +19,7 @@ export function CorrectionEditor({
   getRect,
   onApply,
   onCancel,
+  popupProps,
 }: CorrectionEditorProps) {
   const [text, setText] = useState(originalText);
   const [remember, setRemember] = useState(false);
@@ -52,7 +55,12 @@ export function CorrectionEditor({
   };
 
   return (
-    <AnchoredPopup getRect={getRect} label="Transcript correction" onDismiss={onCancel}>
+    <AnchoredPopup
+      getRect={getRect}
+      label="Transcript correction"
+      rootProps={popupProps}
+      onDismiss={onCancel}
+    >
       <form
         className={styles.editor}
         aria-label="Correct transcript"

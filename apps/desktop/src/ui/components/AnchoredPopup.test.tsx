@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnchoredPopup } from './AnchoredPopup.tsx';
 
@@ -38,6 +38,28 @@ function open(rect: ReturnType<typeof target>, onDismiss = vi.fn()) {
 }
 
 describe('AnchoredPopup', () => {
+  it('stays clear of the target when it grows, e.g. an error line appears', () => {
+    let observe: () => void = () => undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          observe = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { popup } = open(target(400, 300));
+    const before = parseFloat(popup.style.top);
+    popupBox.height = 120;
+    act(() => observe());
+    // The bottom edge, and so the arrow, stays where it was: the popup grew upward.
+    expect(parseFloat(popup.style.top) + 120).toBe(before + 80);
+    popupBox.height = 80;
+    vi.unstubAllGlobals();
+  });
+
   it('sits above the target, centred on it, with the arrow in the middle', () => {
     const { popup } = open(target(400, 300));
     // Target centre is 430; the 200px popup spans 330 to 530, so the arrow is at 100.

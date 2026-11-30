@@ -30,6 +30,8 @@ interface AnchoredPopupProps {
   /** The target itself when it is one element. A press on it is not an outside click. */
   anchor?: RefObject<Element | null>;
   label: string;
+  /** Extra attributes for the popup root (e.g. a host's editor mark). */
+  rootProps?: Record<string, string> | undefined;
   /** Called for an outside press, the same as the form's Cancel or X. */
   onDismiss(): void;
   children: ReactNode;
@@ -41,7 +43,14 @@ interface AnchoredPopupProps {
  * never covers it, and it is out of flow, so opening it moves nothing. It follows the target on
  * scroll and resize, and an outside press dismisses it.
  */
-export function AnchoredPopup({ getRect, anchor, label, onDismiss, children }: AnchoredPopupProps) {
+export function AnchoredPopup({
+  getRect,
+  anchor,
+  label,
+  rootProps,
+  onDismiss,
+  children,
+}: AnchoredPopupProps) {
   const root = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const dismiss = useRef(onDismiss);
@@ -83,6 +92,15 @@ export function AnchoredPopup({ getRect, anchor, label, onDismiss, children }: A
     place();
   });
 
+  // The popup grows when an error line appears; an above-placed one must keep clear of its target.
+  useEffect(() => {
+    const node = root.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => place());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [place]);
+
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
@@ -103,7 +121,7 @@ export function AnchoredPopup({ getRect, anchor, label, onDismiss, children }: A
   return createPortal(
     <div
       ref={root}
-      {...{ [ANCHORED_POPUP_MARK]: '' }}
+      {...{ [ANCHORED_POPUP_MARK]: '', ...rootProps }}
       role="group"
       aria-label={label}
       className={styles.popup}

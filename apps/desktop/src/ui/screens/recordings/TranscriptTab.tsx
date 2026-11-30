@@ -255,7 +255,10 @@ const SegmentRow = memo(function SegmentRow({
             current={speaker}
             others={otherNames}
             onSave={onSaveRename}
-            onCancel={onCancelRename}
+            onCancel={() => {
+              onCancelRename();
+              nameButton.current?.focus();
+            }}
           />
         )}
         <button
@@ -842,20 +845,18 @@ export function TranscriptTab(props: TranscriptTabProps) {
         </button>
       )}
       {editing && editWord && (
-        <div {...{ [EDITOR_MARK]: '' }}>
-          <CorrectionEditor
-            originalText={editWord.text}
-            getRect={() =>
-              document.querySelector(`[data-word="${editWord.id}"]`)?.getBoundingClientRect() ??
-              null
-            }
-            onApply={async (text, remember) => {
-              await editing.correctWord(editWord.id, text, remember);
-              closeEditor();
-            }}
-            onCancel={closeEditor}
-          />
-        </div>
+        <CorrectionEditor
+          popupProps={{ [EDITOR_MARK]: '' }}
+          originalText={editWord.text}
+          getRect={() =>
+            document.querySelector(`[data-word="${editWord.id}"]`)?.getBoundingClientRect() ?? null
+          }
+          onApply={async (text, remember) => {
+            await editing.correctWord(editWord.id, text, remember);
+            closeEditor();
+          }}
+          onCancel={closeEditor}
+        />
       )}
       {wordMenu && (
         <ContextMenu
