@@ -53,5 +53,7 @@
 .content {
   min-width: 0;
   min-height: 0;
+  /* The same gap as between cards, so a scrollbar sits beside the cards and never touches them. */
+  padding-inline-end: var(--space-card-gap);
   overflow-y: auto;
 }

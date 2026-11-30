@@ -550,6 +550,9 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
             );
           }
           if (doc.state === 'notGenerated') {
+            // Until the model check answers, the Generate controls would show and then be swapped
+            // for the "model not installed" notice, which flickers. Show nothing until it is known.
+            if (setupState.status === 'loading') return null;
             return (
               <div className={styles.generating}>
                 <p className={styles.fileName}>No summary yet</p>

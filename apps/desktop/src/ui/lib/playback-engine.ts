@@ -80,7 +80,11 @@ export class PlaybackEngine {
   async seek(positionMs: number): Promise<void> {
     this.seeking = true;
     try {
-      await this.backend.call('seekAudio', { meetingId: this.meetingId, positionMs });
+      // The contract takes whole milliseconds; word times from the live transcript can be fractional.
+      await this.backend.call('seekAudio', {
+        meetingId: this.meetingId,
+        positionMs: Math.max(0, Math.round(positionMs)),
+      });
       if (this.latest?.isPlaying) this.restart(this.latest.positionMs);
     } finally {
       this.seeking = false;

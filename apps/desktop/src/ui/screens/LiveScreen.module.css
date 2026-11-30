@@ -300,6 +300,11 @@ button:disabled {
   display: contents;
 }
 
+/* Tonal: the zero-height notice slot is a flex item, so it would add a second gap between the cards. */
+:global([data-design='tonal']) .alertsSlot {
+  margin-block-start: calc(-1 * var(--space-card-gap));
+}
+
 /* Tonal: the page tone shows between two cards. The header card holds the title, controls, pickers
    and meters; the transcript is its own card below, filling to the sidebar's bottom edge. */
 :global([data-design='tonal']) .live {
