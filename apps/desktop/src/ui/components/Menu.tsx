@@ -19,6 +19,7 @@ interface MenuButtonProps {
   placement?: 'below' | 'above';
   /** Fixed width of the list in px, so it never resizes with its items. */
   menuWidth?: number;
+  disabled?: boolean;
 }
 
 type Position = { left: number; top?: number; bottom?: number };
@@ -31,6 +32,7 @@ export function MenuButton({
   children,
   placement = 'below',
   menuWidth,
+  disabled,
 }: MenuButtonProps) {
   const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -91,6 +93,7 @@ export function MenuButton({
         type="button"
         className={className}
         aria-label={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -106,7 +109,7 @@ export function MenuButton({
             className={styles.menu}
             role="menu"
             aria-label={label}
-            style={menuWidth ? { ...position, width: menuWidth } : position}
+            style={menuWidth ? { ...position, width: menuWidth, minWidth: menuWidth } : position}
             onKeyDown={onKeyDown}
           >
             {items.map((item) => (

@@ -754,6 +754,15 @@ describe('Recordings', () => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
 
+    it('opens the speed menu with a fixed list width, matching the button', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      fireEvent.click(speedButton());
+      const menu = screen.getByRole('menu');
+      expect(menu.style.width).toBe('96px');
+      expect(menu.style.minWidth).toBe('96px');
+    });
+
     it('closes the speed menu with Escape and returns focus to the button', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);

@@ -150,6 +150,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         label={`Playback speed ${rateLabel(rate)}`}
         className={`${styles.button} ${styles.rateButton}`}
         placement="above"
+        disabled={!meeting.hasAudio}
         menuWidth={96}
         items={PLAYBACK_RATES.map((step) => ({
           label: rateLabel(step),
