@@ -1,6 +1,6 @@
 # Gate 6 recall: next approach (plan, 2026-11-30)
 
-**Plan only. No run is authorized by this note.** Independent review: approved at c3d08ded; later wording fixes listed in the PR description. Numbers and categories only; no transcript or reference text. Sources: [diagnosis](../research/v-d-diagnosis.md), [earlier attempts](../gates/gate-6-summary-recall.md), and the A/B results in PR #570 (`docs/research/v-d-ab-results-20261130.md`).
+**This note authorizes no run.** Independent review: the plan text was approved at c3d08ded; the PR at its final head is re-reviewed per the PR description. The owner approved step 2 (control run and noise check) on 2026-11-30; its results are in the `gate6-fresh-*` notes. Numbers and categories only; no transcript or reference text. Sources: [diagnosis](../research/v-d-diagnosis.md), [earlier attempts](../gates/gate-6-summary-recall.md), and the A/B results in PR #570 (`docs/research/v-d-ab-results-20261130.md`).
 
 ## Where recall stands
 
@@ -43,3 +43,9 @@ Not recommended: more prompt variants, extra passes, merge or cap steps (all tri
 ## Order of work
 
 Fresh-set fixtures and the noise check first (cloud-safe parts), then the paired comparison of option 2 or 3 against the control at the pre-set bar, with the hand-judged reference (1b) added when someone owns it. #570 stays unmerged; its tooling is needed for the paired runs.
+
+## Update after the fresh-set control (2026-11-30)
+
+- **Reference:** an agent drafted the 100-item reference; the owner approved five fixes and is to spot-check a few items. It is not yet an independent hand-judged reference (option 1b stays open).
+- **Control:** 63/100 by the matcher, identical across two runs on this build and machine, so one control run per arm suffices there. Two agent readers (same family as the drafter) judge that 84 to 86 of 100 are covered; this is provisional and not a gate figure.
+- **The bar's unit changes.** The 4-point bar was fixed against the matcher before any run. The notes show the matcher mostly measures wording, so the comparison would use items on the 100-item set under a hand-judged mapping, with the same 4-item bar. That is a redefinition made after seeing control results; say so in any report, and prefer labels the owner has checked. The readers differ by about 2 points (5 with partials), close to the bar, so the labels need an agreed set first.
