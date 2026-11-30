@@ -92,7 +92,14 @@ describe('runFinalPass mic separation', () => {
     state.mode = 'hang';
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const p = runFinalPass(base({ micSeparation: true }));
-    for (let i = 0; i < 100; i++) {
+    // Advance until the run settles: the budget timer is only armed after real file work, which on
+    // a slow runner can take more event-loop turns than any fixed count.
+    let settled = false;
+    void p.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    for (let i = 0; i < 100_000 && !settled; i++) {
       await new Promise((r) => setImmediate(r));
       await vi.advanceTimersByTimeAsync(2000);
     }

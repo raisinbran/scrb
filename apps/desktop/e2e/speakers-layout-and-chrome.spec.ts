@@ -347,7 +347,11 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       expect(infoStyle.radius).toBe('50%');
       expect(infoStyle.borderWidth).toBe('0px');
       expect(infoStyle.cornerHitsButton).toBe(false);
+      // Park the pointer elsewhere first so entering the button always raises a fresh pointer
+      // event, even when layout changes left the pointer already resting over it.
+      await page.mouse.move(0, 0);
       await info.hover();
+      await expect.poll(() => info.evaluate((element) => element.matches(':hover'))).toBe(true);
       const infoHover = await info.evaluate((element) => getComputedStyle(element).backgroundColor);
       expect(infoHover).toBe(hoverToken);
       const openTip = page.locator('[role="tooltip"][data-open="true"]');

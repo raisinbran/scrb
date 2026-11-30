@@ -56,6 +56,9 @@ async function connectPipe(args: string[]) {
   const name = args[1];
   if (!name) throw new Error('Missing native live pipe name');
   const socket = createConnection(name);
+  // The session tears its end of the pipe down on stop; on Windows that can surface here as
+  // ECONNRESET or EPIPE, which these tests do not assert on and must not fail the run.
+  socket.on('error', () => undefined);
   await once(socket, 'connect');
   return socket;
 }
