@@ -13,7 +13,7 @@ b0_overlap() { case "$1/" in "$2"/*) return 0;; esac; case "$2/" in "$1"/*) retu
 # Refuse a path that overlaps a protected owner location. $1 = candidate canonical path.
 b0_disjoint() {
   local p c
-  for p in "$HOME/Documents/Meeting Scribe" "$HOME/Library/Application Support/Scribe" "${B0_APP:-/Applications/Scribe.app}" "$(dirname "${B0_APP:-/Applications/Scribe.app}")" /Applications; do
+  for p in "$HOME/Documents/Meeting Scribe" "$HOME/Documents/Scribe" "$HOME/Library/Application Support/Scribe" "${B0_APP:-/Applications/Scribe.app}" "$(dirname "${B0_APP:-/Applications/Scribe.app}")" /Applications; do
     c=$(b0_canon "$p" || echo "$p")
     if b0_overlap "$1" "$c"; then b0_die "B0 ($1) overlaps a protected location: $c"; fi
   done

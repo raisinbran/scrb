@@ -1,6 +1,6 @@
 # @scrb/storage
 
-Local storage for Meeting Scribe: meeting folders, `transcript.json` and `summary.json`, the
+Local storage for Scribe: meeting folders, `transcript.json` and `summary.json`, the
 correction layer, the SQLite index, search, delete, auto-delete and logs. Node only; call it
 from the app core, never from the renderer.
 

@@ -2,7 +2,7 @@
   "name": "@scrb/export",
   "version": "0.1.0",
   "private": true,
-  "description": "Meeting Scribe export: one document layout rendered to DOCX and printable HTML/PDF.",
+  "description": "Scribe export: one document layout rendered to DOCX and printable HTML/PDF.",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {

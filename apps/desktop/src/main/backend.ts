@@ -1,3 +1,4 @@
+import { defaultLibraryRoot } from './default-library-root';
 import { app, dialog, shell, systemPreferences, type BrowserWindow } from 'electron';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -109,7 +110,7 @@ export async function openBackend(
   }));
   // Register the busy snapshot before Library.open begins index reconciliation.
   onCriticalActivity?.(startupActivity.read);
-  const fallback = path.join(app.getPath('documents'), 'Meeting Scribe');
+  const fallback = defaultLibraryRoot(app.getPath('documents'));
   try {
     const userData = app.getPath('userData');
     const { root, library } = await openBackendLibrary(

@@ -114,7 +114,7 @@ const IMPORT_FAULTS = {
     message: 'There is not enough disk space to import this file.',
   },
 } as const;
-const PICKED_STORAGE_LOCATION = '/Users/example/Documents/Meeting Scribe';
+const PICKED_STORAGE_LOCATION = '/Users/example/Documents/Scribe';
 
 /** Armed faults change what the next matching call does; see `dev-triggers.ts`. */
 export type ArmedFault =
