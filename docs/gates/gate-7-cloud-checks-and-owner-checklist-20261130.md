@@ -27,11 +27,15 @@ Note: the dev build shows a "Mock backend" badge because the Recordings screen a
 
 ## Still not proven (honest list)
 
-- **No installed build.** Everything above, and both earlier walkthroughs, ran on development builds.
+- **Installed build:** the six steps below were run by the owner on an installed Scribe 0.2.0 (see the result section); the automated spec and both earlier walkthroughs ran on development builds.
 - **Real speech through the real final pass in the cloud:** not possible here (no models). The Mac and Windows walkthroughs of 2026-11-14 and 2026-11-15 remain the evidence for import, search and delete on real transcription.
 - **Word or a native PDF viewer:** not opened by an agent (see the first row).
 - **"Exactly the chosen data" gaps, unchanged:** delete during an import or summary; delete interrupted by a crash at points other than right after the folder rename (one case is unit-tested); locked files on Windows; symlinks and junctions (no symlink test exists under `packages/storage`); index-upgrade backups not bringing a deleted meeting back. These are the plan's D5, D6, D9 and D10 and were not re-verified here.
-- **Owner approval:** none yet.
+- **Owner approval of the gate:** none yet. The owner reported the six checks as passing; that is not a gate approval.
+
+## Installed-build result (owner, Regiurn, 2026-11-30)
+
+The owner ran the six steps below on Scribe 0.2.0 installed on Regiurn (built from `main` commit bca5a120) and reported **"All pass"**: import, search, export in both formats opened in Word and a PDF viewer, Delete wording and Cancel, and the Settings auto-delete screen. These are the owner's pass/fail judgements as typed in chat; no per-step notes or screenshots were attached. The first launch showed "Setup incomplete" because of an agent install mistake (incident A-1317, merged in PR #592), fixed before the steps ran. Not covered by this run: the deletion edge cases listed above, a synthetic-only test clip, and the summary model (not installed).
 
 ## Owner checklist (Regiurn, about 10 minutes, installed Scribe)
 
