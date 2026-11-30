@@ -221,6 +221,31 @@ describe('sealAudio', () => {
     ]);
   });
 
+  it('counts the stretch back through rollover chunks to the last host-anchored open', async () => {
+    put('meeting', '000000.opus', chunk(0, 0, 10_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 10_000 * SECOND, 10_000, 'rollover'));
+    put('meeting', '000002.opus', chunk(2, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.9 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.map((gap) => gap.kind)).toEqual(['paused']);
+  });
+
+  it('restarts the stretch at a chunk that opened on the host clock', async () => {
+    // Same 0.9 s offset, but the stretch began at 10 000 s, so only about 0.6 s of drift is allowed.
+    put('meeting', '000000.opus', chunk(0, 0, 10_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 10_000 * SECOND, 10_000, 'resume'));
+    put('meeting', '000002.opus', chunk(2, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.9 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.some((gap) => gap.kind === 'audioMissing')).toBe(true);
+  });
+
   it('still reports a gap that starts well before a pause after a long stretch', async () => {
     put('meeting', '000000.opus', chunk(0, 0, 20_000, 'start'));
     put('meeting', '000001.opus', chunk(1, 20_003 * SECOND, 2, 'resume'));

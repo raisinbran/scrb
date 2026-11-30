@@ -294,7 +294,8 @@ const EDGE_TOLERANCE_NS = 100_000_000;
 
 // On the Mac, a stretch of rollover chunks follows the device clock, which runs a few ppm off the host clock that
 // stamps pauses. A chunk end this long into such a stretch can sit that far from the pause it ends at. 50 ppm is
-// several times the measured 5 to 6 ppm and still only 1.4 s after 8 hours.
+// several times the measured 5 to 6 ppm and still only 1.4 s after 8 hours. Not platform-gated: Windows chunks are
+// host-stamped and do not drift, so there it only widens the start edge a little, and the end edge stays tight.
 const DEVICE_CLOCK_DRIFT_PPM = 50;
 
 // Normal first chunks start within 30 ms on Windows. A later one means the track failed to open.
