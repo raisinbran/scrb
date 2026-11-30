@@ -14,23 +14,22 @@
   filter: var(--shadow-banner-drop);
 }
 
-/* The pointer is part of the popup's shape: same fill, shoulders that curve into the edge, and one
-   shadow around the whole thing. */
+/* A short, sharp pointer in the same fill, centred on the target; one shadow wraps both. */
 .arrow {
   position: absolute;
   left: var(--arrow-left, 50%);
-  width: 22px;
-  height: 10px;
+  width: 12px;
+  height: 6px;
   background: var(--color-banner);
   transform: translateX(-50%);
 }
 
 .popup[data-side='above'] .arrow {
-  bottom: -9px;
-  clip-path: path('M0 0 C6 0 8 6 11 10 C14 6 16 0 22 0 Z');
+  bottom: -5px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .popup[data-side='below'] .arrow {
-  top: -9px;
-  clip-path: path('M0 10 C6 10 8 4 11 0 C14 4 16 10 22 10 Z');
+  top: -5px;
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
 }

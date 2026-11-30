@@ -19,7 +19,7 @@ import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { recall, remember } from '../../lib/tab-memory.ts';
 import { ContextMenu } from '../../components/ContextMenu.tsx';
 import { IconButton } from '../../components/IconButton.tsx';
-import { AnchoredPopup } from '../../components/AnchoredPopup.tsx';
+import { AnchoredPopup, fieldPopupWidth } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from '../live/CorrectionEditor.tsx';
 import { buildRows, currentWordId, rowIndexAt, type TranscriptRow } from './transcript-model.ts';
 import type { TranscriptData } from './use-transcript.ts';
@@ -134,7 +134,7 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
       anchor={anchor}
       getRect={() => anchor.current?.getBoundingClientRect() ?? null}
       label="Speaker name editor"
-      width={224}
+      width={fieldPopupWidth(name.length)}
       onDismiss={onCancel}
     >
       <form

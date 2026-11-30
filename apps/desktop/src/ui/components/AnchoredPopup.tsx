@@ -14,8 +14,8 @@ import styles from './AnchoredPopup.module.css';
 export const ANCHORED_POPUP_MARK = 'data-anchored-popup';
 
 const EDGE = 8;
-const ARROW = 10;
-const ARROW_INSET = 16;
+const ARROW = 8;
+const ARROW_INSET = 12;
 
 interface Placement {
   left: number;
@@ -31,7 +31,7 @@ interface AnchoredPopupProps {
   anchor?: RefObject<Element | null>;
   label: string;
   /** Fixed width in px (default 320). */
-  width?: number | undefined;
+  width?: number | string | undefined;
   /** Extra attributes for the popup root (e.g. a host's editor mark). */
   rootProps?: Record<string, string> | undefined;
   /** Called for an outside press, the same as the form's Cancel or X. */
@@ -145,4 +145,14 @@ export function AnchoredPopup({
     </div>,
     document.body,
   );
+}
+
+/**
+ * Width for a popup holding one text field and two icon buttons. The field shows at least 18
+ * characters and grows with the text up to 35; beyond that it scrolls. The extra pixels cover the
+ * field's padding and border, the two 30px buttons, their gaps and the popup's own padding.
+ */
+export function fieldPopupWidth(length: number): string {
+  const characters = Math.min(Math.max(length, 18), 35);
+  return `calc(${characters}ch + 120px)`;
 }

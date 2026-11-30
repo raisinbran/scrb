@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { IconButton } from '../../components/IconButton.tsx';
-import { AnchoredPopup } from '../../components/AnchoredPopup.tsx';
+import { AnchoredPopup, fieldPopupWidth } from '../../components/AnchoredPopup.tsx';
 import styles from './TranscriptView.module.css';
 
 interface CorrectionEditorProps {
@@ -60,6 +60,7 @@ export function CorrectionEditor({
       getRect={getRect}
       label="Transcript correction"
       rootProps={popupProps}
+      width={fieldPopupWidth(text.length)}
       onDismiss={onCancel}
     >
       <form
@@ -69,16 +70,23 @@ export function CorrectionEditor({
         onKeyDown={onKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <label className={styles.editorField}>
-          Correct text
+        <div className={styles.editorRow}>
           <input
             ref={inputRef}
             className={styles.editorInput}
+            aria-label="Correct text"
             value={text}
             maxLength={20_000}
             onChange={(event) => setText(event.target.value)}
           />
-        </label>
+          <IconButton
+            type="submit"
+            label="Save"
+            icon="save"
+            disabled={saving || text.trim() === ''}
+          />
+          <IconButton label="Cancel" icon="close" onClick={onCancel} />
+        </div>
         <label className={styles.editorCheck}>
           <input
             type="checkbox"
@@ -92,15 +100,6 @@ export function CorrectionEditor({
             {error}
           </p>
         )}
-        <div className={styles.editorActions}>
-          <IconButton label="Cancel" icon="close" onClick={onCancel} />
-          <IconButton
-            type="submit"
-            label="Save"
-            icon="save"
-            disabled={saving || text.trim() === ''}
-          />
-        </div>
       </form>
     </AnchoredPopup>
   );

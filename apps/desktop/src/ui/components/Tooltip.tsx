@@ -52,7 +52,7 @@ export function Tooltip({
     if (!box || !tipBox || !label) return;
 
     const edge = 8;
-    const gap = 10;
+    const gap = 8;
     const width = tipBox.width;
     const height = tipBox.height;
     const centerX = box.left + box.width / 2;
@@ -65,11 +65,11 @@ export function Tooltip({
       if (side === 'below' || side === 'above') {
         const x = clampX(centerX - width / 2);
         const y = side === 'below' ? box.bottom + gap : box.top - height - gap;
-        return { x, y, side, arrow: clamp(centerX - x, Math.min(14, width / 2), width) };
+        return { x, y, side, arrow: clamp(centerX - x, Math.min(10, width / 2), width) };
       }
       const y = clampY(centerY - height / 2);
       const x = side === 'right' ? box.right + gap : box.left - width - gap;
-      return { x, y, side, arrow: clamp(centerY - y, Math.min(14, height / 2), height) };
+      return { x, y, side, arrow: clamp(centerY - y, Math.min(10, height / 2), height) };
     };
     const fits = (p: Placed) =>
       p.x >= edge - 0.5 &&

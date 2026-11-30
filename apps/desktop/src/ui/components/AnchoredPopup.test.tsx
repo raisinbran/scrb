@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnchoredPopup } from './AnchoredPopup.tsx';
+import { AnchoredPopup, fieldPopupWidth } from './AnchoredPopup.tsx';
 
 const popupBox = { width: 200, height: 80 };
 
@@ -79,7 +79,7 @@ describe('AnchoredPopup', () => {
   it('keeps inside the window and slides the arrow to keep pointing at the target', () => {
     const { popup } = open(target(0, 300, 20));
     expect(popup.style.left).toBe('8px');
-    expect(parseFloat(popup.style.getPropertyValue('--arrow-left'))).toBeCloseTo(16, 0);
+    expect(parseFloat(popup.style.getPropertyValue('--arrow-left'))).toBeCloseTo(12, 0);
   });
 
   it('is dismissed by an outside press like Cancel, but not by a press inside', () => {
@@ -100,5 +100,15 @@ describe('AnchoredPopup', () => {
     );
     expect(screen.getByTestId('host').childElementCount).toBe(0);
     expect(screen.getByRole('group', { name: 'Pop' }).parentElement).toBe(document.body);
+  });
+});
+
+describe('fieldPopupWidth', () => {
+  it('fits 18 characters by default, grows with the text and stops at 35', () => {
+    expect(fieldPopupWidth(0)).toBe('calc(18ch + 120px)');
+    expect(fieldPopupWidth(18)).toBe('calc(18ch + 120px)');
+    expect(fieldPopupWidth(27)).toBe('calc(27ch + 120px)');
+    expect(fieldPopupWidth(35)).toBe('calc(35ch + 120px)');
+    expect(fieldPopupWidth(200)).toBe('calc(35ch + 120px)');
   });
 });

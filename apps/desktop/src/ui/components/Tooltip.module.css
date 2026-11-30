@@ -35,7 +35,7 @@
   }
 }
 
-/* The pointer is part of the bubble: same fill, shoulders that curve into the edge; one shadow wraps both. */
+/* A short, sharp pointer in the bubble's fill, centred on the control; one shadow wraps both. */
 .arrow {
   position: absolute;
   background: var(--color-surface-raised);
@@ -44,35 +44,35 @@
 .tip[data-side='below'] .arrow,
 .tip[data-side='above'] .arrow {
   left: var(--arrow-pos);
-  width: 22px;
-  height: 10px;
+  width: 12px;
+  height: 6px;
   transform: translateX(-50%);
 }
 
 .tip[data-side='below'] .arrow {
-  top: -9px;
-  clip-path: path('M0 10 C6 10 8 4 11 0 C14 4 16 10 22 10 Z');
+  top: -5px;
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
 }
 
 .tip[data-side='above'] .arrow {
-  bottom: -9px;
-  clip-path: path('M0 0 C6 0 8 6 11 10 C14 6 16 0 22 0 Z');
+  bottom: -5px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .tip[data-side='left'] .arrow,
 .tip[data-side='right'] .arrow {
   top: var(--arrow-pos);
-  width: 10px;
-  height: 22px;
+  width: 6px;
+  height: 12px;
   transform: translateY(-50%);
 }
 
 .tip[data-side='right'] .arrow {
-  left: -9px;
-  clip-path: path('M10 0 C10 6 4 8 0 11 C4 14 10 16 10 22 Z');
+  left: -5px;
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
 }
 
 .tip[data-side='left'] .arrow {
-  right: -9px;
-  clip-path: path('M0 0 C0 6 6 8 10 11 C6 14 0 16 0 22 Z');
+  right: -5px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
 }

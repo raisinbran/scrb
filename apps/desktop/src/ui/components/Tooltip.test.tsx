@@ -96,7 +96,7 @@ describe('Tooltip', () => {
     fireEvent.focus(button);
 
     expect(tip().style.left).toBe('8px');
-    expect(tip().style.top).toBe('636px');
+    expect(tip().style.top).toBe('638px');
     expect(tip().dataset['side']).toBe('above');
     expect(tip().dataset.open).toBe('true');
     expect(button.getAttribute('aria-describedby')).toBe(tip().id);
@@ -138,7 +138,7 @@ describe('Tooltip', () => {
     vi.stubGlobal('innerHeight', 720);
     fireEvent.focus(live);
     expect(tip().dataset['side']).toBe('right');
-    expect(tip().style.left).toBe('66px');
+    expect(tip().style.left).toBe('64px');
     above.remove();
   });
 
