@@ -45,6 +45,9 @@ final class Track {
     var nextSample: Double?
     private var lastDropped: UInt64 = 0
     private var pendingMissing: (cause: String, frames: Double)?
+    private var clock = ChunkClock()
+    /// The next chunk follows the device sample clock: a rollover, or a split with no backward jump.
+    private var deviceContinuous = false
     var nextOpenReason = "start"
     var deviceRate = 0.0
     var converter: RateConverter?
@@ -83,16 +86,19 @@ final class Track {
                 endChunk(reason: "pause")
                 generation = slot.pointee.generation
                 nextOpenReason = "resume"
+                deviceContinuous = false
             } else if writer.isOpen && deviceRate != rate {
                 reason = "deviceChanged"
             } else if skipped || gapSeconds > 0.05 {
                 reason = "discontinuity"
+                deviceContinuous = skipFrames >= 0
                 if skipFrames > 0 {
                     let cause = slot.pointee.droppedBefore > lastDropped ? "ringOverflow" : "deviceSkip"
                     pendingMissing = (cause, skipFrames)
                 }
             } else if Double(writer.frames) >= chunkSeconds * Double(writer.rate) {
                 reason = "rollover"
+                deviceContinuous = true
             }
             if let reason, writer.isOpen {
                 endChunk(reason: reason)
@@ -100,7 +106,9 @@ final class Track {
             }
             if !writer.isOpen {
                 let tags = ["TRACK=\(name)", "SESSION=\(session.id)"]
-                let start = session.toSessionNs(host: slot.pointee.host)
+                let start = clock.start(hostNs: session.toSessionNs(host: slot.pointee.host), sampleTime: sampleTime,
+                                        rate: rate, continuous: deviceContinuous)
+                deviceContinuous = false
                 deviceRate = rate
                 if !prepareConverter(rate: rate)
                     || !writer.open(startNs: start, rate: converter == nil ? Int(rate) : RateConverter.outputRate,
@@ -165,6 +173,7 @@ final class Track {
         nextOpenReason = "permission"
         nextHost = 0
         nextSample = nil
+        clock.reset()
         blocked = true
         mutex.unlock()
         say(["type": "event", "event": "permissionLost", "track": name])

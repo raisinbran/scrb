@@ -40,8 +40,8 @@ func injectStamped(_ track: Track, host: UInt64, sample: Double) {
     }
 }
 /// Feeds 2048-frame packets; skip[i] adds frames to the device clock and host[i] adds ns to the host clock,
-/// both before packet i. Returns the chunk log rows.
-func clockCase(_ root: URL, _ name: String, packets: Int, sampleSkip: [Int: Double] = [:], hostSkipNs: [Int: Double] = [:]) throws -> [[String: Any]] {
+/// both before packet i. hostPpm makes the host clock run that many ppm fast against the device clock. Returns the chunk log rows.
+func clockCase(_ root: URL, _ name: String, packets: Int, sampleSkip: [Int: Double] = [:], hostSkipNs: [Int: Double] = [:], hostPpm: Double = 0) throws -> [[String: Any]] {
     let directory = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let track = Track(name: "meeting")
@@ -59,7 +59,7 @@ func clockCase(_ root: URL, _ name: String, packets: Int, sampleSkip: [Int: Doub
         injectStamped(track, host: base + UInt64(hostNs / 1e9 * rtTicksPerSecond), sample: sample)
         track.drain(session: session)
         sample += 2048
-        hostNs += 2048 / 48000 * 1e9
+        hostNs += 2048 / 48000 * 1e9 * (1 + hostPpm * 1e-6)
     }
     track.close(reason: "stop")
     let text = try String(contentsOf: directory.appendingPathComponent("chunks.log"), encoding: .utf8)
@@ -185,5 +185,29 @@ struct TrackFeedTests {
         let back = try clockCase(root, "back", packets: 8, sampleSkip: [4: -4096])
         require(back.count == 2 && back[1]["missingCause"] == nil, "backwards jump splits unmarked")
         print("PASS device sample clock: skip marked, host-only step recorded, small skip counted")
+
+        // A 5 ppm clock difference must leave no step between rollover chunks: they follow the device clock.
+        let drift = try clockCase(root, "drift", packets: 400, hostPpm: 5)
+        require(drift.count >= 3, "drift run has several chunks, got \(drift.count)")
+        for index in 1..<drift.count {
+            require(drift[index]["openReason"] as? String == "rollover", "chunk \(index) opened by rollover")
+            let gap = (drift[index]["startNs"] as? Double ?? 0) - (drift[index - 1]["endNs"] as? Double ?? 0)
+            require(abs(gap) <= 1000, "rollover chunks are continuous on the device clock, got \(gap) ns")
+        }
+        let hostSpan = (drift[1]["hostStartNs"] as? Double ?? 0) - (drift[0]["hostStartNs"] as? Double ?? 0)
+        let nominal = (drift[0]["devFrames"] as? Double ?? 0) / 48000 * 1e9
+        require(hostSpan - nominal > 10_000, "the host clock really ran fast in this case, got \(hostSpan - nominal) ns")
+
+        // A 32-frame skip inside a chunk is not hidden by the device-clock timeline: it shows as a 0.667 ms gap.
+        let hidden = try clockCase(root, "small-gap", packets: 200, sampleSkip: [10: 32])
+        require(hidden.count >= 2 && hidden[0]["sampleSkips"] as? Int == 1, "small skip counted in the first chunk")
+        let smallGap = (hidden[1]["startNs"] as? Double ?? 0) - (hidden[0]["endNs"] as? Double ?? 0)
+        require(abs(smallGap - 32 / 48000 * 1e9) < 1000, "small skip stays a visible gap, got \(smallGap) ns")
+        // After a drifted stretch, a 512-frame device skip is still marked at its true 10.667 ms, not inflated by drift.
+        let afterDrift = try clockCase(root, "drift-skip", packets: 400, sampleSkip: [300: 512], hostPpm: 5)
+        let marked = afterDrift.first { $0["missingCause"] != nil }
+        let afterMs = marked?["missingBeforeMs"] as? Double ?? 0
+        require(abs(afterMs - 10.667) < 0.05, "skip after drift is marked at 10.667 ms, got \(afterMs)")
+        print("PASS device-clock timeline: 5 ppm leaves no step, small skip still visible")
     }
 }

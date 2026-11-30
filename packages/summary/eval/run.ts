@@ -95,8 +95,12 @@ async function main(): Promise<void> {
     readFileSync(join(fixtures, `${meeting}.reference.json`), 'utf8'),
   ) as { actions: string[]; decisions: string[] };
   const worker = new LlamaServerWorker({
-    serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
-    modelPath: join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
+    serverPath:
+      process.env.SCRB_LLAMA_SERVER ?? join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
+    modelPath: process.env.SCRB_LLM_MODEL ?? join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
+    ...(process.env.SCRB_LLM_GPU_LAYERS
+      ? { gpuLayers: Number(process.env.SCRB_LLM_GPU_LAYERS) }
+      : {}),
   });
   const llm = new RecordingLlm(worker, join(out, `${meeting}.recording.json`));
   let peakRss = 0;
