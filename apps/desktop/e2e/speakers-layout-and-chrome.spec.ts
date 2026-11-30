@@ -249,7 +249,7 @@ test('places Live meters beside the source pickers and Settings Test mic above I
   }
 });
 
-test('keeps sidebar tooltips visible and information buttons circular in both themes', async () => {
+test('keeps sidebar tooltips visible and information buttons rounded rectangles in both themes', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-button-polish-'));
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -344,7 +344,7 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       });
       expect(infoStyle.width).toBe(30);
       expect(infoStyle.height).toBe(30);
-      expect(infoStyle.radius).toBe('50%');
+      expect(infoStyle.radius).toBe('6px');
       expect(infoStyle.borderWidth).toBe('0px');
       expect(infoStyle.cornerHitsButton).toBe(false);
       // Park the pointer elsewhere first so entering the button always raises a fresh pointer
@@ -397,7 +397,7 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       });
       expect(infoFocusStyle.outlineStyle).toBe('none');
       expect(infoFocusStyle.boxShadow).not.toBe('none');
-      expect(infoFocusStyle.borderRadius).toBe('50%');
+      expect(infoFocusStyle.borderRadius).toBe('6px');
       await expect(page.locator('[role="tooltip"][data-open="true"]')).toHaveCount(1);
       await page.screenshot({
         path: join(evidenceDir, `after-info-keyboard-focus-${theme.toLowerCase()}.png`),
@@ -467,7 +467,7 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
     expect(textStyleShape).toEqual({
       width: 30,
       height: 30,
-      radius: '50%',
+      radius: '6px',
       borderWidth: '0px',
       cornerHitsButton: false,
     });
