@@ -34,6 +34,8 @@ async function seeded(
 
 // chmod cannot make a folder read-only on Windows; those failure paths are checked on the Mac.
 const itPosix = it.skipIf(process.platform === 'win32');
+// Root ignores directory permission bits, so a read-only folder does not make deletes fail.
+const itPermissions = it.skipIf(process.platform === 'win32' || process.getuid?.() === 0);
 
 describe('private library storage', () => {
   itPosix('creates a new library root with private permissions', async () => {
@@ -654,7 +656,7 @@ describe('delete', () => {
     expect((await readFile(path.join(root, 'index.sqlite'))).includes(needle)).toBe(false);
   });
 
-  itPosix(
+  itPermissions(
     'reports failure when the folder cannot go, keeps the meeting, and a retry finishes',
     async () => {
       const root = await tempDir();
@@ -676,7 +678,7 @@ describe('delete', () => {
     },
   );
 
-  itPosix('reports a cache file that would not go, and the next open sweeps it', async () => {
+  itPermissions('reports a cache file that would not go, and the next open sweeps it', async () => {
     const root = await tempDir();
     let library = await Library.open({ root });
     const { id } = await seeded(library);
@@ -931,7 +933,7 @@ describe('auto-delete', () => {
     await library.close();
   });
 
-  itPosix('a failed audio delete is reported and retried', async () => {
+  itPermissions('a failed audio delete is reported and retried', async () => {
     const clock = { t: start };
     const library = await Library.open({ root: await tempDir(), now: () => new Date(clock.t) });
     const { id } = await seeded(library);
