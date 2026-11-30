@@ -1,6 +1,6 @@
 # Gate 4: undo, privacy banner and import rule, measured (2026-11-30)
 
-**Verdict: all three remaining Gate 4 items now have automated evidence, and the run found and fixed two gaps in undo. Together with the speaker-error and wrong-match numbers in [gate-4-speaker-scoring-20261130.md](gate-4-speaker-scoring-20261130.md), every Gate 4 criterion now has evidence. Not owner-approved; the gate is not closed.** Three things still need the owner (listed at the end).
+**Verdict: all three remaining Gate 4 items now have automated evidence, and the run found and fixed two gaps in undo. Together with the speaker-error and wrong-match numbers in [gate-4-speaker-scoring-20261130.md](gate-4-speaker-scoring-20261130.md), every Gate 4 criterion now has evidence. The owner approved the speaker-error and wrong-match results on 2026-11-30; the gate is not closed, because it still waits on the owner's hand check in the installed app (listed at the end).**
 
 Numbers and plain words only. Invented vectors and the mock backend; no audio, no owner recordings. Run in the cloud, no local machine.
 
@@ -39,7 +39,7 @@ Parts already covered before this run: the rule itself (`privacy.test.ts`: liste
 
 **Missing and added:** nothing tested that the recording controller in the main process asks the rule for every new recording. New tests in `recording.test.ts` use the real rule with a changing saved location: IL then IL again (banner flag true both times, new meeting each time), then NY (false), then WA (true); the rule is asked four times. A second test: if the rule file cannot be read, the flag is true (the banner is shown, not hidden).
 
-**Difference from the requirement text, for the owner.** The requirements say the banner "cannot be turned off". The app has a Settings > Notifications switch for it (on by default). That follows the owner's 2026-11-27 decision in `docs/plans/import-export-polish.md`, which also says a listed jurisdiction should get a stronger, non-optional banner. The current code lets the switch hide the banner for listed places too. The tests above assume the switch is on. Whether listed places should ignore the switch is the owner's call; nothing was changed.
+**Notifications switch (owner decision, 2026-11-30).** The requirements say the banner "cannot be turned off", but the app has a Settings > Notifications switch for it (on by default, per the owner's 2026-11-27 decision). The owner decided that turning the switch off must not remove the banner: it now shows for about 8 seconds at the start of each new recording, with the usual close button, then hides; the switch's help text says so. With the switch on, nothing changed. Tests: `notifications.test.tsx` (stays up with the switch on; with it off it shows, hides at 8 seconds, returns for the next recording, closes by the button without the Settings pointer, and returns if the switch is turned back on) and `screens.test.tsx` (the help text).
 
 ## 3. An imported file changes no profile unless turned on for it
 
@@ -64,6 +64,6 @@ npm run check
 
 ## What still needs the owner
 
-1. **Approve Gate 4**, now that every criterion has evidence. The speaker-error result is met (13.4% against 25%); the wrong-match result (1 of 64) is under 2% but too small a sample to be firm.
-2. **A short hand check in the real app** (no automated test can see it): rename a speaker on a meeting's Speakers tab and press Undo on the Transcript tab; rename and merge a profile on the Speakers screen and press the new Undo; start two recordings in a row with a listed state saved and look for the banner each time.
-3. **Decide two design points:** where profile Undo and Redo sit (new buttons beside the Speakers title), and whether listed places should keep the banner even when the Notifications switch is off.
+1. ~~Approve Gate 4.~~ **Done (owner, 2026-11-30):** the owner approved the wrong-match result (1 of 64 under the 2% limit, small sample noted) and the speaker-error result, "approve if you rec". The gate still waits on item 2.
+2. **A short hand check in the installed app** (no automated test can see it): rename a speaker on a meeting's Speakers tab and press Undo on the Transcript tab; rename and merge a profile on the Speakers screen and press the new Undo; start two recordings in a row with a listed state saved and look for the banner each time; turn the Notifications privacy switch off and check the banner shows for about 8 seconds and the close button works.
+3. **Decide where the profile Undo and Redo buttons sit** (now beside the Speakers title).

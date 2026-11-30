@@ -21,7 +21,8 @@ export const NOTIFICATION_CATEGORIES = [
   {
     id: 'privacy',
     label: 'Recording consent and privacy reminder',
-    description: 'The voice-profile reminder when a recording starts.',
+    description:
+      'The voice-profile reminder when a recording starts. If you turn this off, the reminder still appears for a few seconds at the start of each recording.',
   },
   {
     id: 'progress',

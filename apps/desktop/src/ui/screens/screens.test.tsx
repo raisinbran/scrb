@@ -488,6 +488,16 @@ describe('screens', () => {
       }
     });
 
+    it('says on the privacy reminder switch that it still shows briefly when turned off', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const box = await screen.findByRole('checkbox', {
+        name: /Recording consent and privacy reminder/,
+      });
+      expect(box.closest('label')?.textContent).toMatch(
+        /still appears for a few seconds at the start of each recording/,
+      );
+    });
+
     it('jumps to a settings group and follows the workspace as it scrolls', async () => {
       renderScreen(backend, <SettingsScreen />);
       const nav = await screen.findByRole('navigation', { name: 'Settings groups' });

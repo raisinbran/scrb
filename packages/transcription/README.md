@@ -1,6 +1,6 @@
 # @scrb/transcription
 
-Transcription backend for Meeting Scribe: audio file import, the final pass
+Transcription backend for Scribe: audio file import, the final pass
 (words, timing, speakers), a bounded live pass that reads saved chunks, and
 voice-profile matching.  Input and output use this package's own narrow types
 (`src/types.ts`), to be mapped to the shared contract later.

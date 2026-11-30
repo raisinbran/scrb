@@ -5,7 +5,8 @@
 set -euo pipefail
 B0="${B0:?set B0}"
 APP="${APP:-/Applications/Scribe.app}"
-OWNER_LIB="$HOME/Documents/Meeting Scribe"
+OWNER_LIB="$HOME/Documents/Scribe"
+OLD_OWNER_LIB="$HOME/Documents/Meeting Scribe"
 die() { echo "STOP: $*" >&2; exit 1; }
 # shellcheck source=b0-fresh-b0.sh
 . "$(dirname "${BASH_SOURCE[0]}")/b0-fresh-b0.sh"
@@ -21,7 +22,7 @@ prepare)
   RUN=$(mktemp -d "$TMPROOT/scrb-b0-XXXXXX")
   mkdir "$RUN/profile" "$RUN/library"
   node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ root: process.argv[2] }))' "$RUN/profile/library-location.json" "$RUN/library"
-  case "$RUN" in "$OWNER_LIB"*|"$HOME/Library/Application Support/Scribe"*) die "temp run folder is inside the owner's data";; esac
+  case "$RUN" in "$OWNER_LIB"*|"$OLD_OWNER_LIB"*|"$HOME/Library/Application Support/Scribe"*) die "temp run folder is inside the owner's data";; esac
   printf 'RUN=%q\nPROFILE=%q\nLIB=%q\n' "$RUN" "$RUN/profile" "$RUN/library" > "$B0/run.env"
   cat "$B0/run.env" ;;
 launch)
@@ -47,7 +48,7 @@ launch)
     if [ -e "$LIB/index.sqlite" ] && lsof -p "$pid" 2>/dev/null | grep -qF "$LIB/"; then ok=1; break; fi
   done
   [ "$ok" = 1 ] || { stop_app; die "no live Scribe process holding a file in $LIB within 30 s (the app exits on a rejected isolated profile); nothing else is used"; }
-  if lsof -p "$pid" 2>/dev/null | grep -qF "$OWNER_LIB"; then stop_app; die "app holds a file in the owner's library"; fi
+  if lsof -p "$pid" 2>/dev/null | grep -qF -e "$OWNER_LIB" -e "$OLD_OWNER_LIB"; then stop_app; die "app holds a file in the owner's library"; fi
   echo "ISOLATION OK: pid(s) $pid holds files under $LIB; profile $PROFILE"
   echo "Now read Settings > storage location on screen: it must show exactly $LIB. If it does not, quit the app by hand (only the window opened by this launch)" ;;
 evidence)

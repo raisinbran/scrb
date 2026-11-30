@@ -87,6 +87,14 @@ describe('isolated synthetic test-profile startup guard', () => {
     [
       'Documents fallback',
       (f: ReturnType<typeof fixture>) => {
+        const fallback = path.join(f.documents, 'Scribe');
+        mkdirSync(fallback);
+        writeFileSync(f.pointer, JSON.stringify({ root: fallback }));
+      },
+    ],
+    [
+      'old Documents fallback',
+      (f: ReturnType<typeof fixture>) => {
         const fallback = path.join(f.documents, 'Meeting Scribe');
         mkdirSync(fallback);
         writeFileSync(f.pointer, JSON.stringify({ root: fallback }));
@@ -149,7 +157,7 @@ describe('isolated synthetic test-profile startup guard', () => {
 
   it('keeps backend and recovery on the validated root if the pointer disappears after preflight', async () => {
     const { options, pointer, profile, library, documents } = fixture();
-    const fallback = path.join(documents, 'Meeting Scribe');
+    const fallback = path.join(documents, 'Scribe');
     mkdirSync(fallback);
     const canonicalLibrary = realpathSync(library);
     const openLibrary = vi.fn(async (root: string) => root);
