@@ -28,6 +28,8 @@ const NEVER_DISABLED = [
   'chipRemove',
   'filterButton',
   'row',
+  'segment',
+  'segmentActive',
   'trash',
   'info',
   'navItem',

@@ -142,6 +142,26 @@
   min-width: 0;
 }
 
+/* Tighter lines in Compact. */
+.canvas[data-density='compact'] {
+  line-height: 1.35;
+}
+
+/* The same person carrying on: no repeated name and time (they return on hover or focus), and the
+   block sits close to the one above like a paragraph break. */
+[data-density='compact'] .row[data-continued] {
+  padding-block-start: 0;
+}
+
+[data-density='compact'] .row[data-continued] .rowHeader {
+  opacity: 0;
+}
+
+[data-density='compact'] .row[data-continued]:hover .rowHeader,
+[data-density='compact'] .row[data-continued]:focus-within .rowHeader {
+  opacity: 1;
+}
+
 .word {
   cursor: text;
   border-radius: var(--radius-control);

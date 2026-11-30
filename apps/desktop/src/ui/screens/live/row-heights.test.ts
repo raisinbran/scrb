@@ -27,4 +27,14 @@ describe('row height estimates', () => {
     heights.setLayout({ widthPx: 700, fontPx: 15, compact: true });
     expect(heights.totalHeight(1)).not.toBe(before);
   });
+
+  it('use a tighter line height in compact density', () => {
+    const longRow = () => new RowHeights(() => ({ id: 'a', wordCount: 400 }));
+    const normal = longRow();
+    normal.setLayout({ widthPx: 700, fontPx: 15 });
+    const compact = longRow();
+    compact.setLayout({ widthPx: 700, fontPx: 15, compact: true });
+    // Many lines, so the line height dominates over the speaker line and padding.
+    expect(compact.totalHeight(1) / normal.totalHeight(1)).toBeLessThan(1.2);
+  });
 });

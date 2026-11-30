@@ -677,6 +677,27 @@
   min-width: 0;
 }
 
+/* Tighter lines in Compact. */
+.transcript[data-density='compact'] {
+  line-height: 1.35;
+}
+
+/* The same person carrying on: no repeated name and time (they return on hover or focus), and the
+   block sits close to the one above like a paragraph break. */
+[data-density='compact'] [data-continued] {
+  padding-block-start: 0;
+}
+
+[data-density='compact'] [data-continued] .segmentHead {
+  opacity: 0;
+}
+
+[data-density='compact'] .segment[data-continued]:hover .segmentHead,
+[data-density='compact'] .segmentActive[data-continued]:hover .segmentHead,
+[data-density='compact'] [data-continued]:focus-within .segmentHead {
+  opacity: 1;
+}
+
 .word {
   cursor: text;
 }

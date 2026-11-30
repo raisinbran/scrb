@@ -166,6 +166,8 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
 interface SegmentRowProps {
   segment: TranscriptSegment;
   speaker: string;
+  /** The same speaker as the row above, so Compact density can leave the name and time out. */
+  continued: boolean;
   active: boolean;
   following: boolean;
   currentWord: string | undefined;
@@ -186,6 +188,7 @@ interface SegmentRowProps {
 const SegmentRow = memo(function SegmentRow({
   segment,
   speaker,
+  continued,
   active,
   following,
   currentWord,
@@ -232,6 +235,7 @@ const SegmentRow = memo(function SegmentRow({
       data-row={rowKey}
       className={active ? styles.segmentActive : styles.segment}
       aria-current={active ? 'true' : undefined}
+      data-continued={continued || undefined}
     >
       <div className={styles.segmentHead}>
         {onStartRename ? (
@@ -811,6 +815,12 @@ export function TranscriptTab(props: TranscriptTabProps) {
                     rowKey={row.key}
                     segment={row.segment}
                     speaker={labels.get(row.segment.speakerId) ?? 'Unknown speaker'}
+                    continued={
+                      (rows[first + index - 1] as (typeof rows)[number] | undefined)?.kind ===
+                        'segment' &&
+                      (rows[first + index - 1] as { segment: TranscriptSegment }).segment
+                        .speakerId === row.segment.speakerId
+                    }
                     active={first + index === activeIndex}
                     following={showPosition}
                     currentWord={
