@@ -4,22 +4,34 @@
  * Usage (always one meeting per process, so the model lock is released between meetings):
  *   lockf -k ~/.local/share/scrb-node/model.lock taskpolicy -c utility \
  *     node dist/eval/run.js <fixtures_dir> <out_dir> <meeting> [--no-coverage] [--section-chars N] [--coverage-chars N]
+ *
+ * Gate 6 settled-wording A/B (PR #519): [--settled-wording current|candidate] [--seed seed.json]
+ * [--live-only coverage-settled]. --seed starts this meeting's recording from seed.js output;
+ * --live-only refuses any model request from another pass. SCRB_LLAMA_SERVER overrides the
+ * server path (a Windows build has llama-server.exe elsewhere).
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { extractItems, LlamaServerWorker, renderMarkdown, writeSummary } from '../src/index.js';
 import { formatStamp } from '../src/time.js';
 import type { Extraction, SummaryItem } from '../src/types.js';
 import { parseTranscript } from './fixture.js';
+import { LiveGuard, PassCounter } from './cache-control.js';
 import { RecordingLlm } from './record.js';
+import type { SettledWording } from '../src/prompts.js';
 
 const ASSETS = process.env.SCRB_DEV_ASSETS ?? join(homedir(), 'scrb-dev-assets');
 
 function arg(args: string[], name: string, fallback: number): number {
   const at = args.indexOf(name);
   return at === -1 ? fallback : Number(args[at + 1]);
+}
+
+function text(args: string[], name: string): string | undefined {
+  const at = args.indexOf(name);
+  return at === -1 ? undefined : args[at + 1];
 }
 
 function line(item: SummaryItem): string {
@@ -94,11 +106,24 @@ async function main(): Promise<void> {
   const reference = JSON.parse(
     readFileSync(join(fixtures, `${meeting}.reference.json`), 'utf8'),
   ) as { actions: string[]; decisions: string[] };
+  const settledWording = (text(rest, '--settled-wording') ?? 'current') as SettledWording;
+  if (settledWording !== 'current' && settledWording !== 'candidate')
+    throw new Error(`unknown --settled-wording ${settledWording}`);
+  const recordingPath = join(out, `${meeting}.recording.json`);
+  const seed = text(rest, '--seed');
+  if (seed) {
+    if (existsSync(recordingPath)) throw new Error(`${recordingPath} exists; seed a fresh out_dir`);
+    copyFileSync(seed, recordingPath);
+  }
   const worker = new LlamaServerWorker({
-    serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
+    serverPath:
+      process.env.SCRB_LLAMA_SERVER ?? join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
     modelPath: join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
   });
-  const llm = new RecordingLlm(worker, join(out, `${meeting}.recording.json`));
+  const liveOnly = text(rest, '--live-only');
+  const guard = liveOnly ? new LiveGuard(worker, liveOnly.split(',')) : null;
+  const counter = new PassCounter(new RecordingLlm(guard ?? worker, recordingPath));
+  const llm = counter;
   let peakRss = 0;
   const sampler = setInterval(() => (peakRss = Math.max(peakRss, rssMib(worker.pid))), 3000);
   try {
@@ -106,6 +131,7 @@ async function main(): Promise<void> {
     const extraction = await extractItems(transcript, llm, {
       sectionChars: arg(rest, '--section-chars', 16000),
       coverageChars: rest.includes('--no-coverage') ? 0 : arg(rest, '--coverage-chars', 8000),
+      settledWording,
       onProgress: (done, total) => console.error(`${meeting}: ${done}/${total}`),
     });
     const extractSeconds = (Date.now() - extractStart) / 1000;
@@ -121,6 +147,9 @@ async function main(): Promise<void> {
     const narrativeSeconds = (Date.now() - narrativeStart) / 1000;
     const row = {
       meeting,
+      settledWording,
+      requestsByPass: counter.requests,
+      liveByPass: guard?.live ?? null,
       extractSeconds,
       narrativeSeconds,
       peakRssMib: Math.round(peakRss),
