@@ -294,7 +294,19 @@ export async function openBackend(
       helper && finalPassConfig
         ? new FinalPassQueue(
             library,
-            createFinalPassRunner(finalPassConfig, () => plan().finalThreads),
+            createFinalPassRunner(
+              finalPassConfig,
+              () => plan().finalThreads,
+              // Off until the plan's evidence slice passes (docs/plans/windows-mic-echo-aec-detector-20261130.md).
+              () => {
+                const audio = settings.getSettings().audio;
+                return (
+                  process.env['SCRB_ECHO_REMOVAL'] === '1' &&
+                  audio.echoCancellation &&
+                  !audio.bypassSystemInputProcessing
+                );
+              },
+            ),
             modelGate,
             (store) =>
               startProfileMatching(store, undefined, (suggestion) =>
