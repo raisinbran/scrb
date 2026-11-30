@@ -2,6 +2,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { assembleChunks } from './audio.js';
 import { filterMicCopy, type NoiseFilterSettings } from './noiseFilter.js';
+import { removedEchoWords } from './echoRemoved.js';
 import {
   echoLikeness,
   estimateLagMs,
@@ -99,6 +100,16 @@ export interface FinalPassOptions {
     /** Outcome only: no audio, text or paths. */
     onResult?: (r: { filtered: boolean; bypassReason?: string }) => void;
   };
+  /**
+   * Off unless set.  The echo canceller runs on a scratch copy of the mic and is only measured:
+   * mic words whose loudness it removes count as echo.  Recognition and the saved tracks are
+   * untouched, and any problem leaves today's result.
+   */
+  echoRemoval?: {
+    helperPath: string | undefined;
+    /** Outcome only: no audio, text or paths. */
+    onResult?: (r: { applied: boolean; bypassReason?: string }) => void;
+  };
   signal?: AbortSignal;
   onProgress?: (p: Progress<FinalPhase>) => void;
 }
@@ -192,8 +203,11 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
 
     let diarizeMsMic = 0;
     const micTrack = results.find((r) => r.kind === 'mic');
-    const echoAudio =
+    let echoAudio =
       micTrack && meeting ? await readEchoAudio(micTrack.wavPath, meeting.wavPath) : undefined;
+    if (echoAudio && o.echoRemoval && micTrack && meeting) {
+      echoAudio = await withCancelledMic(o, echoAudio, micTrack.wavPath, meeting.wavPath);
+    }
     let mic: MicLabels | undefined;
     if ((o.micSeparation ?? MIC_SEPARATION) && micTrack && micTrack.words.length > 0) {
       if (o.micEdited) console.warn('mic separation skipped: mic voices carry user edits');
@@ -498,6 +512,38 @@ export function assemble(
   };
 }
 
+/**
+ * Adds the loudness of the canceller's scratch copy of the mic to `audio`.  Any problem keeps
+ * `audio` as it was; a caller abort or a changed original still throws.
+ */
+async function withCancelledMic(
+  o: FinalPassOptions,
+  audio: EchoAudio,
+  micWav: string,
+  meetingWav: string,
+): Promise<EchoAudio> {
+  const report = o.echoRemoval?.onResult;
+  const r = await filterMicCopy({
+    helperPath: o.echoRemoval?.helperPath,
+    micWav,
+    meetingWav,
+    workDir: o.workDir,
+    settings: { noiseSuppression: 'off', echoCancellation: true, autoGain: false },
+    ...(o.signal ? { signal: o.signal } : {}),
+  });
+  if (r.kind !== 'filtered') {
+    report?.({ applied: false, bypassReason: r.reason });
+    return audio;
+  }
+  const cleaned = await readWavEnvelope(r.wavPath);
+  if (!cleaned || cleaned.length !== audio.mic.length) {
+    report?.({ applied: false, bypassReason: 'invalid-output' });
+    return audio;
+  }
+  report?.({ applied: true });
+  return { ...audio, cleaned };
+}
+
 /** Loudness of both saved tracks; undefined when either is not a plain final-pass WAV. */
 async function readEchoAudio(micPath: string, meetingPath: string): Promise<EchoAudio | undefined> {
   const [mic, meeting] = await Promise.all([
@@ -515,6 +561,8 @@ export const bare = (text: string): string => text.toLowerCase().replace(/[^a-z0
 export interface EchoAudio {
   mic: Float32Array;
   meeting: Float32Array;
+  /** Loudness of the mic after the echo canceller (scratch copy), same frames as `mic`. */
+  cleaned?: Float32Array;
 }
 
 /** A word whose own loudness follows the meeting's this closely is echo even if the text differs. */
@@ -544,6 +592,20 @@ type EchoWord = { text: string; startMs: number; endMs?: number };
  * they are no louder than the echo.  Not an echo canceller.
  */
 export function dropRoomEcho<W extends EchoWord>(
+  mic: W[],
+  meeting: { text: string; startMs: number }[],
+  audio?: EchoAudio,
+): W[] {
+  const kept = dropTextAndLoudnessEcho(mic, meeting, audio);
+  if (!audio?.cleaned) return kept;
+  const keptSet = new Set(kept);
+  const own = [...mic].sort((a, b) => a.startMs - b.startMs);
+  const textEcho = new Set(own.filter((w) => !keptSet.has(w)));
+  const removed = removedEchoWords(own, textEcho, audio.mic, audio.cleaned);
+  return kept.filter((w) => !removed.has(w));
+}
+
+function dropTextAndLoudnessEcho<W extends EchoWord>(
   mic: W[],
   meeting: { text: string; startMs: number }[],
   audio?: EchoAudio,

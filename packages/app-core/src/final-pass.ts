@@ -191,7 +191,7 @@ function configuredWhisperUseGpu(config: unknown): boolean | undefined {
 async function loadSetup(
   configPath: string,
   includeWhisperSettings = false,
-): Promise<{ tools: ToolPaths; models: ModelPaths; useGpu?: boolean }> {
+): Promise<{ tools: ToolPaths; models: ModelPaths; useGpu?: boolean; apmFilter?: string }> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(configPath, 'utf8')) as unknown;
@@ -208,10 +208,12 @@ async function loadSetup(
   ];
   const missing = paths.filter((path) => !path || !existsSync(path));
   if (missing.length > 0) throw new FinalPassUnavailableError(`${missing.length} paths missing`);
+  const apmFilter = (tools as Record<string, unknown>)['apmFilter'];
   return {
     tools: toolsIn('', tools),
     models: models as ModelPaths,
     ...(useGpu === undefined ? {} : { useGpu }),
+    ...(typeof apmFilter === 'string' && apmFilter ? { apmFilter } : {}),
   };
 }
 
@@ -246,6 +248,8 @@ export function createConfiguredImportRunner(configPath: string) {
 export function createFinalPassRunner(
   configPath: string,
   getThreads?: () => number | undefined,
+  /** True when echo removal is switched on; it also needs `tools.apmFilter` in the config. */
+  echoRemovalEnabled?: () => boolean,
 ): RunFinalPass {
   return async ({
     tracks,
@@ -257,8 +261,9 @@ export function createFinalPassRunner(
     onDiagnostics,
     onProgress,
   }) => {
-    const { tools, models, useGpu } = await loadSetup(configPath, true);
+    const { tools, models, useGpu, apmFilter } = await loadSetup(configPath, true);
     const threads = getThreads?.();
+    const echoRemoval = echoRemovalEnabled?.() === true && apmFilter !== undefined;
     onEmbeddingModel?.(models.embedding);
     return runFinalPass({
       tools,
@@ -270,6 +275,7 @@ export function createFinalPassRunner(
       ...(threads ? { threads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
       ...(micEdited ? { micEdited } : {}),
+      ...(echoRemoval ? { echoRemoval: { helperPath: apmFilter } } : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),
     });

@@ -104,6 +104,29 @@ describe('runFinalPass noise filter', () => {
     expect(transcribed).toEqual([mic, meeting]);
   });
 
+  it('echo removal bypasses without a helper and leaves recognition on the saved tracks', async () => {
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      echoRemoval: { helperPath: undefined, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'helper-missing' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+  });
+
+  it('echo removal falls back when the helper fails and never changes the originals', async () => {
+    const before = [hash(mic), hash(meeting)];
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      echoRemoval: { helperPath: process.execPath, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'helper-failed' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+    expect([hash(mic), hash(meeting)]).toEqual(before);
+    expect(existsSync(join(dir, 'work'))).toBe(false);
+  });
+
   const exe =
     process.env['SCRB_APM_FILTER'] ??
     join(
