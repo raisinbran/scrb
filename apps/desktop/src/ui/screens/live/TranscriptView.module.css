@@ -71,7 +71,7 @@
   flex: 1;
   min-height: 0;
   margin: 0 var(--space-card-pad) var(--space-card-pad);
-  background: var(--color-card-inset);
+  background: var(--color-card-well);
   border-radius: var(--radius-control);
 }
 

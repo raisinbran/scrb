@@ -109,7 +109,12 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   const [initialView] = useState(() => savedTranscriptView(meetingId));
   const pendingRestore = useRef<SavedTranscriptView | null>(initialView);
   const viewRef = useRef<SavedTranscriptView>(initialView);
-  const [following, setFollowing] = useState(initialView.following);
+  const [following, setFollowingState] = useState(initialView.following);
+  const setFollowing = useCallback((next: boolean) => {
+    // Kept in step at once, so leaving the page right after a scroll saves the true state.
+    if (!pendingRestore.current) viewRef.current = { ...viewRef.current, following: next };
+    setFollowingState(next);
+  }, []);
   const [measureTick, setMeasureTick] = useState(0);
 
   const [selection, setSelection] = useState<WordSelection | null>(null);
@@ -129,10 +134,6 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   const animatedScrollTop = useRef<number | null>(null);
   const reachedBottomByCode = useRef(false);
   const anchorRef = useRef<{ id: string | null; index: number; top: number } | null>(null);
-
-  useEffect(() => {
-    if (!pendingRestore.current) viewRef.current = { ...viewRef.current, following };
-  }, [following]);
 
   useEffect(
     () => () => {
@@ -359,7 +360,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
       },
     });
     element.focus();
-  }, [store]);
+  }, [store, setFollowing]);
 
   useImperativeHandle(ref, () => ({ jumpToLive, undo: undoState.undo, redo: undoState.redo }), [
     jumpToLive,
