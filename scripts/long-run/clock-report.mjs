@@ -49,7 +49,28 @@ export function clockStats(logText) {
     differenceMs: 0,
     ppm: null,
     maxStepMs: 0,
+    // Device sample clock (helper with sampleStart keys): skips are frames the device clock jumped over.
+    sampleChunks: 0,
+    sampleSkips: 0,
+    skippedFrames: 0,
+    markedSkips: 0,
+    markedFrames: 0,
+    hostOnlyChunks: 0,
+    hostStepMaxMs: 0,
   };
+  for (const c of chunks) {
+    if (Number.isFinite(c.sampleStart) && Number.isFinite(c.sampleEnd)) stats.sampleChunks += 1;
+    stats.sampleSkips += Number(c.sampleSkips) || 0;
+    stats.skippedFrames += Number(c.skippedFrames) || 0;
+    if (c.missingCause) {
+      stats.markedSkips += 1;
+      stats.markedFrames += Number(c.missingFrames) || 0;
+    }
+    const stepMs = (Number(c.hostStepMaxNs) || 0) / 1e6;
+    stats.hostStepMaxMs = Math.max(stats.hostStepMaxMs, stepMs);
+    // A host step of 2 ms or more inside a chunk whose device clock never skipped: stamps moved, samples did not.
+    if (stepMs >= 2 && !(Number(c.sampleSkips) > 0) && Number.isFinite(c.sampleStart)) stats.hostOnlyChunks += 1;
+  }
   let hostNs = 0;
   let nominalNs = 0;
   for (let k = 1; k < chunks.length; k += 1) {
@@ -105,6 +126,11 @@ export function clockLines(track, stats) {
       `delivered ${stats.deliveredFrames} vs expected from host clock ${fixed(stats.expectedFrames, 1)} ` +
       `(difference ${fixed(stats.differenceFrames, 1)} frames, ${fixed(stats.differenceMs, 3)} ms), ` +
       `implied ${fixed(stats.ppm, 3)} ppm, largest step ${fixed(stats.maxStepMs, 3)} ms`,
+    stats.sampleChunks === 0
+      ? `clock ${track}: no device sample clock in these chunks`
+      : `clock ${track}: sample clock on ${stats.sampleChunks} chunks, ${stats.markedSkips} chunks marked as device skips ` +
+        `(${stats.markedFrames} frames), ${stats.sampleSkips} skips inside chunks (${stats.skippedFrames} frames), ` +
+        `${stats.hostOnlyChunks} chunks with a host-only step of 2 ms or more, largest host step inside a chunk ${fixed(stats.hostStepMaxMs, 3)} ms`,
   ];
 }
 
