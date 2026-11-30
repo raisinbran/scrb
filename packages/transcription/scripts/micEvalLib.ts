@@ -241,3 +241,103 @@ export function scoreMix(truth: readonly TruthWord[], decision: MicDecision | nu
     short,
   };
 }
+
+export interface Tally {
+  /** Words and speech milliseconds, never overlap words. */
+  words: number;
+  ms: number;
+}
+
+export interface FixedOwnerScore {
+  /** Truth words scored (overlap excluded) and the ones with no label (ids shorter than truth). */
+  scored: Tally;
+  missing: Tally;
+  owner: { total: Tally; you: Tally; voice: Tally; uncertain: Tally };
+  guest: { total: Tally; you: Tally; voice: Tally; uncertain: Tally };
+  /** True only when the owner's You time exceeds the guest's You time, and is above zero. */
+  youIsOwner: boolean;
+  /** Guest speech labelled as a non-You, non-uncertain voice (actual guest evidence), ms. */
+  guestFoundMs: number;
+  guestSpeechMs: number;
+  short: { owner: ShortCounts; guest: ShortCounts; skippedMixed: number };
+}
+
+export interface ShortCounts {
+  n: number;
+  correct: number;
+  wrong: number;
+  uncertain: number;
+}
+
+const zero = (): Tally => ({ words: 0, ms: 0 });
+const add = (t: Tally, ms: number): void => {
+  t.words++;
+  t.ms += ms;
+};
+
+/**
+ * Fixed-identity scoring for an enrolled owner: the owner's words are right only when labelled
+ * "you"; a guest's words are right only when labelled a non-You, non-uncertain voice.  Nothing is
+ * mapped by dominance.  Uncertain and missing labels are counted on their own, overlap words are
+ * excluded, and both word and time denominators are returned.
+ */
+export function scoreFixedOwner(
+  truth: readonly TruthWord[],
+  ids: readonly (string | undefined)[],
+): FixedOwnerScore {
+  const mk = () => ({ total: zero(), you: zero(), voice: zero(), uncertain: zero() });
+  const out: FixedOwnerScore = {
+    scored: zero(),
+    missing: zero(),
+    owner: mk(),
+    guest: mk(),
+    youIsOwner: false,
+    guestFoundMs: 0,
+    guestSpeechMs: 0,
+    short: {
+      owner: { n: 0, correct: 0, wrong: 0, uncertain: 0 },
+      guest: { n: 0, correct: 0, wrong: 0, uncertain: 0 },
+      skippedMixed: 0,
+    },
+  };
+  const kind = (id: string): 'you' | 'uncertain' | 'voice' =>
+    id === 'you' ? 'you' : id === MIC_UNSURE_ID ? 'uncertain' : 'voice';
+  truth.forEach((w, i) => {
+    if (w.overlap) return;
+    const ms = w.endMs - w.startMs;
+    const id = ids[i];
+    if (id === undefined) {
+      add(out.missing, ms);
+      return;
+    }
+    add(out.scored, ms);
+    const side = out[w.who];
+    add(side.total, ms);
+    add(side[kind(id)], ms);
+  });
+  out.youIsOwner = out.owner.you.ms > 0 && out.owner.you.ms > out.guest.you.ms;
+  out.guestSpeechMs = out.guest.total.ms;
+  out.guestFoundMs = out.guest.voice.ms;
+  const words = truth.map((w) => ({ startMs: w.startMs, endMs: w.endMs }));
+  for (const t of micShortTurns(words)) {
+    const members = truth.slice(t.first, t.last + 1);
+    const labels = ids.slice(t.first, t.last + 1);
+    if (members.some((w) => w.overlap) || labels.some((l) => l === undefined)) continue;
+    if (new Set(members.map((w) => w.who)).size !== 1) {
+      out.short.skippedMixed++;
+      continue;
+    }
+    const who = members[0]!.who;
+    const kinds = labels.map((l) => kind(l!));
+    const bucket = out.short[who];
+    bucket.n++;
+    if (who === 'owner') {
+      if (kinds.some((k) => k === 'voice')) bucket.wrong++;
+      else if (kinds.every((k) => k === 'you')) bucket.correct++;
+      else bucket.uncertain++;
+    } else if (kinds.some((k) => k === 'you')) bucket.wrong++;
+    else if (kinds.every((k) => k === 'voice') && new Set(labels).size === 1) bucket.correct++;
+    else bucket.uncertain++;
+  }
+  return out;
+}

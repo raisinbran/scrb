@@ -326,3 +326,84 @@ describe('enrolled owner voice: short turns', () => {
     expect(last(r)).toBe(MIC_UNSURE_ID);
   });
 });
+
+describe('no self voice: parity with the pre-self-voice behaviour (golden values from main)', () => {
+  const counts = (r: ReturnType<typeof decideMicSpeakers>) => {
+    const c: Record<string, number> = {};
+    r?.ids.forEach((i) => (c[i] = (c[i] ?? 0) + 1));
+    return c;
+  };
+  it('matches the recorded outputs', () => {
+    expect(counts(decideMicSpeakers({ ...twoVoices(35), meetingSpeakerCount: 0 }))).toEqual({
+      you: 120,
+      'mic-1': 72,
+    });
+    expect(counts(decideMicSpeakers({ ...twoVoices(14, 2), meetingSpeakerCount: 0 }))).toEqual({
+      you: 120,
+      'mic-1': 30,
+    });
+    expect(decideMicSpeakers({ ...twoVoices(14, 1), meetingSpeakerCount: 0 })).toBeNull();
+    expect(decideMicSpeakers({ ...twoVoices(9, 2), meetingSpeakerCount: 0 })).toBeNull();
+  });
+  it('ignores an unusable self voice exactly like no self voice', () => {
+    const f = { ...twoVoices(35), meetingSpeakerCount: 0 };
+    const base = decideMicSpeakers(f)!;
+    for (const bad of [[], [0, 0], [Number.NaN, 1], [1, 0, 0]]) {
+      expect(decideMicSpeakers({ ...f, selfVoice: bad })!.ids).toEqual(base.ids);
+    }
+  });
+});
+
+describe('enrolled no-match paths', () => {
+  const f = () => {
+    const g = seg(0, 60, 0);
+    return {
+      raw: [g],
+      embedded: [emb(g, [0, 1])],
+      words: words(0, 60_000),
+      meetingSpeakerCount: 0,
+    };
+  };
+  it('never falls back to You when a valid owner voice matches nothing', () => {
+    const d = decideMicSpeakers({ ...f(), selfVoice: [1, 0] })!;
+    expect(d.ids).not.toContain('you');
+    expect(d.ids).toHaveLength(words(0, 60_000).length);
+  });
+  it('keeps every word uncertain when there are no spans at all', () => {
+    const d = decideMicSpeakers({
+      raw: [],
+      embedded: [],
+      words: words(0, 5_000),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    })!;
+    expect(d.ids.every((i) => i === MIC_UNSURE_ID)).toBe(true);
+    expect(
+      decideMicSpeakers({ raw: [], embedded: [], words: words(0, 5_000), meetingSpeakerCount: 0 }),
+    ).toBeNull();
+  });
+  it('reports no second voice when the owner matches and the other group is too small', () => {
+    const own = seg(0, 60, 0);
+    const small = seg(60, 72, 1);
+    const d = decideMicSpeakers({
+      raw: [own, small],
+      embedded: [emb(own, [1, 0]), emb(small, [0, 1])],
+      words: words(0, 72_000),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    });
+    expect(d).toBeNull();
+  });
+  it('does not alias the first guest group with You when no group matches', () => {
+    const a = seg(0, 60, 0);
+    const b = seg(60, 120, 1);
+    const d = decideMicSpeakers({
+      raw: [a, b],
+      embedded: [emb(a, [0, 1]), emb(b, [0.2, 0.98])],
+      words: words(0, 120_000),
+      meetingSpeakerCount: 0,
+      selfVoice: [1, 0],
+    })!;
+    expect(d.ids).not.toContain('you');
+  });
+});

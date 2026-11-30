@@ -6,9 +6,11 @@
 //   single <meeting> <ch> <piece>               sidecar run on one 5-minute single-speaker piece
 //   self-single <dir> <split> <speechSec> [rules]   owner present: share of words that stay You
 //   self-absent <dir> <split> <speechSec> [rules]   owner absent: words wrongly labelled You
-//   mixbuild <split> <count> <seed>             two-voice mixes with the owner's own enrolment series
+//   mixbuild <split> <count> <seed> <newDir>             two-voice mixes with the owner's own enrolment series
 //   mixdump <id>                                sidecar run on one mix
-//   mixscore <dir> <speechSec> [rules]          tests 2, 4 and 6 numbers
+//   mixscore <dir> <split> <speechSec> [rules]
+//   mixmanifest <dir> <split> <seed>           one-time manifest for an existing mix directory          tests 2, 4 and 6 numbers
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SherpaWorker, decideMicSpeakers, unit, type MicWord } from '../src/index.js';
@@ -30,7 +32,8 @@ import {
   mixTruth,
   planMix,
   rng,
-  scoreMix,
+  scoreFixedOwner,
+  splitOf,
   turnsOf,
   windowWords,
   type Insert,
@@ -206,7 +209,51 @@ function selfSingle(
   );
 }
 
-function mixbuild(split: string, count: number, seed: number): void {
+const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+/** Immutable manifest of one mix directory: split, seed and a hash of every truth file. */
+function writeMixManifest(dir: string, split: string, seed: number): void {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith('.truth.json'))
+    .sort();
+  const entries = files.map((f) => {
+    const id = f.replace('.truth.json', '');
+    const t = JSON.parse(readFileSync(join(dir, f), 'utf8')) as { cases: { series: string } };
+    return {
+      id,
+      series: t.cases.series,
+      split: splitOf(`${t.cases.series}a`),
+      truthSha: sha(join(dir, f)),
+    };
+  });
+  if (entries.some((e) => e.split !== split)) throw new Error(`mix outside the ${split} split`);
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ split, seed, entries }, null, 1), {
+    flag: 'wx',
+  });
+  console.log(JSON.stringify({ manifest: entries.length }));
+}
+
+/** Throws unless every truth file is listed in the manifest with a matching hash. */
+function verifyMixManifest(dir: string, split: string): void {
+  const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+    split: string;
+    entries: { id: string; split: string; truthSha: string }[];
+  };
+  if (m.split !== split) throw new Error(`manifest split ${m.split} is not ${split}`);
+  const listed = new Map(m.entries.map((e) => [e.id, e]));
+  const files = readdirSync(dir).filter((f) => f.endsWith('.truth.json'));
+  if (files.length !== listed.size) throw new Error('truth files and manifest differ in count');
+  for (const f of files) {
+    const e = listed.get(f.replace('.truth.json', ''));
+    if (!e || e.split !== split || e.truthSha !== sha(join(dir, f)))
+      throw new Error(`manifest mismatch for ${f}`);
+  }
+}
+
+function mixbuild(split: string, count: number, seed: number, outDir: string): void {
+  if (existsSync(outDir) && readdirSync(outDir).length > 0)
+    throw new Error(`refusing to write into a non-empty directory: ${outDir}`);
+  mkdirSync(outDir, { recursive: true });
   const rand = rng(seed);
   const own = manifest.filter(
     (m) =>
@@ -221,7 +268,7 @@ function mixbuild(split: string, count: number, seed: number): void {
   );
   const shares = [0.1, 0.25, 0.5, 0.6, 0.8];
   const windowMs = 300_000;
-  const dir = join(base, 'mixes');
+  const dir = outDir;
   const cases: unknown[] = [];
   for (let i = 0; i < count; i++) {
     const o = own[Math.floor(rand() * own.length)]!;
@@ -277,33 +324,46 @@ function mixbuild(split: string, count: number, seed: number): void {
         inserts,
         truth,
       }),
+      { flag: 'wx' },
     );
     writeFileSync(
       join(dir, `${id}.words.json`),
       JSON.stringify(truth.map((w): MicWord => ({ startMs: w.startMs, endMs: w.endMs }))),
+      { flag: 'wx' },
     );
     cases.push({ id, share, overlap });
   }
-  writeFileSync(join(dir, `manifest-${split}-${seed}.json`), JSON.stringify(cases, null, 1));
   console.log(JSON.stringify({ built: cases.length }));
+  writeMixManifest(dir, split, seed);
 }
 
-function mixscore(dir: string, speechSec: number, rules: Record<string, number>): void {
-  let n = 0;
-  let youOwner = 0;
-  let words = 0;
-  let wrong = 0;
-  let ownerYou = 0;
-  let ownerTot = 0;
-  let guestYou = 0;
-  let guestTot = 0;
-  let detected = 0;
+function mixscore(
+  dir: string,
+  split: string,
+  speechSec: number,
+  rules: Record<string, number>,
+): void {
+  verifyMixManifest(dir, split);
+  type Side = Record<'total' | 'you' | 'voice' | 'uncertain', Record<'w' | 'ms', number>>;
+  const mk = (): Side => ({
+    total: { w: 0, ms: 0 },
+    you: { w: 0, ms: 0 },
+    voice: { w: 0, ms: 0 },
+    uncertain: { w: 0, ms: 0 },
+  });
+  const owner = mk();
+  const guest = mk();
+  let mixes = 0;
+  let youIsOwner = 0;
+  let missing = 0;
   let eligible = 0;
-  const byShare: Record<string, { w: number; wrong: number; gy: number; gt: number }> = {};
+  let found = 0;
   const short = {
-    guest: { n: 0, correct: 0, wrong: 0, uncertain: 0 },
     owner: { n: 0, correct: 0, wrong: 0, uncertain: 0 },
+    guest: { n: 0, correct: 0, wrong: 0, uncertain: 0 },
+    skippedMixed: 0,
   };
+  const byShare: Record<string, { gw: number; gyw: number; gm: number; gym: number }> = {};
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.truth.json'))) {
     const id = f.replace('.truth.json', '');
     const t = JSON.parse(readFileSync(join(dir, f), 'utf8')) as {
@@ -320,51 +380,68 @@ function mixscore(dir: string, speechSec: number, rules: Record<string, number>)
       selfVoice: enrolOf(t.cases.series, t.cases.ch, speechSec),
       rules,
     });
-    const sc = scoreMix(t.truth, dec);
-    const ids = dec?.ids ?? t.truth.map(() => 'you');
-    n++;
-    if (sc.youIsOwner) youOwner++;
-    words += sc.words;
-    wrong += sc.wrong;
-    const b = (byShare[String(t.cases.share)] ??= { w: 0, wrong: 0, gy: 0, gt: 0 });
-    b.w += sc.words;
-    b.wrong += sc.wrong;
-    t.truth.forEach((w, i) => {
-      if (w.overlap) return;
-      const L = w.endMs - w.startMs;
-      if (w.who === 'owner') {
-        ownerTot += L;
-        if (ids[i] === 'you') ownerYou += L;
-      } else {
-        guestTot += L;
-        b.gt += L;
-        if (ids[i] === 'you') {
-          guestYou += L;
-          b.gy += L;
-        }
+    // No second voice found: every word is You (the app's own behaviour).
+    const sc = scoreFixedOwner(t.truth, dec?.ids ?? t.truth.map(() => 'you'));
+    mixes++;
+    if (sc.youIsOwner) youIsOwner++;
+    missing += sc.missing.words;
+    for (const [acc, src] of [
+      [owner, sc.owner],
+      [guest, sc.guest],
+    ] as const)
+      for (const k of ['total', 'you', 'voice', 'uncertain'] as const) {
+        acc[k].w += src[k].words;
+        acc[k].ms += src[k].ms;
       }
-    });
+    // Detection needs guest evidence: a guest voice label on guest speech.
     if (sc.guestSpeechMs >= 20_000) {
       eligible++;
-      if (ids.some((x) => x !== 'you')) detected++;
+      if (sc.guestFoundMs > 0) found++;
     }
     for (const k of ['guest', 'owner'] as const)
       for (const f2 of ['n', 'correct', 'wrong', 'uncertain'] as const)
         short[k][f2] += sc.short[k][f2];
+    short.skippedMixed += sc.short.skippedMixed;
+    const b = (byShare[String(t.cases.share)] ??= { gw: 0, gyw: 0, gm: 0, gym: 0 });
+    b.gw += sc.guest.total.words;
+    b.gyw += sc.guest.you.words;
+    b.gm += sc.guest.total.ms;
+    b.gym += sc.guest.you.ms;
   }
+  const r = (a: number, b: number) => +(a / Math.max(1, b)).toFixed(4);
+  const frac = (n: Side, k: 'you' | 'voice' | 'uncertain') => ({
+    words: r(n[k].w, n.total.w),
+    time: r(n[k].ms, n.total.ms),
+  });
+  const scoredW = owner.total.w + guest.total.w;
+  const scoredMs = owner.total.ms + guest.total.ms;
   console.log(
     JSON.stringify({
-      mixes: n,
-      youIsOwner: `${youOwner}/${n}`,
-      wordErrorRate: +(wrong / words).toFixed(4),
-      ownerWordsYou: +(ownerYou / ownerTot).toFixed(4),
-      guestWordsYou: +(guestYou / guestTot).toFixed(4),
-      guestFoundOfEligible: `${detected}/${eligible}`,
-      guestYouByShare: Object.fromEntries(
-        Object.entries(byShare).map(([k, v]) => [k, +(v.gy / Math.max(1, v.gt)).toFixed(4)]),
-      ),
-      errorByShare: Object.fromEntries(
-        Object.entries(byShare).map(([k, v]) => [k, +(v.wrong / v.w).toFixed(4)]),
+      mixes,
+      ownerIsYou: `${youIsOwner}/${mixes}`,
+      missingWords: missing,
+      scoredWords: scoredW,
+      // Wrong is firmly the other side; uncertain and missing are counted on their own.
+      wrong: {
+        words: r(owner.voice.w + guest.you.w, scoredW),
+        time: r(owner.voice.ms + guest.you.ms, scoredMs),
+      },
+      uncertain: {
+        words: r(owner.uncertain.w + guest.uncertain.w, scoredW),
+        time: r(owner.uncertain.ms + guest.uncertain.ms, scoredMs),
+      },
+      ownerAsYou: frac(owner, 'you'),
+      ownerAsVoice: frac(owner, 'voice'),
+      ownerUncertain: frac(owner, 'uncertain'),
+      guestAsYou: frac(guest, 'you'),
+      guestAsVoice: frac(guest, 'voice'),
+      guestUncertain: frac(guest, 'uncertain'),
+      guestFoundOfEligible: `${found}/${eligible}`,
+      guestAsYouByShare: Object.fromEntries(
+        Object.entries(byShare).map(([k, v]) => [
+          k,
+          { words: r(v.gyw, v.gw), time: r(v.gym, v.gm) },
+        ]),
       ),
       shortTurns: short,
     }),
@@ -378,7 +455,8 @@ else if (cmd === 'self-single')
   selfSingle(args[0]!, args[1]!, Number(args[2]), rulesArg(args[3]), false);
 else if (cmd === 'self-absent')
   selfSingle(args[0]!, args[1]!, Number(args[2]), rulesArg(args[3]), true);
-else if (cmd === 'mixbuild') mixbuild(args[0]!, Number(args[1]), Number(args[2]));
+else if (cmd === 'mixbuild') mixbuild(args[0]!, Number(args[1]), Number(args[2]), args[3]!);
+else if (cmd === 'mixmanifest') writeMixManifest(args[0]!, args[1]!, Number(args[2]));
 else if (cmd === 'mixdump') {
   const dir = join(base, 'mixes');
   await dump(
@@ -388,7 +466,7 @@ else if (cmd === 'mixdump') {
     0,
     join(dir, `${args[0]}.words.json`),
   );
-} else if (cmd === 'mixscore') mixscore(args[0]!, Number(args[1]), rulesArg(args[2]));
+} else if (cmd === 'mixscore') mixscore(args[0]!, args[1]!, Number(args[2]), rulesArg(args[3]));
 else
   throw new Error(
     'usage: enroll | single | self-single | self-absent | mixbuild | mixdump | mixscore',

@@ -42,7 +42,10 @@ export const MIC_RULES = {
   selfRejectLine: 0,
   /** Weight of the enrolled vector in the owner centroid used for short turns. */
   selfBlend: 0.5,
-  /** A cluster needs this much kept speech to be matched to the self voice. */
+  /**
+   * A cluster needs this much kept speech to be matched to the self voice.  Experimental 5 s;
+   * the plan's starting value is 10 s (shortSpeakerMs).  Dev numbers should be read with that gap.
+   */
   selfMinMs: 5000,
   /** Short turns: a cosine to the self voice at or above this is You (0 = use the centroid rule). */
   selfShortLine: 0,
@@ -162,9 +165,41 @@ function joinSeconds(ms: number[]): string {
 export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
   const { words } = input;
   let { raw, embedded } = input;
-  if (words.length === 0 || raw.length === 0) return null;
+  if (words.length === 0) return null;
   const R = { ...MIC_RULES, ...input.rules };
-  const S = input.selfVoice ? unit([...input.selfVoice]) : null;
+  // An absent or unusable enrolled vector (empty, non-finite, zero, or of another dimension than the
+  // embeddings) means slice 1 behaviour; a usable one is never overridden by the dominant voice.
+  const dim = input.embedded[0]?.vector.length;
+  const usable =
+    !!input.selfVoice &&
+    input.selfVoice.length > 0 &&
+    input.selfVoice.every(Number.isFinite) &&
+    input.selfVoice.some((x) => x !== 0) &&
+    (dim === undefined || dim === input.selfVoice.length);
+  const S = usable ? unit([...input.selfVoice!]) : null;
+  if (raw.length === 0) {
+    // Enrolled but no diarization spans: nothing supports You, so every word is uncertain.
+    return S
+      ? {
+          ids: words.map(() => MIC_UNSURE_ID),
+          speakers: [
+            {
+              id: MIC_UNSURE_ID,
+              label: MIC_UNSURE_LABEL,
+              speechMs: words.reduce((t, w) => t + w.endMs - w.startMs, 0),
+              embeddingSegments: 0,
+            },
+          ],
+          diagnostics: {
+            micClustersBefore: 0,
+            micClustersAfter: 0,
+            micClusterSecondsBefore: '',
+            micClosestSimilarity: -1,
+            micUncertainWords: words.length,
+          },
+        }
+      : null;
+  }
   if (S && R.selfRejectLine > 0) ({ raw, embedded } = splitRejected(raw, embedded, S, R));
 
   interface C extends RawCluster {
@@ -231,7 +266,8 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
       if (v && ms >= R.selfMinMs && dot(v, S) >= R.selfLine) youSet.add(idx);
     }
   }
-  const youIdx = youSet.size > 0 ? [...youSet][0]! : 0;
+  // -1 when no group matches, so it can never alias the first guest group.
+  const youIdx = youSet.size > 0 ? [...youSet][0]! : -1;
   const noYou = youSet.size === 0;
   const youGroups = [...youSet].flatMap((i) => groupsByIndex.get(i) ?? []);
   const clusterYou = centroid(youGroups);
@@ -247,7 +283,7 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
   const meetingSpeakers = input.meeting?.speakers.filter((s) => s.embedding) ?? [];
   const status = new Map<number, 'voice' | 'you' | 'unsure'>();
   const centroids = new Map<number, number[]>();
-  if (youCentroid) centroids.set(youIdx, youCentroid);
+  if (youCentroid && youSet.size > 0) centroids.set(youIdx, youCentroid);
   for (const [idx, cs] of groupsByIndex) {
     if (youSet.has(idx)) continue;
     const speechMs = cs.reduce((s, c) => s + c.speechMs, 0);
@@ -286,7 +322,8 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
       }
       overlap = total > 0 ? both / total : 0;
     }
-    if (echoSim >= R.micEchoLine && overlap >= R.echoOverlap) status.set(idx, 'you');
+    if (echoSim >= R.micEchoLine && overlap >= R.echoOverlap)
+      status.set(idx, noYou ? 'unsure' : 'you');
     else if (
       (echoSim >= R.micSplitLine && echoSim < R.micEchoLine && overlap >= R.ambiguousOverlap) ||
       (echoSim >= R.micEchoLine && overlap >= R.ambiguousOverlap && overlap < R.echoOverlap)
@@ -303,7 +340,9 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     micClusterSecondsBefore: joinSeconds([...clusters.values()].map((c) => c.speechMs)),
     micClosestSimilarity: closest([...centroids.values()]),
   };
-  if (voiceIdx.length === 0 && !noYou) return null;
+  // With an enrolled owner, uncertain groups are kept (never dropped back to You).
+  const anyUnsure = [...status.values()].includes('unsure');
+  if (voiceIdx.length === 0 && !noYou && !(S && anyUnsure)) return null;
 
   // Ids by size, biggest first.
   const size = (i: number): number => groupsByIndex.get(i)!.reduce((s, c) => s + c.speechMs, 0);
