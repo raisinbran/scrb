@@ -2,12 +2,17 @@ const UNLOADED_WORDS = 22;
 const AVERAGE_WORD_CHARS = 5;
 const CHAR_WIDTH_EM = 0.5;
 const LINE_HEIGHT_EM = 1.55;
-/** Speaker line plus row padding. Measured height replaces this estimate once a row renders. */
-const ROW_CHROME_PX = 34;
+/** Row padding, plus a speaker line that scales with the text. Measured height replaces the estimate. */
+const ROW_PADDING_PX = 16;
+const HEADER_LINE_EM = 1.2;
+/** Compact rows keep the name and time beside the text, so they lose line width instead of a line. */
+const COMPACT_PADDING_PX = 8;
+const COMPACT_HEADER_EM = 9;
 
 export interface RowLayout {
   widthPx: number;
   fontPx: number;
+  compact?: boolean;
 }
 
 /**
@@ -25,7 +30,13 @@ export class RowHeights {
   ) {}
 
   setLayout(layout: RowLayout): void {
-    if (layout.widthPx === this.layout.widthPx && layout.fontPx === this.layout.fontPx) return;
+    if (
+      layout.widthPx === this.layout.widthPx &&
+      layout.fontPx === this.layout.fontPx &&
+      (layout.compact ?? false) === (this.layout.compact ?? false)
+    ) {
+      return;
+    }
     this.layout = layout;
     this.measured.clear();
     this.invalidateFrom(0);
@@ -81,9 +92,11 @@ export class RowHeights {
   }
 
   private estimateHeight(wordCount: number): number {
-    const { widthPx, fontPx } = this.layout;
-    const charsPerLine = Math.max(widthPx / (fontPx * CHAR_WIDTH_EM), 10);
+    const { widthPx, fontPx, compact = false } = this.layout;
+    const lineWidth = compact ? widthPx - COMPACT_HEADER_EM * fontPx : widthPx;
+    const charsPerLine = Math.max(lineWidth / (fontPx * CHAR_WIDTH_EM), 10);
     const lines = Math.ceil((wordCount * AVERAGE_WORD_CHARS) / charsPerLine);
-    return lines * fontPx * LINE_HEIGHT_EM + ROW_CHROME_PX;
+    const chrome = compact ? COMPACT_PADDING_PX : ROW_PADDING_PX + HEADER_LINE_EM * fontPx;
+    return lines * fontPx * LINE_HEIGHT_EM + chrome;
   }
 }

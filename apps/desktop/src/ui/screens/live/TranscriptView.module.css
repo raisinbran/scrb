@@ -104,7 +104,8 @@
   display: flex;
   gap: var(--space-2);
   align-items: baseline;
-  font-size: var(--text-xs);
+  /* Names and times scale with the transcript text (12px at the default 15px). */
+  font-size: 0.8em;
   line-height: 1.5;
 }
 
@@ -118,6 +119,26 @@
 
 .text {
   margin: 0;
+}
+
+/* Compact: the name and time sit in the row with the text, and blocks are closer together,
+   though still clearly further apart than lines inside one block. */
+[data-density='compact'] .row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-block: var(--space-1);
+}
+
+[data-density='compact'] .rowHeader {
+  flex: none;
+  max-width: 9em;
+  flex-wrap: wrap;
+}
+
+[data-density='compact'] .text {
+  flex: 1;
+  min-width: 0;
 }
 
 .word {

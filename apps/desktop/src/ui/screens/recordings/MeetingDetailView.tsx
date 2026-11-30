@@ -770,6 +770,12 @@ function LoadedDetail(props: LoadedDetailProps) {
               icon="textLarger"
               onClick={() => changeFont(1)}
             />
+            <IconButton
+              label={DENSITY_LABEL}
+              tip={densityTip(density)}
+              icon={density === 'compact' ? 'densityCompact' : 'densityDefault'}
+              onClick={toggleDensity}
+            />
           </span>
         )}
       </div>
