@@ -88,3 +88,7 @@ eval/run-batch.sh test/fixtures eval/out/run ES2016b ES2008b TS3012b
 Held-out fixtures come from `scripts/eval/prepare_ami_summary.py` into
 `eval/heldout/` (not committed). Always use the script: a replay whose prompts
 changed starts the model, and that must happen under the lock.
+
+## Judged recall (optional second figure)
+
+`eval/gate6.ts` also takes `--mapping-dir`, `--pack-dir` and `--llm-judge` to report recall by recorded judgement next to the word-overlap rule. See [the design note](../../docs/research/gate6-judged-recall-scorer-20261130.md). Mapping and pack files hold text: keep them out of git.

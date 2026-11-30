@@ -16,11 +16,17 @@
  * the cited transcript lines really contain that action or decision; it is a model
  * judging its own output, so treat it as an estimate.
  *
+ * Judged recall (optional, `--mapping-dir`): the rule above is kept and reported, and a second
+ * figure counts a reference sentence as recovered when a recorded judgement says some output item
+ * states the same point (recall.ts). `--pack-dir` writes the pairs still waiting for a judgement;
+ * `--llm-judge` lets the local model fill them with a fixed prompt, recorded in the mapping.
+ * Pack and mapping files hold output and reference text: keep them out of git.
+ *
  * Links: every action, decision and open question must cite a line that exists, whose
  * time equals the stored time, and whose neighbours (3 lines, 45 s) share at least 30%
  * of the item's content words.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,6 +34,18 @@ import { LlamaServerWorker } from '../src/index.js';
 import { contentTokens, coverage } from '../src/text.js';
 import type { EvidenceLink, Extraction, SummaryItem, Transcript } from '../src/types.js';
 import { parseTranscript } from './fixture.js';
+import {
+  JUDGE_PROMPT_HASH,
+  JUDGE_SYSTEM,
+  figures,
+  judgePending,
+  pendingPairs,
+  resolve,
+  parseMapping,
+  type Mapping,
+  type Pair,
+  type Verdict,
+} from './recall.js';
 
 const MATCH = 0.5;
 const LINK_SUPPORT = 0.3;
@@ -114,25 +132,65 @@ async function judge(
 const brokenCount = (p: { p: string | null }[]): number =>
   p.filter((x) => x.p !== 'words not found nearby').length;
 
+const judgedLine = (j: ReturnType<typeof figures> | undefined): string =>
+  j
+    ? `judged recall ${j.covered}/${j.total} (${pct(j.covered, j.total)}; partial ${j.partial}, pending ${j.pending}, omitted ${j.omitted}; rule alone ${j.ruleOnly}); `
+    : '';
+
 const pct = (n: number, d: number): string => (d === 0 ? 'n/a' : `${((100 * n) / d).toFixed(0)}%`);
+
+async function judgePair(worker: LlamaServerWorker, pair: Pair): Promise<Verdict> {
+  const response = await worker.complete({
+    messages: [
+      { role: 'system', content: JUDGE_SYSTEM },
+      { role: 'user', content: `First: ${pair.refText}\nSecond: ${pair.itemText}` },
+    ],
+    schema: PAIR_SCHEMA,
+    maxTokens: 30,
+  });
+  const verdict = (JSON.parse(response.content) as { verdict?: string }).verdict;
+  if (verdict !== 'same' && verdict !== 'partial' && verdict !== 'different')
+    throw new Error(`model returned an unknown verdict: ${String(verdict)}`);
+  return verdict;
+}
+
+const MODEL_FILE = 'Qwen3.5-9B-Q4_K_M';
+const LLM_LABEL = `llm:${MODEL_FILE}:${JUDGE_PROMPT_HASH}`;
+
+const PAIR_SCHEMA = {
+  type: 'object',
+  properties: { verdict: { enum: ['same', 'partial', 'different'] } },
+  required: ['verdict'],
+};
+
+const VALUE_FLAGS = ['--json', '--mapping-dir', '--pack-dir'];
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const jsonAt = args.indexOf('--json');
-  const jsonOut = jsonAt >= 0 ? args[jsonAt + 1] : undefined;
+  const flag = (name: string): string | undefined => {
+    const at = args.indexOf(name);
+    return at >= 0 ? args[at + 1] : undefined;
+  };
+  const jsonOut = flag('--json');
+  const mappingDir = flag('--mapping-dir');
+  const packDir = flag('--pack-dir');
   const doJudge = args.includes('--judge');
+  const llmJudge = args.includes('--llm-judge');
+  if (llmJudge && !mappingDir) throw new Error('--llm-judge needs --mapping-dir');
   const [fixtures, out, ...meetings] = args.filter(
-    (a, i) => !a.startsWith('--') && (jsonAt < 0 || i !== jsonAt + 1),
+    (a, i) => !a.startsWith('--') && !VALUE_FLAGS.includes(args[i - 1] ?? ''),
   );
   if (!fixtures || !out || meetings.length === 0)
     throw new Error('usage: gate6.js <fixtures> <out> <meeting>...');
+  for (const dir of [mappingDir, packDir]) if (dir) mkdirSync(dir, { recursive: true });
 
-  const worker = doJudge
-    ? new LlamaServerWorker({
-        serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
-        modelPath: join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
-      })
-    : undefined;
+  const worker =
+    doJudge || llmJudge
+      ? new LlamaServerWorker({
+          serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
+          modelPath: join(ASSETS, `models/llm/${MODEL_FILE}.gguf`),
+        })
+      : undefined;
   if (worker) await worker.start();
   const rows: Record<string, unknown>[] = [];
   try {
@@ -153,6 +211,32 @@ async function main(): Promise<void> {
       const recD = refD.filter((r) => extraction.decisions.some((i) => matches(r, i)));
       const recPooled = [...refA, ...refD].filter((r) => pooled.some((i) => matches(r, i)));
       const refMatched = pooled.filter((i) => [...refA, ...refD].some((r) => matches(r, i)));
+      const refs = [...refA, ...refD];
+      const items = pooled.map((i) => i.text);
+      const mappingFile = mappingDir ? join(mappingDir, `${meeting}.mapping.json`) : undefined;
+      let mapping: Mapping | undefined =
+        mappingFile && existsSync(mappingFile)
+          ? parseMapping(readFileSync(mappingFile, 'utf8'), meeting)
+          : mappingFile
+            ? { version: 1, meeting, judge: llmJudge ? LLM_LABEL : 'none yet', decisions: [] }
+            : undefined;
+      if (mapping && mappingFile && llmJudge && worker) {
+        if (mapping.judge !== LLM_LABEL && mapping.decisions.length > 0)
+          throw new Error(
+            `${mappingFile} belongs to judge "${mapping.judge}"; use another --mapping-dir for model verdicts`,
+          );
+        mapping = { ...mapping, judge: LLM_LABEL };
+        mapping = await judgePending(refs, items, mapping, (p) => judgePair(worker, p));
+        writeFileSync(mappingFile, JSON.stringify(mapping, null, 1));
+      }
+      const judgedRecall = mapping
+        ? figures(resolve(refs, items, mapping), refs, items)
+        : undefined;
+      if (packDir)
+        writeFileSync(
+          join(packDir, `${meeting}.pending.json`),
+          JSON.stringify(pendingPairs(refs, items, mapping), null, 1),
+        );
       const { linked, secondary, secondaryBroken, problems } = scoreLinks(extraction, transcript);
       let judged: { genuine: number; total: number } | undefined;
       if (worker) {
@@ -179,11 +263,12 @@ async function main(): Promise<void> {
         linkBroken: problems.filter((x) => x.p !== 'words not found nearby').length,
         linkProblemList: problems.map((x) => `${x.i.kind} ${x.i.evidence.timestampSec}s: ${x.p}`),
         missed: [...refA, ...refD].filter((r) => !pooled.some((i) => matches(r, i))),
+        judgedRecall,
         warnings: extraction.warnings,
       };
       rows.push(row);
       console.log(
-        `${meeting}: recall ${recPooled.length}/${refA.length + refD.length} (${pct(recPooled.length, refA.length + refD.length)}; actions ${recA.length}/${refA.length}, decisions ${recD.length}/${refD.length}); ` +
+        `${meeting}: ${judgedLine(judgedRecall)}recall ${recPooled.length}/${refA.length + refD.length} (${pct(recPooled.length, refA.length + refD.length)}; actions ${recA.length}/${refA.length}, decisions ${recD.length}/${refD.length}); ` +
           `reference-precision ${refMatched.length}/${pooled.length} (${pct(refMatched.length, pooled.length)}); ` +
           `judged-precision ${judged ? `${judged.genuine}/${judged.total} (${pct(judged.genuine, judged.total)})` : 'not run'}; ` +
           `links: ${linked.length - brokenCount(problems)}/${linked.length} point at a real line with its stored time; secondary (alsoAt) links ${secondary.length - secondaryBroken}/${secondary.length} real; ${linked.length - problems.length}/${linked.length} also share 30% of their words with the nearby lines`,
@@ -197,6 +282,15 @@ async function main(): Promise<void> {
   console.log(
     `TOTAL: recall ${sum('recoveredPooled')}/${refTotal} (${pct(sum('recoveredPooled'), refTotal)}); links real: primary ${sum('linkChecked') - sum('linkBroken')}/${sum('linkChecked')}, secondary ${sum('secondaryChecked') - sum('secondaryBroken')}/${sum('secondaryChecked')}; word-supported ${sum('linkChecked') - sum('linkProblems')}/${sum('linkChecked')}`,
   );
+  const judgedRows = rows.map((r) => r.judgedRecall as ReturnType<typeof figures> | undefined);
+  if (judgedRows.every((j) => j)) {
+    const all = judgedRows as ReturnType<typeof figures>[];
+    const t = (k: 'total' | 'covered' | 'partial' | 'pending'): number =>
+      all.reduce((a, j) => a + j[k], 0);
+    console.log(
+      `TOTAL judged recall (reported next to the rule figure, not instead of it): ${t('covered')}/${t('total')} (${pct(t('covered'), t('total'))}); with partials ${pct(t('covered') + t('partial'), t('total'))}; ${t('pending')} reference sentences still pending a judgement (best case ${pct(t('covered') + t('partial') + t('pending'), t('total'))})`,
+    );
+  }
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(rows, null, 1));
 }
 
