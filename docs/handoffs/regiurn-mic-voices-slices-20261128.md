@@ -1,5 +1,7 @@
 # Mic-voice separation: slices 2 to 5 for Regiurn (2026-11-28)
 
+> **HISTORICAL for slices 2 and 3 (superseded 2026-11-29).** Slices 1 and 2 are done (#558, #563) and the owner approvals in the prompt below were consumed; slice 3 and the test 2 acceptance are on hold. Do not reissue the prompt. Controlling state: [planner-session-state-20261129.md](planner-session-state-20261129.md); any further long test needs fresh owner authorization.
+
 Plan: `docs/plans/mic-track-speaker-separation-20261128.md` (merged, #554). Slice 1 is merged (#558): the code exists behind `MIC_SEPARATION=false`, so the app behaves as before.
 
 ## Order and gates (why this is one prompt, not four)

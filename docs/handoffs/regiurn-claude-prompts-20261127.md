@@ -1,5 +1,7 @@
 # Claude Code prompts for Regiurn (2026-11-27)
 
+> **HISTORICAL, NOT EXECUTABLE (superseded 2026-11-29).** Do not paste or run anything below. Controlling state: [planner-session-state-20261129.md](planner-session-state-20261129.md). Effort, owner-data and long-test rules there and in AGENTS.md override this text; any further long test, model run or download needs fresh owner authorization, and earlier approvals recorded here are consumed or expired. Kept as dated history only.
+
 Both are independent: open two Claude Code sessions on Regiurn, one per prompt. Neither needs you to be present.
 
 ## Prompt A: N2 corrected-scorer validation

@@ -15,16 +15,16 @@ Written so a fresh planner session can continue without the old conversation. Nu
 ## State on main
 
 - Merged this session: #554 and #558 (mic voice plan and slice 1, flag off), #555 (false audio-missing warning), #556 (vocabulary correction plan), #543 (noise filter, off), #562 (Gate 8 numeric evidence), #563 (mic slice 2 evidence), #564 (owner-voice plan), #565 (Gate 8 clock diagnostics).
-- Main Windows CI fails at `npm run test:smoke` (also on PRs 567 and 568); earlier main runs passed. Cause unknown, not investigated yet. Next: read the failed logs, decide flake or regression, smallest fix; nothing touching Electron security settings.
+- Main Windows CI fails at `npm run test:smoke` (also on PRs 567 and 568); earlier main runs passed. Cause unknown, not investigated yet (no session was started for it). Next: read the failed logs, decide flake or regression, smallest fix; nothing touching Electron security settings.
 
 ## Open PRs and what each needs
 
 | PR | What | Needs |
 | --- | --- | --- |
 | 559 | handoff docs, incidents A-1236 and A-1246 | independent review, then merge |
-| 560 | N2 scorer validation | renumber its incident A-1245 to A-1247; independent review; held-out check of the cosine-only candidate; defaults must not change without the owner |
+| 560 | N2 scorer validation | **formal independent review: REJECTED at 7939d406** (P1: text diagnostics must be gated to explicit synthetic-only opt-in, numbers-only default, output outside git; P2: adjudication anchoring/reproducibility). Also renumber incident A-1245 to A-1247. Held-out check of the cosine-only candidate stays blocked; defaults must not change without the owner |
 | 566 | owner-voice plan storage and wording fixes (Regiurn) | check what it adds on top of merged #564, independent review |
-| 567 | self-voice slice 4 interim: identification rule and offline evaluation | independent review as evidence only; rules off by default; wait for final head |
+| 567 | self-voice slice 4 interim: identification rule and offline evaluation | **formal independent review: REJECTED at 4f6c217f** (P1: the scorer can count "no owner label" as success, so the 30/30 result is unproven; enrolled no-match can still silently assign You). Fix with fixed-owner scoring recomputed from saved dumps only, no inference reruns; results below are provisional |
 | 568 | corrects effort in two merged usage rows, incident A-1253 | independent review; Windows failure is the smoke step |
 | 552 | banner redesign | owner tabled it; before V1 |
 | 519 | Gate 6 recall diagnosis | review and merge when owner wants it |
@@ -34,7 +34,7 @@ Written so a fresh planner session can continue without the old conversation. Nu
 ## Mic voice separation
 
 - Slice 1 merged, flag `MIC_SEPARATION` off. Slice 2 evidence: smoke 0 of 35 false splits; held-out test 3 failed (20 of 30 detected, WER 17.4%); thresholds stay at shipped defaults; held-out set no longer clean.
-- Slice 4 (owner voice), dev mixes only: "You" is the owner in 30 of 30 mixes (old rule 19 of 30, different data); owner words labelled You 91.9% (target 95%); guest words wrongly You 14.1% overall, 30.2% at 10% guest share (mostly one similar-sounding pair); word error 11.8% (target 10%); owner short turns fail even after tuning (best about 57% correct, 11% wrong, or 5% wrong with 32% uncertain). Three off-by-default rules added in #567.
+- Slice 4 (owner voice), dev mixes only: **provisional, under review (#567 rejected):** "You" is the owner in 30 of 30 mixes by the current scorer, which may count a missing owner label as success (old rule 19 of 30, different data); owner words labelled You 91.9% (target 95%); guest words wrongly You 14.1% overall, 30.2% at 10% guest share (mostly one similar-sounding pair); word error 11.8% (target 10%); owner short turns fail even after tuning (best about 57% correct, 11% wrong, or 5% wrong with 32% uncertain). Three off-by-default rules added in #567.
 - Owner decision: stop slice 4 at offline evaluation. Do not plan the 1 s embedding floor (native) or longer enrollment yet; do not tune further on the dev mixes. Next real evidence is test 5 (AMI meeting played into the Mac mic, owner present, owner duration approval).
 - Held on purpose: slice 3 (live pass), test 2 acceptance (about 5.4 h), slice 5 UI.
 - Approved only at design level: contract additions for the owner voice (three backend methods, optional setting, Settings screen). The `APPROVALS.md` row lands in the implementation PR, and the final contract diff must be re-approved if it differs from the plan text. The plan's two review notes still to apply: change "No contract change is needed ... slices 1 to 3" to say "of the parent plan"; verify the library database file permissions in code.

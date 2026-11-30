@@ -2,7 +2,7 @@
 
 Source: the owner's messages in the planner session. Status column is what to verify in the **real Electron app with the tonal design on**, not the browser preview. Planned items have no code yet.
 
-Finding that matters most: the tonal design switches on only in a dev browser (`main.tsx`, `import.meta.env.DEV && !bridge`), so everything below that depends on it was only ever seen in the preview.
+Status refreshed 2026-11-29 against main: the tonal design is now set for every build in `apps/desktop/index.html` (`data-design="tonal"`), so it is no longer limited to a dev browser. This list is owner requirements to accept, not proof of merged source or installed-app behaviour. Verify each item in the installed app; the installed Mac app was behind main on 2026-11-29. Rows 13 and 14 (floating banners, dismiss button) are historical where the later notice-strip, alert-strip and toast redesign (#552, unmerged, rejected in review) supersedes them; #552 is not an installed fix.
 
 ## Design and controls
 

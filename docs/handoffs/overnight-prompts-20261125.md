@@ -1,5 +1,7 @@
 # Overnight prompts for ChatGPT / Codex (2026-11-25)
 
+> **HISTORICAL, NOT EXECUTABLE (superseded 2026-11-29).** Do not paste or run anything below. Controlling state: [planner-session-state-20261129.md](planner-session-state-20261129.md). Effort, owner-data and long-test rules there and in AGENTS.md override this text; any further long test, model run or download needs fresh owner authorization, and earlier approvals recorded here are consumed or expired. Kept as dated history only.
+
 Paste each block into its own session. Each opens with its header (outside the block). Everything is self-contained. All three produce a draft PR only; none merges.
 
 ## Prompt 1
