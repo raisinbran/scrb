@@ -7,7 +7,7 @@ import type {
   TrackKind,
   TranscriptionLag,
 } from '@scrb/contracts';
-import { LAG_NOTICE_MS } from '../../lib/lag.ts';
+import { useLagNotice } from '../../lib/use-lag-notice.ts';
 import { formatElapsed } from '../../lib/format.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
@@ -65,6 +65,7 @@ interface LiveAlertsProps {
 
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
+  const notice = useLagNotice(lag, active);
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -97,10 +98,9 @@ export function LiveAlerts(props: LiveAlertsProps) {
           <strong>Live transcription is restarting.</strong> New text may be delayed.
         </div>
       )}
-      {active && lag?.status === 'lagging' && lag.lagMs >= LAG_NOTICE_MS && (
+      {notice.visible && lag?.status !== 'failed' && lag?.status !== 'restarting' && (
         <div className={styles.banner} data-level="warning" role="status">
-          <strong>Transcript is catching up.</strong> It is about {Math.round(lag.lagMs / 1000)}{' '}
-          seconds behind.
+          <strong>Transcript is catching up.</strong> It is about {notice.seconds} seconds behind.
         </div>
       )}
       {device && <DeviceNotice {...props} device={device} />}

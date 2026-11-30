@@ -1,7 +1,7 @@
 import { Tooltip } from '../components/Tooltip.tsx';
 import { useEffect, useState } from 'react';
 import type { RecordingHealth, TranscriptionLag } from '@scrb/contracts';
-import { LAG_NOTICE_MS } from '../lib/lag.ts';
+import { useLagNotice } from '../lib/use-lag-notice.ts';
 import { formatElapsed } from '../lib/format.ts';
 import { useMockMode, useSetupBlocked } from '../lib/mock-mode.tsx';
 import { useBackend } from '../lib/backend-context.tsx';
@@ -41,10 +41,17 @@ export function TitleBar() {
   const setupBlocked = useSetupBlocked();
   const active = recording.status === 'recording' || recording.status === 'paused';
   const warning = active ? healthText(health) : null;
+  const notice = useLagNotice(lag, active);
   const lagText =
-    active && lag && !(lag.status === 'lagging' && lag.lagMs < LAG_NOTICE_MS)
-      ? LAG_TEXT[lag.status]
-      : undefined;
+    !active || !lag
+      ? undefined
+      : lag.status === 'failed' || lag.status === 'restarting'
+        ? LAG_TEXT[lag.status]
+        : notice.visible
+          ? LAG_TEXT['lagging']
+          : lag.status === 'lagging'
+            ? undefined
+            : LAG_TEXT[lag.status];
   const processingTotal = finalPass + importing;
   const processingText =
     mockMode || processingTotal === 0
@@ -87,7 +94,7 @@ export function TitleBar() {
           <span
             className={styles.lag}
             data-testid="transcription-status"
-            data-level={lag?.status === 'ok' || lag?.status === 'lagging' ? 'ok' : 'warning'}
+            data-level={lag?.status === 'failed' || lag?.status === 'restarting' ? 'warning' : 'ok'}
           >
             {lagText}
           </span>
