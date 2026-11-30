@@ -177,6 +177,10 @@ describe('isValidRequest', () => {
   it('checks partial settings against allowed values', () => {
     expect(isValidRequest('updateSettings', { audio: { echoCancellation: true } })).toBe(true);
     expect(isValidRequest('updateSettings', { theme: 'neon' })).toBe(false);
+    for (const period of ['15d', '30d', '60d', '90d', '180d', '1y', 'never'])
+      expect(isValidRequest('updateSettings', { autoDelete: { period } }), period).toBe(true);
+    for (const period of ['7d', '45d', '2y', ''])
+      expect(isValidRequest('updateSettings', { autoDelete: { period } }), period).toBe(false);
     expect(isValidRequest('updateSettings', { audio: { inputSensitivityDb: 'auto' } })).toBe(true);
     expect(isValidRequest('updateSettings', { audio: { inputSensitivityDb: 5 } })).toBe(false);
   });

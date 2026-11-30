@@ -81,7 +81,9 @@ const DAY_MS = 86_400_000;
 const SEARCH_CONCURRENCY = 4;
 const RM_OPTIONS = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 } as const;
 const PERIOD_DAYS: Record<Exclude<AutoDeletePeriod, 'never'>, number> = {
+  '15d': 15,
   '30d': 30,
+  '60d': 60,
   '90d': 90,
   '180d': 180,
   '1y': 365,

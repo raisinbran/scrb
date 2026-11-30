@@ -601,7 +601,7 @@ export type ThemeSetting = 'light' | 'dark' | 'system';
 export type AudioPreset = 'voiceIsolation' | 'studio' | 'custom';
 export type NoiseSuppression = 'off' | 'standard' | 'strong';
 export type TranscriptionQuality = 'fast' | 'balanced' | 'accurate';
-export type AutoDeletePeriod = '30d' | '90d' | '180d' | '1y' | 'never';
+export type AutoDeletePeriod = '15d' | '30d' | '60d' | '90d' | '180d' | '1y' | 'never';
 export type AutoDeleteScope = 'audioOnly' | 'wholeMeeting';
 
 export interface AudioSettings extends SourceSelection {
