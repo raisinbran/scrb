@@ -21,7 +21,7 @@
   padding: 0;
   background-color: transparent;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-control);
 }
 
 .info:focus-visible {

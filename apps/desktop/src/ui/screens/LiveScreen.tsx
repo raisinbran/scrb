@@ -18,6 +18,9 @@ import { TranscriptView, type TranscriptViewHandle } from './live/TranscriptView
 import { useLiveShortcuts } from './live/use-live-shortcuts.ts';
 import styles from './LiveScreen.module.css';
 
+/** Windows capture cannot yet switch the meeting app or microphone mid-recording; macOS can. */
+const switchUnsupported = (): boolean => document.documentElement.dataset['platform'] === 'win32';
+
 function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : 'Something went wrong.';
 }
@@ -156,6 +159,7 @@ export function LiveScreen() {
               apps={sources.apps}
               selection={selection ?? { micDeviceId: null, meetingAppId: WHOLE_COMPUTER_SOURCE_ID }}
               switching={switching}
+              locked={active && switchUnsupported()}
               onSelect={selectSources}
             />
           </div>

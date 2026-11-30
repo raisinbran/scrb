@@ -29,6 +29,7 @@ import { useMeetingUndo } from './use-meeting-undo.ts';
 import { useTranscript } from './use-transcript.ts';
 import { SkipButton } from '../../components/SkipButton.tsx';
 import { IconButton } from '../../components/IconButton.tsx';
+import { DENSITY_LABEL, densityTip, useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { Progress } from '../../components/Progress.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { PLAYBACK_RATES, rateLabel } from '../../lib/playback-level.ts';
@@ -536,6 +537,7 @@ function LoadedDetail(props: LoadedDetailProps) {
   const [placed, setPlaced] = useState(false);
   const [popupSlot, setPopupSlot] = useState<HTMLDivElement | null>(null);
   const [fontPx, setFontPx] = useState(settings.transcriptFontPx);
+  const [density, toggleDensity] = useTranscriptDensity();
   const [folderError, setFolderError] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -769,6 +771,13 @@ function LoadedDetail(props: LoadedDetailProps) {
               tip="Increase text size"
               icon="textLarger"
               onClick={() => changeFont(1)}
+            />
+            <IconButton
+              label={DENSITY_LABEL}
+              tip={densityTip(density)}
+              icon={density === 'compact' ? 'densityCompact' : 'densityDefault'}
+              aria-pressed={density === 'compact'}
+              onClick={toggleDensity}
             />
           </span>
         )}

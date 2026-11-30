@@ -104,6 +104,56 @@ describe('runFinalPass noise filter', () => {
     expect(transcribed).toEqual([mic, meeting]);
   });
 
+  it('echo removal bypasses without a helper and leaves recognition on the saved tracks', async () => {
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      echoRemoval: { helperPath: undefined, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'helper-missing' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+  });
+
+  it('echo removal falls back when the helper fails and never changes the originals', async () => {
+    const before = [hash(mic), hash(meeting)];
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      echoRemoval: { helperPath: process.execPath, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'helper-failed' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+    expect([hash(mic), hash(meeting)]).toEqual(before);
+    expect(existsSync(join(dir, 'work'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'echo removal measures the helper output but still recognises the saved tracks',
+    async () => {
+      const helper = join(dir, 'fake-helper.sh');
+      // Copies the mic file to --out, the way a canceller that changed nothing would.
+      writeFileSync(
+        helper,
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --mic) m="$2";; --out) o="$2";; esac; shift; done\ncp "$m" "$o"\n',
+        { mode: 0o755 },
+      );
+      const before = [hash(mic), hash(meeting)];
+      const results: { applied: boolean; bypassReason?: string }[] = [];
+      await runFinalPass({
+        ...base(),
+        noiseFilter: {
+          helperPath: undefined,
+          settings: { noiseSuppression: 'off', echoCancellation: true, autoGain: false },
+        },
+        echoRemoval: { helperPath: helper, onResult: (r) => results.push(r) },
+      });
+      expect(results).toEqual([{ applied: true }]);
+      expect(transcribed).toEqual([mic, meeting]);
+      expect([hash(mic), hash(meeting)]).toEqual(before);
+      expect(existsSync(join(dir, 'work'))).toBe(false);
+    },
+  );
+
   const exe =
     process.env['SCRB_APM_FILTER'] ??
     join(

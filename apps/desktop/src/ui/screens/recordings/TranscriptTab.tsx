@@ -18,6 +18,7 @@ import { useScrollbarDrag } from '../../lib/use-scrollbar-drag.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { recall, remember } from '../../lib/tab-memory.ts';
 import { ContextMenu } from '../../components/ContextMenu.tsx';
+import { useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { IconButton } from '../../components/IconButton.tsx';
 import { AnchoredPopup, fieldPopupWidth } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from '../live/CorrectionEditor.tsx';
@@ -407,6 +408,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
     onFollowChange,
   } = props;
   const { segments, speakers, totalSegments, loading, error } = transcript;
+  const [density] = useTranscriptDensity();
   const scroller = useRef<HTMLDivElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
   const jumpCancel = useRef<(() => void) | null>(null);
@@ -773,6 +775,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
         ref={scroller}
         className={styles.transcript}
         style={{ fontSize: fontPx }}
+        data-density={density}
         tabIndex={0}
         role="region"
         aria-label="Transcript"

@@ -9,6 +9,8 @@ import { createHybridBackend } from '../lib/hybrid-backend.ts';
 import { MockBackend } from '../mocks/index.ts';
 import { DEV_TRIGGERS } from '../mocks/dev-triggers.ts';
 import { LiveScreen } from './LiveScreen.tsx';
+import { resetTranscriptDensity } from '../lib/transcript-density.ts';
+import { clearTranscriptViews } from './live/transcript-view-memory.ts';
 
 let backend: MockBackend;
 
@@ -58,8 +60,53 @@ describe('LiveScreen', () => {
   afterEach(() => {
     cleanup();
     backend.dispose();
+    clearTranscriptViews();
+    window.localStorage.removeItem('scribe.transcriptDensity');
+    resetTranscriptDensity();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe('transcript density', () => {
+    const canvas = () => document.querySelector('[data-density]') as HTMLElement;
+
+    it('starts Default and switches to Compact and back with one button', async () => {
+      await startMeeting();
+      expect(canvas().dataset['density']).toBe('default');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('compact');
+      expect(button('Transcript density').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('default');
+    });
+
+    it('remembers Compact for the next transcript view', async () => {
+      await startMeeting();
+      fireEvent.click(button('Transcript density'));
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(canvas().dataset['density']).toBe('compact');
+    });
+  });
+
+  describe('source pickers while recording', () => {
+    it('stay usable where the recorder can switch', async () => {
+      await startMeeting();
+      expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(false);
+    });
+
+    it('are locked, with a reason, where it cannot (Windows)', async () => {
+      document.documentElement.dataset['platform'] = 'win32';
+      try {
+        await startMeeting();
+        expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(true);
+        expect((screen.getByLabelText('Meeting app') as HTMLSelectElement).disabled).toBe(true);
+        expect(screen.getByText('Stop recording to change the microphone.')).toBeTruthy();
+      } finally {
+        delete document.documentElement.dataset['platform'];
+      }
+    });
   });
 
   describe('recording controls', () => {
@@ -438,7 +485,20 @@ describe('LiveScreen', () => {
       await trigger('lagging');
       expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
       act(() => backend.emit('transcriptionLag', { status: 'lagging', lagMs: 9_000 }));
+      // A dip below the line does not blink the notice off; it goes after the hold time.
+      expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
+      await advance(7_000);
       expect(screen.queryByText(/Transcript is catching up/)).toBeNull();
+    });
+
+    it('does not flicker when the delay hovers around 10 seconds', async () => {
+      await startMeeting();
+      await trigger('lagging');
+      for (const lagMs of [9_000, 11_000, 8_000, 12_000]) {
+        act(() => backend.emit('transcriptionLag', { status: 'lagging', lagMs }));
+        await advance(1_000);
+        expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
+      }
     });
 
     it('shows the privacy banner until dismissed, and again at the next recording', async () => {
@@ -572,7 +632,7 @@ describe('LiveScreen', () => {
       // This test exercises reduced-motion completion; eased movement has separate coverage.
       vi.stubGlobal('matchMedia', () => ({ matches: true }));
       await startMeeting();
-      expect(button('Jump to Live').getAttribute('aria-disabled')).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
       dragAcross(words()[0] as HTMLElement, words()[1] as HTMLElement);
       expect(transcript().dataset['following']).toBe('false');
       fireEvent.click(button('Jump to Live'));
@@ -629,7 +689,7 @@ describe('LiveScreen', () => {
       fireEvent.mouseDown(transcript());
       fireEvent.mouseUp(transcript());
       expect(transcript().dataset['following']).toBe('true');
-      expect(button('Jump to Live').getAttribute('aria-disabled')).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
     });
 
     it('treats a tiny movement across words as a click, not a selection', async () => {
@@ -640,14 +700,34 @@ describe('LiveScreen', () => {
       fireEvent.mouseUp(second, { clientX: 12, clientY: 11, detail: 1 });
       expect(selected()).toEqual([]);
       expect(transcript().dataset['following']).toBe('true');
-      expect(button('Jump to Live').getAttribute('aria-disabled')).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
+    });
+
+    it('comes back to the same place after the page is left and reopened', async () => {
+      await startMeeting();
+      fireEvent.wheel(transcript());
+      expect(transcript().dataset['following']).toBe('false');
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(transcript().dataset['following']).toBe('false');
+      expect(button('Jump to Live')).toBeTruthy();
+    });
+
+    it('comes back following the live text when it was following', async () => {
+      await startMeeting();
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(transcript().dataset['following']).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
     });
 
     it('stops following on a wheel scroll', async () => {
       await startMeeting();
       fireEvent.wheel(transcript());
       expect(transcript().dataset['following']).toBe('false');
-      expect(button('Jump to Live').getAttribute('aria-disabled')).toBeNull();
+      expect(button('Jump to Live')).toBeTruthy();
     });
 
     it('keeps a selection and its draft through 60 seconds of incoming text', async () => {
