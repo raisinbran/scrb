@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  checkTextOptIn,
   decisionDiag,
   diagnose,
   generateTwoPass,
   parseSpans,
+  textAllowedFor,
 } from '../../eval/model-test/agenda-twopass.js';
 import { synthMeeting } from '../../eval/model-test/agenda-synth.js';
 import type { Backend } from '../../eval/model-test/backend.js';
@@ -179,5 +183,30 @@ describe('two-pass pipeline', () => {
         d.notCredited.otherFactCheckOrAssignment,
     ).toBe(2);
     expect(d.rows.length).toBe(2);
+  });
+  it('keeps claim text out of the diagnostic unless the caller opts in', async () => {
+    const b = scripted(
+      ['L3', 'L4'],
+      [
+        { id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' },
+        { id: 2, topic: 'o1', kind: 'decision', text: 'No designer hired' },
+      ],
+    );
+    const g = await generateTwoPass(M, b);
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const off = await decisionDiag(M, g, g.verdicts, [-1, -1, -1], embed, 0.99);
+    expect(off.texts).toEqual([]);
+    const on = await decisionDiag(M, g, g.verdicts, [-1, -1, -1], embed, 0.99, { withText: true });
+    expect(on.texts).toHaveLength(2);
+  });
+  it('allows text only for invented meetings, with the flag, outside git', () => {
+    const out = join(tmpdir(), 'scrb-text-diag-test', 'r.json');
+    expect(() => checkTextOptIn({ amiIds: [], out })).not.toThrow();
+    expect(() => checkTextOptIn({ amiIds: ['ES2002a'], out })).toThrow(/non-synthetic/);
+    expect(() => checkTextOptIn({ amiIds: [], out: undefined })).toThrow(/--out/);
+    expect(() => checkTextOptIn({ amiIds: [], out: 'docs/r.json' })).toThrow(/git checkout/);
+    expect(textAllowedFor(true, 'synth-19')).toBe(true);
+    expect(textAllowedFor(false, 'synth-19')).toBe(false);
+    expect(textAllowedFor(true, 'ami-ES2002a')).toBe(false);
   });
 });

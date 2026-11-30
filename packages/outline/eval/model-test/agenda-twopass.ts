@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
   reanchor,
@@ -299,6 +301,16 @@ export function diagnose(m: AgendaMeeting, r: TwoPassResult): PassDiagnosis {
 }
 
 export interface DecisionDiag {
+  /** Empty unless the caller opts in with `withText` (synthetic runs only, see `checkTextOptIn`). */
+  texts: {
+    claim: string;
+    reference: string;
+    evidence: string;
+    value: string;
+    sim: number;
+    cos: number;
+    credited: boolean;
+  }[];
   /** Gold decisions with an evidence line. */
   gold: number;
   /** Pass 1 span covers the evidence line. */
@@ -335,6 +347,7 @@ export async function decisionDiag(
   pair: readonly number[],
   embed: Embed,
   tau: number,
+  opts: { withText?: boolean } = {},
 ): Promise<DecisionDiag> {
   const p = prepare(m);
   const gold = m.facts.map((f, i) => ({ f, i })).filter((x) => x.f.kind === 'decision' && x.f.line);
@@ -350,6 +363,7 @@ export async function decisionDiag(
     notCredited: { claimTextBelowTau: 0, citationNotSupported: 0, otherFactCheckOrAssignment: 0 },
     topicRight: 0,
     rows: [],
+    texts: [],
   };
   const credited = new Set(pair.filter((g) => g >= 0));
   const cite = (c: { from: number; to: number } | null | undefined) =>
@@ -390,6 +404,37 @@ export async function decisionDiag(
       supp(cover) ? 1 : 0,
       credited.has(cover.i) ? 1 : 0,
     ]);
+    if (opts.withText)
+      out.texts.push({
+        claim: cover.f.text,
+        reference: g.f.text,
+        evidence: m.lines[line - 1]?.text ?? '',
+        value: g.f.value ?? '',
+        sim: +s.toFixed(3),
+        cos: +cos.toFixed(3),
+        credited: pair[g.i]! >= 0,
+      });
   });
   return out;
 }
+
+/**
+ * Text diagnostics (claim, reference, evidence) are allowed only on invented meetings, with an explicit
+ * flag, and only when results are written to a file outside any git checkout. Throws otherwise.
+ */
+export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
+  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
+  if (!args.out) throw new Error('text diagnostics need --out outside the repository');
+  let dir = dirname(resolve(args.out));
+  for (;;) {
+    if (existsSync(join(dir, '.git')))
+      throw new Error('text diagnostics output is inside a git checkout');
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+}
+
+/** Per-meeting gate: only invented meetings (label from the synthetic generator) may carry text. */
+export const textAllowedFor = (flag: boolean, label: string): boolean =>
+  flag && label.startsWith('synth-');
