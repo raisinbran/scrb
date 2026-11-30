@@ -4,6 +4,7 @@
  *
  * Usage: node dist/eval/diagnose.js <fixtures_dir> <out_dir> <meeting>...
  *
+ * "Lookalike of an earlier item" means earlier in the meeting, not earlier in the pipeline.
  * Each row is a group of output items: how many there are, and how many match some reference
  * sentence under the Gate 6 rule (so "matched" is a lower bound on how many are wanted).
  * A group whose matched share is far under the overall share is the cheap one to cut.

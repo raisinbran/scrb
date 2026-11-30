@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extractItems } from '../src/index.js';
-import { applyPrecision } from '../src/precision.js';
-import type { ActionItem, DecisionItem, ImpactItem } from '../src/types.js';
+import { applyPrecision, refilterExtraction } from '../src/precision.js';
+import type { ActionItem, DecisionItem, Extraction, ImpactItem } from '../src/types.js';
 import { diagnose } from '../eval/diagnose.js';
 import { respond, ScriptedLlm, transcript } from './helpers.js';
 
@@ -149,10 +149,20 @@ describe('extractItems with the precision option', () => {
     expect(result.decisions.map((d) => d.text)).toEqual([
       'Use a plastic case instead of aluminium',
     ]);
-    expect(result.rejected.map((r) => r.reason)).toEqual(
-      expect.arrayContaining(['precision filter: not settled (Proposed)']),
-    );
-    expect(result.rejected).toHaveLength(2);
+    expect(result.rejected).toEqual([
+      expect.objectContaining({
+        kind: 'action',
+        text: 'Approve the tooling cost',
+        pass: 'primary',
+        reason: 'precision filter: not settled (Proposed)',
+      }),
+      expect.objectContaining({
+        kind: 'decision',
+        text: 'Maybe revisit the battery supplier',
+        pass: 'primary',
+        reason: 'precision filter: not settled (Proposed)',
+      }),
+    ]);
   });
 });
 
@@ -169,5 +179,62 @@ describe('diagnose', () => {
     expect(tally.get('all actions and decisions')).toEqual({ items: 3, matched: 2 });
     expect(tally.get('decision / status Proposed')).toEqual({ items: 1, matched: 1 });
     expect(tally.get('decision / lookalike of an earlier item (jaccard >= 0.4)')?.items).toBe(1);
+  });
+});
+
+describe('refilterExtraction', () => {
+  const extraction = (): Extraction => ({
+    sourceHash: 'h',
+    actions: [{ ...action('Send quote', 'Agreed'), id: 'action-2' }],
+    decisions: [
+      {
+        ...decision('Use plastic', 'Decided', ['conflict']),
+        id: 'decision-1',
+        evidence: { lineIndex: 1, timestampSec: 20 },
+      },
+      {
+        ...decision('Not use plastic', 'Proposed', ['conflict']),
+        id: 'decision-3',
+        evidence: { lineIndex: 3, timestampSec: 40 },
+      },
+    ],
+    impacts: [],
+    openQuestions: [],
+    gists: [],
+    rejected: [],
+    warnings: [],
+    stats: {
+      sections: 1,
+      requests: 1,
+      retries: 0,
+      splits: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+    },
+  });
+
+  it('is a no-op with no options', () => {
+    const out = refilterExtraction(extraction(), {});
+    expect(out.actions).toHaveLength(1);
+    expect(out.decisions).toHaveLength(2);
+    expect(out.rejected).toEqual([]);
+  });
+
+  it('records cuts, clears a conflict flag whose partner was cut, and renumbers ids', () => {
+    const out = refilterExtraction(extraction(), { settledOnly: true });
+    expect(out.decisions.map((d) => d.text)).toEqual(['Use plastic']);
+    expect(out.decisions[0]!.flags).toEqual([]);
+    expect(out.rejected).toEqual([
+      expect.objectContaining({ kind: 'decision', text: 'Not use plastic', timestamp: '00:40' }),
+    ]);
+    expect([out.decisions[0]!.id, out.actions[0]!.id]).toEqual(['decision-1', 'action-2']);
+  });
+
+  it('dropWeakEvidence works end to end', () => {
+    const e = extraction();
+    e.decisions[0]!.flags = ['weak_evidence'];
+    expect(refilterExtraction(e, { dropWeakEvidence: true }).rejected[0]).toMatchObject({
+      reason: 'precision filter: weak evidence',
+    });
   });
 });

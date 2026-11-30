@@ -4,12 +4,13 @@
  *
  * Usage: node dist/eval/refilter.js <in_dir> <out_dir> <meeting>... [--settled-only] [--drop-weak]
  *
- * The filter runs after dedupe in the pipeline, and saved extractions are already deduped,
- * so the result equals a live run with the same flags. Narrative files are not copied.
+ * Saved extractions are already deduped, so the result equals a live run with the same flags
+ * for scoring: cuts are recorded in `rejected`, conflicts are re-flagged and ids renumbered.
+ * Narrative files are not copied.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applyPrecision } from '../src/precision.js';
+import { refilterExtraction } from '../src/precision.js';
 import type { Extraction } from '../src/types.js';
 
 const args = process.argv.slice(2);
@@ -26,11 +27,9 @@ for (const meeting of meetings) {
     settledOnly: flags.includes('--settled-only'),
     dropWeakEvidence: flags.includes('--drop-weak'),
   };
-  const actions = applyPrecision(extraction.actions, options);
-  const decisions = applyPrecision(extraction.decisions, options);
-  const filtered: Extraction = { ...extraction, actions: actions.kept, decisions: decisions.kept };
+  const filtered = refilterExtraction(extraction, options);
   writeFileSync(join(output, `${meeting}.extraction.json`), JSON.stringify(filtered, null, 1));
   console.log(
-    `${meeting}: actions ${extraction.actions.length} -> ${actions.kept.length}, decisions ${extraction.decisions.length} -> ${decisions.kept.length}`,
+    `${meeting}: actions ${extraction.actions.length} -> ${filtered.actions.length}, decisions ${extraction.decisions.length} -> ${filtered.decisions.length}`,
   );
 }

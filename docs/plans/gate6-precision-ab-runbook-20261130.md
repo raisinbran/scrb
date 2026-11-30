@@ -8,7 +8,7 @@ On the 8 fresh AMI meetings the control run produced 514 actions and decisions (
 
 ## What the pipeline can produce that is not settled
 
-I could not see the saved outputs from the cloud, so the split of the 514 into causes is **not measured yet**; this is what the code allows. The first pass lists "every" action and decision and may mark them proposed, unresolved or unconfirmed (`prompts.ts`, `schema.ts`). The two coverage passes can only return agreed actions and decided or tentatively agreed decisions (`ACTIONS_ONLY_SCHEMA`, `DECISIONS_ONLY_SCHEMA`), so coverage items cannot be unsettled by status. First-pass items that carry an unsettled status, items whose cited lines barely support them (`weak_evidence`), and paraphrases of the same point from different passes are the candidates.
+I could not see the saved outputs from the cloud, so the split of the 514 into causes is **not measured yet**; this is what the code allows. The first pass lists "every" action and decision and may mark them proposed, unresolved or unconfirmed (`prompts.ts`, `schema.ts`). The two coverage passes can only return agreed actions and decided or tentatively agreed decisions (`ACTIONS_ONLY_SCHEMA`, `DECISIONS_ONLY_SCHEMA`), so a coverage item is never unsettled by its own status. It can still be cut: when dedupe merges a coverage item into a first-pass item, the first-pass item can win, and a decision takes the first pass's status; an action keeps its own. A settled coverage item merged into an unsettled first-pass item is then cut by `settledOnly`, which can lose recall coverage was meant to restore. The `diagnose` groups "status X and raised more than once" count these. First-pass items that carry an unsettled status, items whose cited lines barely support them (`weak_evidence`), and paraphrases of the same point from different passes are the candidates.
 
 ## The change (off by default)
 
@@ -27,7 +27,7 @@ Use the fresh-set fixtures and the control output folder from the control run (`
 2. **Refilter** into separate folders, one flag set each: `node dist/eval/refilter.js <control_out> <arm_out> <8 meetings> [--settled-only] [--drop-weak]`. Arms: settled-only, drop-weak, both.
 3. **Score each arm and the control** with the unchanged scorer: `node dist/eval/gate6.js <fixtures> <dir> <8 meetings> --json <scores_outside_git>`.
 4. **Compare as the plan's bar says**: a change counts only if recall on the 100-item set (hand-judged mapping, same labels as the control) drops by at most 1 item and the item count falls clearly. Report items kept, items cut, recall under the matcher and under the agreed hand mapping, and reference-matched precision, per meeting and pooled. The matcher understates recall, so for any arm that cuts more than 5% of items, re-check the cut items that matched a reference by hand.
-5. A live run with `run.js --settled-only` is not needed: the filter runs after dedupe on already-deduped items, so refiltering a saved extraction gives the same result. Only run it if the owner wants a live confirmation.
+5. A live run with `run.js --settled-only` is not needed: the filter runs after dedupe on already-deduped items, so refiltering a saved extraction gives the same items. Refilter also records cuts in `rejected`, re-flags conflicts on the remaining decisions and renumbers ids; order among equal timestamps may differ, which the scorer ignores. Only run it if the owner wants a live confirmation.
 
 ## What the result decides
 
