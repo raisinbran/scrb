@@ -3,7 +3,7 @@
 ## Phase 0 sources
 
 These sources are used only for throwaway feasibility work. Any code later
-adapted into Meeting Scribe must be reviewed and recorded in the relevant
+adapted into Scribe must be reviewed and recorded in the relevant
 production notice section.
 
 ## Meetily

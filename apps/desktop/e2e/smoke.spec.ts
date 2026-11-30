@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const SCREENS = ['Live', 'Recordings', 'Speakers', 'Vocabulary', 'Help'];
 const screenshotDir = process.env['SCRB_SCREENSHOT_DIR'];
 
-/** Keeps tests out of the real `Documents/Meeting Scribe`. */
+/** Keeps tests out of the real `Documents/Scribe`. */
 function pointAtTestLibrary(userData: string, root = join(userData, 'library')): void {
   writeFileSync(join(userData, 'library-location.json'), JSON.stringify({ root }));
 }

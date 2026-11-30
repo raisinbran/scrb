@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Meeting Scribe transcription backend: audio import, whisper.cpp and sherpa-onnx workers, final and live passes, voice-profile matching",
+  "description": "Scribe transcription backend: audio import, whisper.cpp and sherpa-onnx workers, final and live passes, voice-profile matching",
   "exports": { ".": "./src/index.ts" },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

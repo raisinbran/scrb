@@ -1,3 +1,4 @@
+import { DEFAULT_LIBRARY_FOLDER, LEGACY_LIBRARY_FOLDER } from './default-library-root';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
@@ -110,13 +111,15 @@ export function validateIsolatedTestProfile(options: IsolatedTestProfileOptions)
   if (pathsOverlap(profile, library))
     fail('Test profile and library must be separate directories.');
 
-  let fallback: string;
+  let fallbacks: string[];
   try {
-    fallback = canonicalPath(path.join(options.documentsPath, 'Meeting Scribe'));
+    fallbacks = [DEFAULT_LIBRARY_FOLDER, LEGACY_LIBRARY_FOLDER].map((name) =>
+      canonicalPath(path.join(options.documentsPath, name)),
+    );
   } catch {
     return fail('The default Documents library location cannot be safely resolved.');
   }
-  if (pathsOverlap(fallback, library))
+  if (fallbacks.some((fallback) => pathsOverlap(fallback, library)))
     fail('Test library cannot be the default Documents library.');
   return library;
 }
