@@ -43,7 +43,7 @@ describe('hover on disabled buttons', () => {
       for (const match of css.matchAll(/([^{}]*:hover[^{}]*)\{/g)) {
         for (const selector of (match[1] as string).split(',')) {
           if (!selector.includes(':hover')) continue;
-          const guarded = /:not\(:disabled\)|:enabled/.test(selector);
+          const guarded = /:not\(:disabled\)|:enabled|:where\(:not\(:disabled\)\)/.test(selector);
           const guardsAria = /\[aria-disabled/.test(selector);
           const classes = [...selector.matchAll(/\.([\w-]+)/g)].map((c) => c[1] as string);
           const exempt = classes.some((c) => NEVER_DISABLED.includes(c));
