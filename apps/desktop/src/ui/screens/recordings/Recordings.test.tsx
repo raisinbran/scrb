@@ -720,20 +720,47 @@ describe('Recordings', () => {
       expect(show().getAttribute('aria-disabled')).toBe('true');
     });
 
-    it('steps the playback speed from a fixed-width button that wraps after 2x', async () => {
+    const speedButton = () => screen.getByRole('button', { name: /^Playback speed/ });
+    const pickSpeed = (name: string) => {
+      fireEvent.click(speedButton());
+      fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    };
+
+    it('picks the playback speed from a drop-up menu on a button that keeps its size', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      const speed = () => screen.getByRole('button', { name: /^Playback speed/ });
-      expect(speed().textContent).toBe('1x');
-      fireEvent.click(speed());
-      await waitFor(() => expect(speed().textContent).toBe('1.25x'));
-      expect(speed().getAttribute('aria-label')).toBe('Playback speed 1.25x');
-      for (let i = 0; i < 7; i += 1) {
-        const before = speed().textContent;
-        fireEvent.click(speed());
-        await waitFor(() => expect(speed().textContent).not.toBe(before));
-      }
-      expect(speed().textContent).toBe('1x');
+      expect(speedButton().textContent).toBe('1x');
+      expect(speedButton().getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(speedButton());
+      const items = screen.getAllByRole('menuitemradio');
+      expect(items.map((item) => item.textContent)).toEqual([
+        '0.25x',
+        '0.5x',
+        '0.75x',
+        '1x',
+        '1.25x',
+        '1.5x',
+        '1.75x',
+        '2x',
+      ]);
+      expect(screen.getByRole('menuitemradio', { name: '1x' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+      // The current choice takes focus, so arrows start from it.
+      expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '1x' }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '1.25x' }));
+      await waitFor(() => expect(speedButton().textContent).toBe('1.25x'));
+      expect(speedButton().getAttribute('aria-label')).toBe('Playback speed 1.25x');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('closes the speed menu with Escape and returns focus to the button', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      fireEvent.click(speedButton());
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(speedButton());
     });
 
     it('keeps the speed and shows an error when the backend refuses it', async () => {
@@ -747,20 +774,18 @@ describe('Recordings', () => {
         name === 'setPlaybackRate'
           ? Promise.reject(new Error('Speed could not be changed.'))
           : call(name, request)) as typeof backend.call);
-      fireEvent.click(screen.getByRole('button', { name: /^Playback speed/ }));
+      pickSpeed('1.25x');
       expect((await screen.findByRole('alert')).textContent).toBe('Speed could not be changed.');
-      expect(screen.getByRole('button', { name: /^Playback speed/ }).textContent).toBe('1x');
+      expect(speedButton().textContent).toBe('1x');
     });
 
     it('starts another meeting at 1x', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      fireEvent.click(screen.getByRole('button', { name: /^Playback speed/ }));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: /^Playback speed/ }).textContent).toBe('1.25x'),
-      );
+      pickSpeed('1.25x');
+      await waitFor(() => expect(speedButton().textContent).toBe('1.25x'));
       await openMeeting(/Budget review/);
-      expect(screen.getByRole('button', { name: /^Playback speed/ }).textContent).toBe('1x');
+      expect(speedButton().textContent).toBe('1x');
     });
 
     it('sets the app volume with a labelled slider and mute button, and remembers it', async () => {

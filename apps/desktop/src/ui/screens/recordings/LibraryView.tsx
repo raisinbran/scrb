@@ -263,35 +263,37 @@ export function LibraryView({ notice, selectedId, onOpen, children }: LibraryVie
               </p>
             )}
           </div>
-          <ImportPanel onOpen={onOpen} />
         </>
       }
       list={
-        <DataView state={state}>
-          {(results) =>
-            results.length > 0 ? (
-              <ul className={`${styles.rows} ${list.list}`}>
-                {results.map((result) => (
-                  <MeetingRow
-                    key={result.meeting.id}
-                    result={result}
-                    query={query}
-                    selected={result.meeting.id === selectedId}
-                    onOpen={onOpen}
-                  />
-                ))}
-              </ul>
-            ) : filtered ? (
-              <EmptyState compact title="No matching recordings">
-                Try different words, or clear the filters.
-              </EmptyState>
-            ) : (
-              <EmptyState compact title="No recordings yet">
-                Meetings you record or import will appear here.
-              </EmptyState>
-            )
-          }
-        </DataView>
+        <>
+          <ImportPanel onOpen={onOpen} />
+          <DataView state={state}>
+            {(results) =>
+              results.length > 0 ? (
+                <ul className={`${styles.rows} ${list.list}`}>
+                  {results.map((result) => (
+                    <MeetingRow
+                      key={result.meeting.id}
+                      result={result}
+                      query={query}
+                      selected={result.meeting.id === selectedId}
+                      onOpen={onOpen}
+                    />
+                  ))}
+                </ul>
+              ) : filtered ? (
+                <EmptyState compact title="No matching recordings">
+                  Try different words, or clear the filters.
+                </EmptyState>
+              ) : (
+                <EmptyState compact title="No recordings yet">
+                  Meetings you record or import will appear here.
+                </EmptyState>
+              )
+            }
+          </DataView>
+        </>
       }
     >
       {children}

@@ -57,8 +57,8 @@
   color: var(--color-text);
 }
 
-.button:hover:enabled,
-.dangerQuiet:hover:enabled {
+.button:hover:enabled:not([aria-disabled='true']),
+.dangerQuiet:hover:enabled:not([aria-disabled='true']) {
   background: var(--color-surface-hover);
 }
 
@@ -276,21 +276,23 @@
 
 /* Imports */
 
+/* Import rows sit in the list column and share the meeting rows' inset, width and padding
+   (list.item: --space-2 / --space-3), so their text lands on the same edge. */
 .imports {
-  margin-bottom: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
 }
 
 .importRow {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  min-height: var(--control-height);
   padding: var(--space-2) var(--space-3);
-}
-
-.importRow + .importRow {
-  border-top: 1px solid var(--color-border);
+  background: var(--color-card-inset);
+  border-radius: var(--radius-control);
 }
 
 .importBody {
@@ -950,8 +952,12 @@
 
 .rateButton {
   flex: none;
-  min-width: 6ch;
+  /* Fixed: "0.25x" and "2x" take the same room, so the player never reflows. */
+  box-sizing: border-box;
+  width: 72px;
+  padding-inline: var(--space-2);
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .playerTime {
@@ -1047,10 +1053,6 @@ div.editHint button {
   padding: var(--space-card-pad);
 }
 
-:global([data-design='tonal']) .importRow {
-  padding: var(--space-2) var(--space-card-pad);
-}
-
 :global([data-design='tonal']) .transcriptBox {
   flex: 1;
   height: auto;
@@ -1065,8 +1067,8 @@ div.editHint button {
   border-color: transparent;
 }
 
-:global([data-design='tonal']) .button:hover:enabled,
-:global([data-design='tonal']) .dangerQuiet:hover:enabled {
+:global([data-design='tonal']) .button:hover:enabled:not([aria-disabled='true']),
+:global([data-design='tonal']) .dangerQuiet:hover:enabled:not([aria-disabled='true']) {
   background: var(--btn-hover, var(--color-surface-hover));
 }
 
@@ -1100,11 +1102,6 @@ div.editHint button {
 :global([data-design='tonal']) .dateButton:hover {
   background: var(--color-card-inset);
   border-color: transparent;
-}
-
-:global([data-design='tonal']) .imports {
-  background: var(--color-card);
-  border: 0;
 }
 
 /* Compact Import in the list's title row: a plus and a word. */

@@ -24,3 +24,8 @@
 .item:focus-visible {
   background: var(--color-surface-hover);
 }
+
+.item[aria-checked='true'] {
+  font-weight: 600;
+  background: var(--color-card-inset);
+}

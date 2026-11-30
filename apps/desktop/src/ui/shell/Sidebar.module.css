@@ -147,7 +147,7 @@
   box-shadow: none;
 }
 
-.iconButton:hover {
+.iconButton:hover:not(:disabled) {
   color: var(--color-text);
   background: var(--color-surface-hover);
 }
