@@ -592,15 +592,23 @@
   border: 0;
 }
 
+/* Inside an AnchoredPopup: the field takes the first row, the buttons the second, at the right. */
 .renameForm {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
+  justify-content: flex-end;
 }
 
 .renameForm .input {
-  width: 200px;
+  flex: 1 1 100%;
+  width: 100%;
+}
+
+.renameForm [role='alert'] {
+  flex: 1 1 100%;
+  color: var(--color-danger);
 }
 
 .transcript {

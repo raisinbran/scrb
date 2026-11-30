@@ -18,6 +18,7 @@ import { IconButton } from '../../components/IconButton.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatElapsed } from '../../lib/format.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
+import { ANCHORED_POPUP_MARK } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from './CorrectionEditor.tsx';
 import { TranscriptRow } from './TranscriptRow.tsx';
 import { TranscriptStore, type WordPosition, type WordRef } from './transcript-store.ts';
@@ -35,7 +36,6 @@ import styles from './TranscriptView.module.css';
 const OVERSCAN_ROWS = 6;
 const STICK_TO_BOTTOM_PX = 48;
 const FALLBACK_VIEWPORT_PX = 480;
-const EDITOR_HEIGHT_PX = 176;
 /** Long enough to tell a click, which plays audio, from the first half of a double-click. */
 const CLICK_DELAY_MS = 240;
 const TEXT_GUTTER_PX = 32;
@@ -482,6 +482,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     const outside = (target: EventTarget | null) =>
       target instanceof Node &&
       !frameElement.current?.contains(target) &&
+      !(target instanceof Element && target.closest(`[${ANCHORED_POPUP_MARK}]`)) &&
       !(target instanceof Element && target.closest(`[${CONTEXT_MENU_MARK}]`));
     const onPointerDown = (event: PointerEvent) => {
       if (outside(event.target)) {
@@ -521,14 +522,24 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     closeEditor();
   };
 
-  const editorTop = () => {
-    const anchorRow = range?.last.segment ?? 0;
-    const below = store.heights.topOf(anchorRow + 1, rowCount) - scrollTop;
-    const above = store.heights.topOf(range?.first.segment ?? 0, rowCount) - scrollTop;
-    const room = viewportHeight - EDITOR_HEIGHT_PX;
-    return below <= room
-      ? Math.max(below, 0)
-      : Math.min(Math.max(above - EDITOR_HEIGHT_PX, 0), room);
+  /** The selected words' box on screen: first word's left to last word's right, spanning their rows. */
+  const selectionRect = () => {
+    const frame = frameElement.current;
+    if (!frame || !range) return null;
+    const first = store.refAt(range.first);
+    const last = store.refAt(range.last);
+    const find = (id: string | undefined) =>
+      id === undefined ? null : frame.querySelector<HTMLElement>(`[data-word-id="${id}"]`);
+    const start = find(first?.wordId)?.getBoundingClientRect();
+    const end = find(last?.wordId)?.getBoundingClientRect();
+    const boxes = [start, end].filter((box): box is DOMRect => box !== undefined);
+    if (boxes.length === 0) return null;
+    return {
+      left: Math.min(...boxes.map((box) => box.left)),
+      right: Math.max(...boxes.map((box) => box.right)),
+      top: Math.min(...boxes.map((box) => box.top)),
+      bottom: Math.max(...boxes.map((box) => box.bottom)),
+    };
   };
 
   const playingRow = playback.positionMs === null ? null : store.rowContaining(playback.positionMs);
@@ -682,7 +693,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
           <CorrectionEditor
             key={`${selection?.anchor.wordId}-${selection?.focus.wordId}`}
             originalText={store.textBetween(range.first, range.last)}
-            top={editorTop()}
+            getRect={selectionRect}
             onApply={applyCorrection}
             onCancel={closeEditor}
           />

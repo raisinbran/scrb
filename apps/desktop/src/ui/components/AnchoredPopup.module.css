@@ -1,0 +1,32 @@
+/* A banner look (same surface, shadow and radius as PopupBanner) that floats beside its target.
+   Fixed width, so typing or an error line never resizes it. */
+.popup {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px));
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-banner);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-banner);
+}
+
+/* The arrow is a rotated square of the same fill, centred on the target. */
+.arrow {
+  position: absolute;
+  left: var(--arrow-left, 50%);
+  width: 12px;
+  height: 12px;
+  background: var(--color-banner);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.popup[data-side='above'] .arrow {
+  bottom: -5px;
+}
+
+.popup[data-side='below'] .arrow {
+  top: -5px;
+}
