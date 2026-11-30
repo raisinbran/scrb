@@ -617,6 +617,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
         <TranscriptRow
           segment={segment}
           speakerLabel={store.speakerLabel(segment.speakerId)}
+          continued={index > 0 && store.segmentAt(index - 1)?.speakerId === segment.speakerId}
           selectedFrom={inRange ? (index === range.first.segment ? range.first.word : 0) : null}
           selectedTo={
             inRange

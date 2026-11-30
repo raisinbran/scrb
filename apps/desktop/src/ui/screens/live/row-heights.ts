@@ -2,6 +2,7 @@ const UNLOADED_WORDS = 22;
 const AVERAGE_WORD_CHARS = 5;
 const CHAR_WIDTH_EM = 0.5;
 const LINE_HEIGHT_EM = 1.55;
+const COMPACT_LINE_HEIGHT_EM = 1.35;
 /** Row padding, plus a speaker line that scales with the text. Measured height replaces the estimate. */
 const ROW_PADDING_PX = 16;
 const HEADER_LINE_EM = 1.2;
@@ -97,6 +98,6 @@ export class RowHeights {
     const charsPerLine = Math.max(lineWidth / (fontPx * CHAR_WIDTH_EM), 10);
     const lines = Math.ceil((wordCount * AVERAGE_WORD_CHARS) / charsPerLine);
     const chrome = compact ? COMPACT_PADDING_PX : ROW_PADDING_PX + HEADER_LINE_EM * fontPx;
-    return lines * fontPx * LINE_HEIGHT_EM + chrome;
+    return lines * fontPx * (compact ? COMPACT_LINE_HEIGHT_EM : LINE_HEIGHT_EM) + chrome;
   }
 }
