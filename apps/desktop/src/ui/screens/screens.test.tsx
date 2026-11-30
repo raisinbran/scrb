@@ -116,6 +116,39 @@ describe('screens', () => {
       expect((await screen.findAllByText(/23 meetings/)).length).toBeGreaterThan(0);
     });
 
+    it('undoes and redoes a profile rename and a merge from the Speakers screen', async () => {
+      renderScreen(backend, <SpeakersScreen />);
+      const undo = () =>
+        screen.getByRole('button', { name: 'Undo profile change' }) as HTMLButtonElement;
+      const redo = () =>
+        screen.getByRole('button', { name: 'Redo profile change' }) as HTMLButtonElement;
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      await vi.waitFor(() => expect(undo().disabled).toBe(true));
+      fireEvent.click(rows.getByRole('button', { name: /Unnamed voice/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rename Unnamed voice' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+        target: { value: 'Mina Sato' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      await screen.findByRole('heading', { level: 2, name: 'Mina Sato' });
+      await vi.waitFor(() => expect(undo().disabled).toBe(false));
+      fireEvent.click(undo());
+      await screen.findByRole('heading', { level: 2, name: 'Unnamed voice' });
+      await vi.waitFor(() => expect(redo().disabled).toBe(false));
+      fireEvent.click(redo());
+      await screen.findByRole('heading', { level: 2, name: 'Mina Sato' });
+
+      fireEvent.click(rows.getByRole('button', { name: /Tomas Lindgren/ }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Merge Tomas Lindgren into another voice' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+      await vi.waitFor(() => expect(screen.queryByText('Tomas Lindgren')).toBeNull());
+      await vi.waitFor(() => expect(undo().disabled).toBe(false));
+      fireEvent.click(undo());
+      expect((await screen.findAllByText('Tomas Lindgren')).length).toBeGreaterThan(0);
+    });
+
     it('shows a deleting state, then removes the profile', async () => {
       renderScreen(backend, <SpeakersScreen />);
       const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));

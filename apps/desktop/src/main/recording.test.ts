@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Library } from '@scrb/storage';
+import { DEFAULT_JURISDICTIONS, needsPrivacyBanner } from '@scrb/app-core';
 import type { FinalPassQueue } from '@scrb/app-core';
 import { RecordingController, recoverInterrupted } from './recording.ts';
 import type { LiveSetup } from './live-feed.ts';
@@ -744,6 +745,77 @@ describe('Windows desktop live helper launch', () => {
       args: ['--live-pipe', 'invented-pipe-2'],
       hasLiveDescriptor: false,
     });
+    await controller.shutdown();
+  });
+});
+
+describe('Privacy banner flag per recording (Gate 4)', () => {
+  const sources = {
+    read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }),
+    save: vi.fn(),
+  };
+  const flagOf = (emit: ReturnType<typeof vi.fn>) =>
+    emit.mock.calls
+      .filter(([name]) => name === 'recordingStateChanged')
+      .map(([, state]) => (state as { privacyBannerRequired: boolean }).privacyBannerRequired);
+
+  it('asks the location rule at every new recording, so a changed location applies to the next one', async () => {
+    const emit = vi.fn();
+    let location = { country: 'US', usState: 'IL' as string | null };
+    const rule = vi.fn(async () => needsPrivacyBanner(location, DEFAULT_JURISDICTIONS, null));
+    const controller = new RecordingController(
+      libraryStub() as unknown as Library,
+      'capture-helper',
+      emit,
+      sources,
+      null,
+      rule,
+    );
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: NS_PER_MS });
+    const run = async () => {
+      // The previous recording may still be sealing; Start is refused until it is done.
+      await vi.waitFor(async () => {
+        await controller.handlers.startRecording!({});
+      });
+      const snapshot = (await controller.handlers.getRecordingSnapshot!(undefined)) as {
+        state: { privacyBannerRequired: boolean; meetingId: string };
+      };
+      fake.sessions.at(-1)!.end('stopped');
+      return snapshot.state;
+    };
+    const first = await run();
+    expect(first.privacyBannerRequired).toBe(true);
+    // A listed state, three recordings in a row: the flag is set on each, not just the first.
+    const second = await run();
+    expect(second.privacyBannerRequired).toBe(true);
+    expect(second.meetingId).not.toBe(first.meetingId);
+    // The owner moves to an unlisted state: the next recording has no banner.
+    location = { country: 'US', usState: 'NY' };
+    expect((await run()).privacyBannerRequired).toBe(false);
+    // And back to a listed one: the banner returns.
+    location = { country: 'US', usState: 'WA' };
+    expect((await run()).privacyBannerRequired).toBe(true);
+    expect(rule).toHaveBeenCalledTimes(4);
+    expect(flagOf(emit)).not.toContain(undefined);
+    await controller.shutdown();
+  });
+
+  it('shows the banner when the rule cannot be read, rather than hiding it', async () => {
+    const controller = new RecordingController(
+      libraryStub() as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      sources,
+      null,
+      async () => {
+        throw new Error('unreadable rules file');
+      },
+    );
+    await controller.handlers.startRecording!({});
+    const snapshot = (await controller.handlers.getRecordingSnapshot!(undefined)) as {
+      state: { privacyBannerRequired: boolean };
+    };
+    expect(snapshot.state.privacyBannerRequired).toBe(true);
     await controller.shutdown();
   });
 });
