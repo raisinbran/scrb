@@ -292,6 +292,11 @@ const KNOWN_LOSS_REASONS = new Set(['device', 'serviceRestarted']);
 // Timing rounds at each pause and packet edge, so a span this close to a pause is that pause.
 const EDGE_TOLERANCE_NS = 100_000_000;
 
+// On the Mac, a stretch of rollover chunks follows the device clock, which runs a few ppm off the host clock that
+// stamps pauses. A chunk end this long into such a stretch can sit that far from the pause it ends at. 50 ppm is
+// several times the measured 5 to 6 ppm and still only 1.4 s after 8 hours.
+const DEVICE_CLOCK_DRIFT_PPM = 50;
+
 // Normal first chunks start within 30 ms on Windows. A later one means the track failed to open.
 const WINDOWS_LATE_START_NS = 100_000_000;
 // The Mac's system-audio tap and microphone take a fraction of a second to a second to deliver
@@ -332,10 +337,17 @@ function trackGaps(
     ) {
       continue;
     }
+    // The last chunk that opened on the host clock anchors the stretch; a discontinuity may or may not have.
+    let anchor = i - 1;
+    while (anchor > 0 && ['rollover', 'discontinuity'].includes(chunks[anchor]?.openReason ?? '')) {
+      anchor -= 1;
+    }
+    const stretchNs = Math.max(startNs - (chunks[anchor]?.startNs ?? startNs), 0);
+    const startToleranceNs = EDGE_TOLERANCE_NS + (stretchNs * DEVICE_CLOCK_DRIFT_PPM) / 1e6;
     const confirmed = paused.some(
       (span) =>
-        span.startNs - startNs <= EDGE_TOLERANCE_NS &&
-        startNs - span.startNs <= EDGE_TOLERANCE_NS &&
+        span.startNs - startNs <= startToleranceNs &&
+        startNs - span.startNs <= startToleranceNs &&
         Math.abs(span.endNs - endNs) <= EDGE_TOLERANCE_NS,
     );
     if (confirmed) continue;

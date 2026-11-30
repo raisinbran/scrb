@@ -207,6 +207,31 @@ describe('sealAudio', () => {
     ]);
   });
 
+  it('confirms a pause after a long stretch on the device clock that has drifted from the host clock', async () => {
+    // 5.6 hours of rollover chunks: the device-derived end is 0.15 s behind the host time of the pause (about 7.5 ppm).
+    put('meeting', '000000.opus', chunk(0, 0, 20_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.15 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps).toEqual([
+      { kind: 'paused', track: 'both', startNs: 20_000.15 * SECOND, endNs: 20_003 * SECOND },
+    ]);
+  });
+
+  it('still reports a gap that starts well before a pause after a long stretch', async () => {
+    put('meeting', '000000.opus', chunk(0, 0, 20_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_002 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.some((gap) => gap.kind === 'audioMissing')).toBe(true);
+  });
+
   it('ends a meeting that crashed while paused at the pause', async () => {
     put('meeting', '000000.opus', chunk(0, 0, 2, 'start'));
     events([{ event: 'pause', atNs: 2 * SECOND, seq: 1 }]);
