@@ -9,7 +9,7 @@ if not os.environ.get("GH_TOKEN"):
     t=subprocess.run(["gh","auth","token"],capture_output=True,text=True)
     if t.returncode==0 and t.stdout.strip(): os.environ["GH_TOKEN"]=t.stdout.strip()
 pat=re.compile(r'(?:\A|\n)[ \t]*(?:---[ \t]*\n+[ \t]*)?(?:_?🤖\s*)?_?Generated (?:by|with) \[?Claude Code\]?(?:\([^)]*\))?_?\s*(?:\n+\s*https://claude\.ai/code/session_\S+)?\s*$',re.I)
-lead=re.compile(r'\A\s*(?:<!--\s*claude-projects-attribution:.*?-->\s*)?(?:_?Requested by\b[^\n]*·\s*\[project thread\]\([^)]*\)_?[ \t]*\n?)?\s*',re.I|re.S)
+lead=re.compile(r'\A\s*(?:<!--\s*claude-projects-attribution:.*?-->\s*)?(?:_?Requested by\b[^\n]*\[project thread\]\([^)]*\)_?[ \t]*\n?)?\s*',re.I|re.S)
 def clean(b):
     b=lead.sub("",b,count=1)
     b=re.sub(r'^[ \t]*<!--\s*claude-projects-attribution:.*?-->[ \t]*\n?','',b,flags=re.I|re.M)
