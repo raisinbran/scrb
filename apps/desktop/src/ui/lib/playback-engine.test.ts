@@ -103,6 +103,12 @@ afterEach(() => {
 });
 
 describe('PlaybackEngine', () => {
+  it('asks the backend to seek to whole milliseconds', async () => {
+    const t = setup();
+    await t.engine.seek(1234.56);
+    expect(t.call).toHaveBeenCalledWith('seekAudio', { meetingId: 'm', positionMs: 1235 });
+  });
+
   it('gives a chunk loaded after a speed change that speed', async () => {
     const t = setup();
     t.engine.setRate(2);

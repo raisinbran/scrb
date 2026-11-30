@@ -28,6 +28,7 @@ import {
   type SavedTranscriptView,
 } from './transcript-view-memory.ts';
 import { TranscriptStore, type WordPosition, type WordRef } from './transcript-store.ts';
+import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
 import { usePlayback } from './use-playback.ts';
 import { useUndo } from './use-undo.ts';
 import {
@@ -638,6 +639,9 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     playback.error ??
     undoState.error ??
     (selectionLost ? 'The selected text changed, so the selection was cleared.' : null);
+  // A dismissed notice stays hidden until the error clears, so the same failure can show again later.
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  if (!error && dismissedError !== null) setDismissedError(null);
 
   return (
     <section className={styles.transcript} aria-label="Transcript">
@@ -678,11 +682,18 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
           />
         </div>
       </div>
-      {error && (
-        <p className={styles.notice} role="alert">
-          {error}
-        </p>
-      )}
+      <PopupLayer>
+        {error && error !== dismissedError && (
+          <PopupBanner
+            role="alert"
+            level="warning"
+            dismissLabel="Dismiss notice"
+            onDismiss={() => setDismissedError(error)}
+          >
+            {error}
+          </PopupBanner>
+        )}
+      </PopupLayer>
       <div ref={frameElement} className={styles.frame}>
         <div
           ref={scrollRef}
