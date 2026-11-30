@@ -39,9 +39,21 @@ export interface Decision {
 export interface Mapping {
   version: 1;
   meeting: string;
-  /** Who judged: a reader's label, or `llm:<model>:<promptHash>` for the local model. */
+  /** Who judged: a reader's label, or `llm:<model>:<promptHash>` for the local model (gate6.ts). */
   judge: string;
   decisions: Decision[];
+}
+
+const VERDICTS = new Set(['same', 'partial', 'different']);
+
+/** Reads a mapping file and refuses one that is malformed or belongs to another meeting. */
+export function parseMapping(json: string, meeting: string): Mapping {
+  const m = JSON.parse(json) as Partial<Mapping>;
+  if (m.version !== 1 || m.meeting !== meeting || typeof m.judge !== 'string')
+    throw new Error(`mapping is not a version 1 mapping for ${meeting}`);
+  if (!Array.isArray(m.decisions) || m.decisions.some((d) => !VERDICTS.has(d?.verdict)))
+    throw new Error('mapping has a missing or unknown verdict');
+  return m as Mapping;
 }
 
 export interface Pair {

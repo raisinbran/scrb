@@ -3,6 +3,7 @@ import {
   agreement,
   figures,
   judgePending,
+  parseMapping,
   pairsFor,
   pendingPairs,
   resolve,
@@ -121,5 +122,37 @@ describe('agreement', () => {
     const a = map([d('1', 'same'), d('2', 'partial'), d('3', 'different'), d('4', 'same')]);
     const b = map([d('1', 'same'), d('2', 'different'), d('3', 'different'), d('5', 'same')]);
     expect(agreement(a, b)).toEqual({ both: 3, same: 2, coveredAgree: 3, onlyA: 1, onlyB: 1 });
+  });
+});
+
+describe('candidate cap, pending rules and mapping checks', () => {
+  const many = Array.from({ length: 6 }, (_, i) => `Book conference room Thursday variant${i}`);
+  it('keeps at most three loose candidates per reference', () => {
+    expect(pairsFor(REF, many).filter((p) => !p.rule)).toHaveLength(3);
+  });
+  it('leaves rule pairs and judged pairs out of the pending list', () => {
+    const close = 'Project manager will book the large conference room Thursday demo';
+    expect(pendingPairs([REF], [close], map([]))).toHaveLength(0);
+    const done = map([{ ref: textHash(REF), item: textHash(SHORT), verdict: 'different' }]);
+    expect(pendingPairs([REF], items, done)).toHaveLength(0);
+  });
+  it('counts rule matches in ruleOnly and ranks partial above pending', () => {
+    const close = 'Project manager will book the large conference room Thursday demo';
+    expect(figures(resolve([REF], [close]), [REF], [close]).ruleOnly).toBe(1);
+    const m = map([{ ref: textHash(REF), item: textHash(SHORT), verdict: 'partial' }]);
+    const two = [SHORT, 'Review Thursday agenda'];
+    expect(resolve([REF], two, m)[0]!.status).toBe('partial');
+  });
+  it('does not change the mapping it is given', async () => {
+    const start = map([]);
+    await judgePending([REF], items, start, async () => 'same');
+    expect(start.decisions).toHaveLength(0);
+  });
+  it('rejects a mapping for another meeting or with an unknown verdict', () => {
+    const ok = JSON.stringify(map([]));
+    expect(parseMapping(ok, 'T').judge).toBe('reader');
+    expect(() => parseMapping(ok, 'Other')).toThrow();
+    const bad = JSON.stringify(map([{ ref: 'r', item: 'i', verdict: 'maybe' as never }]));
+    expect(() => parseMapping(bad, 'T')).toThrow();
   });
 });

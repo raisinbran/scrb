@@ -8,7 +8,7 @@ narrow types (`src/types.ts`); they get mapped to the shared contract later.
 const worker = new LlamaServerWorker({ serverPath, modelPath });
 await worker.start();
 const extraction = await extractItems(transcript, worker);
-const summary = await writeSummary(extraction, worker, 'brief'); // or "full"
+const summary = await writeSummary(extraction, worker, "brief"); // or "full"
 await worker.stop();
 renderMarkdown(summary);
 isOutdated(summary, editedTranscript); // true: show OUTDATED_MESSAGE
@@ -45,11 +45,11 @@ raises "May be outdated — regenerate?".
 
 Judged item by item as in Phase 0; details in [eval/judgments.md](eval/judgments.md).
 
-| Set                                  | Items | First pass alone | With coverage pass |
-| ------------------------------------ | ----: | ---------------: | -----------------: |
-| Tuning (ES2016b, ES2008b, TS3012b)   |    50 |              64% |            **86%** |
-| Held out (TS3005b, ES2015c, IS1004d) |    40 |       not judged |            **78%** |
-| All six                              |    90 |                  |            **82%** |
+| Set | Items | First pass alone | With coverage pass |
+| --- | ---: | ---: | ---: |
+| Tuning (ES2016b, ES2008b, TS3012b) | 50 | 64% | **86%** |
+| Held out (TS3005b, ES2015c, IS1004d) | 40 | not judged | **78%** |
+| All six | 90 | | **82%** |
 
 - Held out is the honest number: about 2 points under the 80% pass line and well
   under 90%. One judge, who also designed the prompts; Phase 0 saw 20-point swings.

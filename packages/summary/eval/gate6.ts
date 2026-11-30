@@ -41,6 +41,7 @@ import {
   judgePending,
   pendingPairs,
   resolve,
+  parseMapping,
   type Mapping,
   type Pair,
   type Verdict,
@@ -147,8 +148,14 @@ async function judgePair(worker: LlamaServerWorker, pair: Pair): Promise<Verdict
     schema: PAIR_SCHEMA,
     maxTokens: 30,
   });
-  return (JSON.parse(response.content) as { verdict: Verdict }).verdict;
+  const verdict = (JSON.parse(response.content) as { verdict?: string }).verdict;
+  if (verdict !== 'same' && verdict !== 'partial' && verdict !== 'different')
+    throw new Error(`model returned an unknown verdict: ${String(verdict)}`);
+  return verdict;
 }
+
+const MODEL_FILE = 'Qwen3.5-9B-Q4_K_M';
+const LLM_LABEL = `llm:${MODEL_FILE}:${JUDGE_PROMPT_HASH}`;
 
 const PAIR_SCHEMA = {
   type: 'object',
@@ -181,7 +188,7 @@ async function main(): Promise<void> {
     doJudge || llmJudge
       ? new LlamaServerWorker({
           serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
-          modelPath: join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
+          modelPath: join(ASSETS, `models/llm/${MODEL_FILE}.gguf`),
         })
       : undefined;
   if (worker) await worker.start();
@@ -209,11 +216,16 @@ async function main(): Promise<void> {
       const mappingFile = mappingDir ? join(mappingDir, `${meeting}.mapping.json`) : undefined;
       let mapping: Mapping | undefined =
         mappingFile && existsSync(mappingFile)
-          ? (JSON.parse(readFileSync(mappingFile, 'utf8')) as Mapping)
+          ? parseMapping(readFileSync(mappingFile, 'utf8'), meeting)
           : mappingFile
-            ? { version: 1, meeting, judge: `llm:${JUDGE_PROMPT_HASH}`, decisions: [] }
+            ? { version: 1, meeting, judge: llmJudge ? LLM_LABEL : 'none yet', decisions: [] }
             : undefined;
       if (mapping && mappingFile && llmJudge && worker) {
+        if (mapping.judge !== LLM_LABEL && mapping.decisions.length > 0)
+          throw new Error(
+            `${mappingFile} belongs to judge "${mapping.judge}"; use another --mapping-dir for model verdicts`,
+          );
+        mapping = { ...mapping, judge: LLM_LABEL };
         mapping = await judgePending(refs, items, mapping, (p) => judgePair(worker, p));
         writeFileSync(mappingFile, JSON.stringify(mapping, null, 1));
       }
