@@ -938,14 +938,14 @@
   }
 }
 
-/* Media transport (play, skip) is bare icons: a round fill appears only on hover, focus or press. */
+/* Media transport (play, skip) is bare icons: a rounded-rectangle fill appears only on hover, focus or press. */
 .player .transport,
 :global([data-design='tonal']) .player .transport {
   width: 34px;
   height: 34px;
   background: transparent;
   border-color: transparent;
-  border-radius: 50%;
+  border-radius: var(--radius-control);
 }
 
 .player .transport:hover:not(:disabled),
