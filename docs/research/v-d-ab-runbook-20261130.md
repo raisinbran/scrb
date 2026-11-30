@@ -15,10 +15,12 @@ The cloud session reaches neither Hugging Face (Qwen3.5-9B Q4_K_M) nor the AMI s
 - `eval/seed.ts`: replays a saved recording offline and writes a seed holding only the primary and next-steps answers (settled answers excluded). Fails if the recording does not match the fixture and options.
 - `eval/run.ts`: `--settled-wording`, `--seed`, `--live-only coverage-settled` (any live request from another pass is refused), `SCRB_LLAMA_SERVER`, and per-pass request counts in the row JSON.
 
-## Steps (per meeting: IS1004d, ES2015c, TS3005b; one process each)
+## Steps (per meeting: IS1004d, ES2015c, TS3005b; one process each, one arm at a time, never concurrent)
+
+Take the exclusive model lock for each process (Mac: the `lockf` wrapper in the `run.ts` header; Regiurn: a supported Windows launcher, since the shell wrapper is Mac-only) and confirm the same Qwen3.5-9B Q4_K_M model and llama-server settings for both arms before starting.
 
 1. `npm run build -w @scrb/summary`; from `packages/summary`, set `SCRB_DEV_ASSETS` to the verified assets directory.
-2. Seed: `node dist/eval/seed.js <fixtures> <baseline>/<m>.recording.json <m> <seed>/<m>.json`. Record the printed kept/excluded counts.
+2. Seed: `mkdir -p <seed>`, then `node dist/eval/seed.js <fixtures> <baseline>/<m>.recording.json <m> <seed>/<m>.json`. Record the printed kept/excluded counts.
 3. Arm A: `node dist/eval/run.js <fixtures> <outA> <m> --no-narrative --seed <seed>/<m>.json --live-only coverage-settled`
 4. Arm B: same with `<outB>` and `--settled-wording candidate`.
 5. Score each arm: `node dist/eval/gate6.js <fixtures> <outX> IS1004d ES2015c TS3005b --json <local-X-score.json>` (no `--judge`).
