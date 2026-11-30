@@ -36,6 +36,23 @@ export const MIC_RULES = {
   echoOverlap: 0.6,
   ambiguousOverlap: 0.3,
   micRecoverLine: 0.4,
+  /** Enrolled owner voice (docs/plans/mic-self-voice-20261129.md); used only when `selfVoice` is given. */
+  selfLine: 0.6,
+  /** Candidate B: segments of a You cluster below this cosine to the self voice are split out. 0 = off. */
+  selfRejectLine: 0,
+  /** Weight of the enrolled vector in the owner centroid used for short turns. */
+  selfBlend: 0.5,
+  /**
+   * A cluster needs this much kept speech to be matched to the self voice.  Experimental 5 s;
+   * the plan's starting value is 10 s (shortSpeakerMs).  Dev numbers should be read with that gap.
+   */
+  selfMinMs: 5000,
+  /** Short turns: a cosine to the self voice at or above this is You (0 = use the centroid rule). */
+  selfShortLine: 0,
+  /** Short turns between this and `selfShortLine` are uncertain, whatever voice they were given (0 = off). */
+  selfShortLow: 0,
+  /** Small clusters clearly not the owner (cosine to the self voice below this) are uncertain, not You (0 = off). */
+  selfUnsureLine: 0,
   micMargin: 0.15,
   shortTurnMinMs: 400,
   shortTurnMaxMs: 1500,
@@ -98,6 +115,8 @@ export interface MicDecisionInput {
   meetingSpeakerCount: number;
   /** Evaluation only: overrides of `MIC_RULES` (tuning on the development split). */
   rules?: Partial<Record<keyof typeof MIC_RULES, number>>;
+  /** The enrolled owner voice (unit or not; normalised here). Absent: dominant voice is You. */
+  selfVoice?: readonly number[];
 }
 
 export interface MicDiagnostics {
@@ -144,9 +163,44 @@ function joinSeconds(ms: number[]): string {
  * case the caller keeps today's all-"You" result exactly.
  */
 export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
-  const { raw, embedded, words } = input;
-  if (words.length === 0 || raw.length === 0) return null;
+  const { words } = input;
+  let { raw, embedded } = input;
+  if (words.length === 0) return null;
   const R = { ...MIC_RULES, ...input.rules };
+  // An absent or unusable enrolled vector (empty, non-finite, zero, or of another dimension than the
+  // embeddings) means slice 1 behaviour; a usable one is never overridden by the dominant voice.
+  const dim = input.embedded[0]?.vector.length;
+  const usable =
+    !!input.selfVoice &&
+    input.selfVoice.length > 0 &&
+    input.selfVoice.every(Number.isFinite) &&
+    input.selfVoice.some((x) => x !== 0) &&
+    (dim === undefined || dim === input.selfVoice.length);
+  const S = usable ? unit([...input.selfVoice!]) : null;
+  if (raw.length === 0) {
+    // Enrolled but no diarization spans: nothing supports You, so every word is uncertain.
+    return S
+      ? {
+          ids: words.map(() => MIC_UNSURE_ID),
+          speakers: [
+            {
+              id: MIC_UNSURE_ID,
+              label: MIC_UNSURE_LABEL,
+              speechMs: words.reduce((t, w) => t + w.endMs - w.startMs, 0),
+              embeddingSegments: 0,
+            },
+          ],
+          diagnostics: {
+            micClustersBefore: 0,
+            micClustersAfter: 0,
+            micClusterSecondsBefore: '',
+            micClosestSimilarity: -1,
+            micUncertainWords: words.length,
+          },
+        }
+      : null;
+  }
+  if (S && R.selfRejectLine > 0) ({ raw, embedded } = splitRejected(raw, embedded, S, R));
 
   interface C extends RawCluster {
     total: number;
@@ -202,25 +256,48 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     }, null);
     return sum ? unit(sum) : null;
   };
-  const youIdx = 0;
-  const youCentroid = centroid(groupsByIndex.get(youIdx) ?? []);
+  // Without a self voice the biggest group is You; with one, every group that matches it is.
+  const youSet = new Set<number>();
+  if (!S) youSet.add(0);
+  else {
+    for (const [idx, cs] of groupsByIndex) {
+      const v = centroid(cs);
+      const ms = cs.reduce((t, c) => t + c.speechMs, 0);
+      if (v && ms >= R.selfMinMs && dot(v, S) >= R.selfLine) youSet.add(idx);
+    }
+  }
+  // -1 when no group matches, so it can never alias the first guest group.
+  const youIdx = youSet.size > 0 ? [...youSet][0]! : -1;
+  const noYou = youSet.size === 0;
+  const youGroups = [...youSet].flatMap((i) => groupsByIndex.get(i) ?? []);
+  const clusterYou = centroid(youGroups);
+  const youCentroid = S
+    ? unit(
+        (clusterYou ?? S).map(
+          (x, i) => x * (clusterYou ? 1 - R.selfBlend : 0) + S[i]! * (clusterYou ? R.selfBlend : 1),
+        ),
+      )
+    : clusterYou;
+  const fallbackId = noYou ? MIC_UNSURE_ID : 'you';
 
   const meetingSpeakers = input.meeting?.speakers.filter((s) => s.embedding) ?? [];
   const status = new Map<number, 'voice' | 'you' | 'unsure'>();
   const centroids = new Map<number, number[]>();
-  if (youCentroid) centroids.set(youIdx, youCentroid);
+  if (youCentroid && youSet.size > 0) centroids.set(youIdx, youCentroid);
   for (const [idx, cs] of groupsByIndex) {
-    if (idx === youIdx) continue;
+    if (youSet.has(idx)) continue;
     const speechMs = cs.reduce((s, c) => s + c.speechMs, 0);
     const stretches = cs.reduce((s, c) => s + c.stretches, 0);
     const v = centroid(cs);
-    const sim = v && youCentroid ? dot(v, youCentroid) : 1;
+    const sim = v && S ? dot(v, S) : v && youCentroid ? dot(v, youCentroid) : 1;
     const established =
       !!v &&
-      sim < R.micSplitLine &&
+      sim < (S ? R.selfLine : R.micSplitLine) &&
       (speechMs >= R.minSpeakerMs || (speechMs >= R.shortSpeakerMs && stretches >= R.minStretches));
     if (!established) {
-      status.set(idx, 'you');
+      const clearlyNotOwner =
+        !!S && R.selfUnsureLine > 0 && !!v && sim < R.selfUnsureLine && speechMs >= R.selfMinMs;
+      status.set(idx, noYou || clearlyNotOwner ? 'unsure' : 'you');
       continue;
     }
     // Time-aligned bleed rule: similarity alone never discards a voice.
@@ -245,7 +322,8 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
       }
       overlap = total > 0 ? both / total : 0;
     }
-    if (echoSim >= R.micEchoLine && overlap >= R.echoOverlap) status.set(idx, 'you');
+    if (echoSim >= R.micEchoLine && overlap >= R.echoOverlap)
+      status.set(idx, noYou ? 'unsure' : 'you');
     else if (
       (echoSim >= R.micSplitLine && echoSim < R.micEchoLine && overlap >= R.ambiguousOverlap) ||
       (echoSim >= R.micEchoLine && overlap >= R.ambiguousOverlap && overlap < R.echoOverlap)
@@ -262,12 +340,14 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     micClusterSecondsBefore: joinSeconds([...clusters.values()].map((c) => c.speechMs)),
     micClosestSimilarity: closest([...centroids.values()]),
   };
-  if (voiceIdx.length === 0) return null;
+  // With an enrolled owner, uncertain groups are kept (never dropped back to You).
+  const anyUnsure = [...status.values()].includes('unsure');
+  if (voiceIdx.length === 0 && !noYou && !(S && anyUnsure)) return null;
 
   // Ids by size, biggest first.
   const size = (i: number): number => groupsByIndex.get(i)!.reduce((s, c) => s + c.speechMs, 0);
   voiceIdx.sort((a, b) => size(b) - size(a));
-  const idOf = new Map<number, string>([[youIdx, 'you']]);
+  const idOf = new Map<number, string>([...youSet].map((i) => [i, 'you'] as const));
   voiceIdx.forEach((i, k) => idOf.set(i, `mic-${k + 1}`));
   for (const [i, s] of status) {
     if (s === 'you') idOf.set(i, 'you');
@@ -278,10 +358,10 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     .map((s) => ({
       startMs: Math.round(s.start * 1000),
       endMs: Math.round(s.end * 1000),
-      speakerId: idOf.get(map.get(s.speaker) ?? youIdx) ?? 'you',
+      speakerId: idOf.get(map.get(s.speaker) ?? youIdx) ?? fallbackId,
     }))
     .sort((a, b) => a.startMs - b.startMs);
-  const ids = assignSpeakers([...words], spans, 'you');
+  const ids = assignSpeakers([...words], spans, fallbackId);
 
   // Rule 1b: short turns folded into You are compared with every established voice.
   const turns = micShortTurns(words);
@@ -291,7 +371,32 @@ export function decideMicSpeakers(input: MicDecisionInput): MicDecision | null {
     if (!v) return;
     let all = true;
     for (let i = t.first; i <= t.last; i++) if (ids[i] !== 'you') all = false;
-    if (!all) return;
+    // With an enrolled voice every short turn is re-examined, not only those folded into You.
+    if (!all && !(S && R.selfShortLine > 0)) return;
+    if (S && R.selfShortLine > 0) {
+      // With an enrolled voice a short turn is judged against it directly.
+      const toOwner = dot(unit([...v]), S);
+      const others = idByCentroid
+        .filter(([id]) => id !== 'you')
+        .map(([id, c]) => [id, dot(v, c)] as const)
+        .sort((a, b) => b[1] - a[1]);
+      const o1 = others[0];
+      const o2 = others[1];
+      const pickSelf =
+        toOwner >= R.selfShortLine
+          ? 'you'
+          : o1 && o1[1] >= R.micRecoverLine && (!o2 || o1[1] - o2[1] >= R.micMargin)
+            ? o1[0]
+            : MIC_UNSURE_ID;
+      if (R.selfShortLow > 0 && toOwner >= R.selfShortLow && toOwner < R.selfShortLine) {
+        for (let i = t.first; i <= t.last; i++) ids[i] = MIC_UNSURE_ID;
+        return;
+      }
+      // A turn already given to another voice keeps it unless it clearly matches the owner.
+      if (!all && pickSelf !== 'you') return;
+      for (let i = t.first; i <= t.last; i++) ids[i] = pickSelf;
+      return;
+    }
     const ranked = idByCentroid
       .map(([id, c]) => [id, dot(v, c)] as const)
       .sort((a, b) => b[1] - a[1]);
@@ -341,4 +446,38 @@ function closest(vs: number[][]): number {
   for (let i = 0; i < vs.length; i++)
     for (let j = i + 1; j < vs.length; j++) best = Math.max(best, dot(vs[i]!, vs[j]!));
   return Math.round(best * 100) / 100;
+}
+
+/**
+ * Candidate B: inside a cluster that matches the self voice, a segment of 1.5 s or more that is
+ * clearly not the owner becomes a cluster of its own, so a guest fused into the owner's cluster
+ * can still be found.  Segment ids are matched by start and end.
+ */
+function splitRejected(
+  raw: RawSegment[],
+  embedded: { segment: RawSegment; vector: number[] }[],
+  S: number[],
+  R: Record<string, number>,
+): { raw: RawSegment[]; embedded: { segment: RawSegment; vector: number[] }[] } {
+  const sums = new Map<number, number[]>();
+  for (const { segment, vector } of embedded) {
+    const w = segment.end - segment.start;
+    const sum = sums.get(segment.speaker) ?? vector.map(() => 0);
+    for (let i = 0; i < vector.length; i++) sum[i]! += vector[i]! * w;
+    sums.set(segment.speaker, sum);
+  }
+  const owner = new Set<number>();
+  for (const [k, sum] of sums) if (dot(unit(sum), S) >= R['selfLine']!) owner.add(k);
+  const moved = new Map<string, number>();
+  const nextEmbedded = embedded.map((e) => {
+    if (!owner.has(e.segment.speaker) || dot(unit(e.vector), S) >= R['selfRejectLine']!) return e;
+    const id = 100_000 + e.segment.speaker;
+    moved.set(`${e.segment.start}:${e.segment.end}:${e.segment.speaker}`, id);
+    return { segment: { ...e.segment, speaker: id }, vector: e.vector };
+  });
+  const nextRaw = raw.map((s) => {
+    const id = moved.get(`${s.start}:${s.end}:${s.speaker}`);
+    return id === undefined ? s : { ...s, speaker: id };
+  });
+  return { raw: nextRaw, embedded: nextEmbedded };
 }
