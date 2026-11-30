@@ -13,7 +13,9 @@ const MODEL = 'invented-retention-model';
 
 const policies = [
   ['never', 5000],
+  ['15d', 15],
   ['30d', 30],
+  ['60d', 60],
   ['90d', 90],
   ['180d', 180],
   ['1y', 365],

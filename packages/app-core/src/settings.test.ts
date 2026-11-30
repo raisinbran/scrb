@@ -67,8 +67,12 @@ describe('settings handlers', () => {
   it.each([
     ['never', 'audioOnly', 'audio'],
     ['never', 'wholeMeeting', 'meeting'],
+    ['15d', 'audioOnly', 'audio'],
+    ['15d', 'wholeMeeting', 'meeting'],
     ['30d', 'audioOnly', 'audio'],
     ['30d', 'wholeMeeting', 'meeting'],
+    ['60d', 'audioOnly', 'audio'],
+    ['60d', 'wholeMeeting', 'meeting'],
     ['90d', 'audioOnly', 'audio'],
     ['90d', 'wholeMeeting', 'meeting'],
     ['180d', 'audioOnly', 'audio'],

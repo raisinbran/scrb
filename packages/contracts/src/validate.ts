@@ -222,7 +222,7 @@ const settingsPatch = shape(
     autoDelete: shape(
       {},
       {
-        period: oneOf('30d', '90d', '180d', '1y', 'never'),
+        period: oneOf('15d', '30d', '60d', '90d', '180d', '1y', 'never'),
         scope: oneOf('audioOnly', 'wholeMeeting'),
       },
     ),
