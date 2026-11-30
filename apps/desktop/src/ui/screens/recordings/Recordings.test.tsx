@@ -1313,7 +1313,7 @@ describe('Recordings', () => {
       await openMeeting(/Vendor call/);
       await confirm();
       expect(await screen.findByText('Deleted Vendor call.')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Vendor call/ })).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('button', { name: /Vendor call/ })).toBeNull());
     });
 
     it('keeps learned data by default and removes it only when ticked', async () => {
