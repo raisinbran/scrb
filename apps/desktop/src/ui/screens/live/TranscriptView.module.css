@@ -2,20 +2,18 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: var(--space-card-gap);
   min-height: 260px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
 }
 
+/* Like the Recordings tab row: independent controls on the page, above the card that holds the text. */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-card-pad);
   font-size: var(--text-sm);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .tools,
@@ -60,8 +58,7 @@
 }
 
 .notice {
-  padding-inline: var(--space-card-pad);
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--color-warning);
 }
@@ -70,9 +67,9 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  margin: 0 var(--space-card-pad) var(--space-card-pad);
-  background: var(--color-card-well);
-  border-radius: var(--radius-control);
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
 
 .scroller {
@@ -172,9 +169,15 @@
 }
 
 .title {
+  padding: var(--space-2) var(--space-card-pad);
   margin: 0;
   font-size: 1em;
   font-weight: 600;
+  color: var(--color-text);
+  cursor: default;
+  user-select: none;
+  background: var(--color-control);
+  border-radius: var(--radius-control);
 }
 
 /* Floats over the bottom of the text, so it takes no row and nothing moves when it appears. */
@@ -259,15 +262,8 @@
 }
 
 /* The same look as the recorded transcript: an inset panel, filled buttons, no borders. */
-:global([data-design='tonal']) .transcript {
-  overflow: hidden;
-  background: var(--color-card);
+:global([data-design='tonal']) .frame {
   border: 0;
-  border-radius: var(--radius);
-}
-
-:global([data-design='tonal']) .toolbar {
-  border-bottom: 0;
 }
 
 :global([data-design='tonal']) .toolButton {
