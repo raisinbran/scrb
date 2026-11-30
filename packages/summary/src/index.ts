@@ -1,5 +1,6 @@
 export * from './types.js';
 export { extractItems, type ExtractOptions } from './extract.js';
+export { applyPrecision, type PrecisionOptions } from './precision.js';
 export { writeSummary } from './narrative.js';
 export { isOutdated, OUTDATED_MESSAGE, transcriptHash } from './outdated.js';
 export { renderMarkdown } from './render.js';

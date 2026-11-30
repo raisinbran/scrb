@@ -3,7 +3,7 @@
  *
  * Usage (always one meeting per process, so the model lock is released between meetings):
  *   lockf -k ~/.local/share/scrb-node/model.lock taskpolicy -c utility \
- *     node dist/eval/run.js <fixtures_dir> <out_dir> <meeting> [--no-coverage] [--section-chars N] [--coverage-chars N]
+ *     node dist/eval/run.js <fixtures_dir> <out_dir> <meeting> [--no-coverage] [--section-chars N] [--coverage-chars N] [--settled-only] [--drop-weak]
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -106,6 +106,10 @@ async function main(): Promise<void> {
     const extraction = await extractItems(transcript, llm, {
       sectionChars: arg(rest, '--section-chars', 16000),
       coverageChars: rest.includes('--no-coverage') ? 0 : arg(rest, '--coverage-chars', 8000),
+      precision: {
+        settledOnly: rest.includes('--settled-only'),
+        dropWeakEvidence: rest.includes('--drop-weak'),
+      },
       onProgress: (done, total) => console.error(`${meeting}: ${done}/${total}`),
     });
     const extractSeconds = (Date.now() - extractStart) / 1000;

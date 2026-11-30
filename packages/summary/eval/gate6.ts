@@ -38,8 +38,8 @@ interface Reference {
   decisions: string[];
 }
 
-const isNa = (s: string): boolean => /^\W*NA\W*$/i.test(s.trim());
-const matches = (ref: string, item: SummaryItem): boolean =>
+export const isNa = (s: string): boolean => /^\W*NA\W*$/i.test(s.trim());
+export const matches = (ref: string, item: SummaryItem): boolean =>
   coverage(contentTokens(ref), contentTokens(item.text)) >= MATCH;
 
 /** A secondary (alsoAt) link must point at a real line with its stored time. */
