@@ -132,8 +132,9 @@
 
 [data-density='compact'] .rowHeader {
   flex: none;
-  max-width: 9em;
   flex-wrap: wrap;
+  /* One fixed column, so every block's text starts at the same place (12em of the text size). */
+  width: 15em;
 }
 
 [data-density='compact'] .text {

@@ -667,8 +667,9 @@
 
 [data-density='compact'] .segmentHead {
   flex: none;
-  max-width: 11em;
   flex-wrap: wrap;
+  /* One fixed column, so every block's text starts at the same place. */
+  width: 10em;
 }
 
 [data-density='compact'] .words {

@@ -7,7 +7,7 @@ const ROW_PADDING_PX = 16;
 const HEADER_LINE_EM = 1.2;
 /** Compact rows keep the name and time beside the text, so they lose line width instead of a line. */
 const COMPACT_PADDING_PX = 8;
-const COMPACT_HEADER_EM = 9;
+const COMPACT_HEADER_EM = 12;
 
 export interface RowLayout {
   widthPx: number;
