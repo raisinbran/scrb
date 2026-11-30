@@ -13,7 +13,14 @@ import {
   type GenFact,
 } from './agenda.js';
 import { loadAmiAgenda } from './agenda-ami.js';
-import { decisionDiag, diagnose, generateTwoPass, type TwoPassResult } from './agenda-twopass.js';
+import {
+  checkTextOptIn,
+  decisionDiag,
+  diagnose,
+  generateTwoPass,
+  textAllowedFor,
+  type TwoPassResult,
+} from './agenda-twopass.js';
 import { synthMeeting } from './agenda-synth.js';
 import { httpBackend, type Backend } from './backend.js';
 import { norm } from './taskA.js';
@@ -26,6 +33,9 @@ import { parseOutline } from '../../src/parse.js';
 /**
  * Dev-only comparison on invented meetings: the existing Task A prompt against the agenda-aware
  * extraction, same transcripts, same scorer. Usage (from packages/outline):
+
+ * Add --synthetic-text (invented seeds only, with --out outside the repo) to also write claim, reference and
+ * evidence text per decision to the --out file; never to stdout. Refused with AMI ids or an output path in a git checkout.
  *   npx tsx eval/model-test/agenda-compare.ts --url http://127.0.0.1:8089 --seeds 1,2,3 --out <dir outside repo>
  * Prints numbers only. Never run it on real recordings, agendas or notes.
  */
@@ -158,6 +168,8 @@ async function main(): Promise<void> {
   const opt = { tau };
   const amiDir = arg('ami');
   const amiIds = (arg('ami-ids') ?? '').split(',').filter(Boolean);
+  const textFlag = process.argv.includes('--synthetic-text');
+  if (textFlag) checkTextOptIn({ amiIds, out });
   const peak = { serverMiB: 0, gpuMiB: 0 };
   const timer = setInterval(() => {
     const s = sample();
@@ -203,7 +215,9 @@ async function main(): Promise<void> {
     const gLoose = await scoreAgenda(m, g.facts, g.verdicts, embed, { ...opt, kindStrict: false });
     const decDiag =
       tp && m.facts[0]?.line
-        ? await decisionDiag(m, tp, g.verdicts, gStrict.pair, embed, tau)
+        ? await decisionDiag(m, tp, g.verdicts, gStrict.pair, embed, tau, {
+            withText: textAllowedFor(textFlag, seed),
+          })
         : null;
     g.facts.forEach((f, i) => {
       if (g.why[i] === 'ok') return;
@@ -316,7 +330,8 @@ async function main(): Promise<void> {
     dump,
     rows,
   };
-  console.log(JSON.stringify(result, null, 2));
+  // Text diagnostics go to the --out file only, never to stdout.
+  console.log(JSON.stringify(result, (k, v: unknown) => (k === 'texts' ? undefined : v), 2));
   if (out) {
     mkdirSync(dirname(resolve(out)), { recursive: true });
     writeFileSync(out, JSON.stringify(result, null, 2));
