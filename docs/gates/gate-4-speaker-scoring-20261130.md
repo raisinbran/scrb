@@ -1,6 +1,6 @@
 # Gate 4 speaker accuracy: first scoring against the targets (2026-11-30)
 
-**Verdict: PASS-with-evidence on speaker error (13.4% pooled, target 25% or less); PROVISIONAL pass on wrong automatic voice-name matches (1 of 64, 1.6%, target under 2%, sample too small to be firm). Not owner-approved.** The other Gate 4 items (undo, banner on each new recording, imports leave profiles alone) were not measured here.
+**Verdict: the speaker-error target is met in this measurement (13.4% pooled, target 25% or less) and the wrong automatic voice-name matches (1 of 64, 1.6%, target under 2%) is provisionally met, but the sample is too small to be firm. The gate as a whole stays OPEN (partly measured): undo, banner and import were not measured. Not owner-approved.** The other Gate 4 items (undo, banner on each new recording, imports leave profiles alone) were not measured here.
 
 Numbers only. AMI public data only; no owner recordings. Run in the cloud, no local machine.
 
@@ -41,7 +41,7 @@ Pooled over all scored time: **13.4%** (missed speech 7.5%, false alarm 2.4%, wr
 | m14     |       1522 |                     4 |    15.0 |      8.9 |           2.9 |             3.2 |
 | m15     |       2624 |                     3 |    15.9 |     12.3 |           1.0 |             2.6 |
 
-(m15 has only 3 reference speakers.) One meeting (m09) is over 25%, at 25.7%; three others sit between 19% and 23%. Missed speech is the largest part of the error (7.5 of 13.4 points), which matches the earlier finding that most misses are overlapped speech. Speaker count was exact in 12 of 16 meetings (m15 against its 3 reference speakers); three meetings (m03, m07, m10) had one extra speaker and one (m02) missed a speaker.
+(m15 has only 3 reference speakers.) One meeting (m09) is over 25%, at 25.7%; two others sit between 19% and 23% (m03, m07). Missed speech is the largest part of the error (7.5 of 13.4 points), which matches the earlier finding that most misses are overlapped speech. Speaker count was exact in 12 of 16 meetings (m15 against its 3 reference speakers); three meetings (m03, m07, m10) had one extra speaker and one (m02) missed a speaker.
 
 ## Wrong automatic voice-name matches
 
@@ -60,7 +60,7 @@ Pooled over all scored time: **13.4%** (missed speech 7.5%, false alarm 2.4%, wr
 ## What this does not show
 
 - **Reference labels differ** from the AMI manual annotations (version 1.6.2) that earlier Scribe notes used. Earlier IS1009a and TS3003a figures (15.3%, 23.4% on the first 18 minutes) are the same order but not directly comparable; m00 (806 s, the one 13-minute meeting) scores 13.4% here.
-- **Embedding model not hash-verified.** The downloaded `3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx` is 39,593,762 bytes with SHA-256 `f1ee61be...`, but the pinned file (`scripts/model-digests.json`, `third_party/MANIFEST.md`) is 39,593,761 bytes with `1a331345...`. Same URL as `scripts/dev-assets.sh`, two downloads gave the same hash, so the upstream release file differs from the pin (cause unknown). The segmentation archive did match its pin (`24615ee8...`). The sidecar was built on Linux x64 against sherpa-onnx 2.0.1 (the Mac build uses a pinned commit). Rerun with the pinned file before the owner relies on the pass.
+- **Embedding model file.** The first full run used the file served by the GitHub release (39,593,762 bytes, SHA-256 `f1ee61be...`), which differs from the pinned file (`scripts/model-digests.json`, `third_party/MANIFEST.md`: 39,593,761 bytes, `1a331345...`); upstream evidently re-exported it after the pin. The pinned file was found on a public Hugging Face mirror (`onemira/eres2net-base-3dspeaker-onnx`, hash and size match the pin exactly). Three meetings (m00, m07, m09; 5,156 s, about 14 minutes) were rerun on the pinned file: **speaker counts, segment counts and every error figure came out identical to the first run** (13.4%, 22.6%, 25.7%). Under the agreed rule the full 90-minute repeat was therefore not run. The segmentation archive matched its pin. The sidecar was built on Linux x64 against sherpa-onnx 2.0.1 (the Mac build uses a pinned commit), so a Mac check remains useful.
 - **Overlap with earlier tuning:** four of these meetings were used to choose the short-speaker rule in `ami-short-speaker-sweep-20261114.md`. The dataset hides names, so they cannot be excluded; that rule moved mean error by under 1 point.
 - **Clean headset mix, not real calls,** and the single mixed track only: no mic track, echo rules or loudness-split path. Real two-track Teams calls (Gate 8 B0 runs) are separate evidence.
 - Meeting identity (series) is inferred from speaker names.
