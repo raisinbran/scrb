@@ -9,6 +9,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
     testTimeout: 30_000,
+    // Hooks open the same real libraries, so they need the same room as the tests (the 10 s default timed out on windows-latest).
+    hookTimeout: 30_000,
     setupFiles: ['src/ui/test-setup.ts'],
   },
 });
