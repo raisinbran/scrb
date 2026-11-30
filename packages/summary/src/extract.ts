@@ -3,7 +3,7 @@ import { resolveEvidence } from './evidence.js';
 import { nonItemReason } from './filter.js';
 import { completeStructured, type LlmClient } from './llm.js';
 import { transcriptHash } from './outdated.js';
-import { COVERAGE_FOCI, coverageSystem, primarySystem } from './prompts.js';
+import { COVERAGE_FOCI, coverageSystem, primarySystem, type SettledWording } from './prompts.js';
 import { ACTIONS_ONLY_SCHEMA, DECISIONS_ONLY_SCHEMA, EXTRACTION_SCHEMA } from './schema.js';
 import { sectionOf, splitSections, type Section } from './sections.js';
 import { words } from './text.js';
@@ -34,12 +34,20 @@ export interface ExtractOptions {
   /** Window size for the coverage pass; 0 turns the pass off. */
   coverageChars?: number;
   maxTokens?: number;
+  /** Wording of the settled coverage read; "candidate" is the Gate 6 recall experiment. */
+  settledWording?: SettledWording;
   signal?: AbortSignal;
   /** `sections` of `total` are the first pass; the rest is the coverage pass. */
   onProgress?: (done: number, total: number, sections: number) => void;
 }
 
-const DEFAULTS = { sectionChars: 16000, overlapChars: 600, coverageChars: 8000, maxTokens: 4096 };
+const DEFAULTS = {
+  sectionChars: 16000,
+  overlapChars: 600,
+  coverageChars: 8000,
+  maxTokens: 4096,
+  settledWording: 'current' as SettledWording,
+};
 /** A section that keeps failing is halved this many times before it is reported lost. */
 const MAX_SPLIT_DEPTH = 2;
 
@@ -311,7 +319,7 @@ export async function extractItems(
   }
   for (const focus of COVERAGE_FOCI) {
     const schema = focus.schemaKey === 'action_items' ? ACTIONS_ONLY_SCHEMA : DECISIONS_ONLY_SCHEMA;
-    const system = coverageSystem(focus, extractor.speakerList);
+    const system = coverageSystem(focus, extractor.speakerList, settings.settledWording);
     for (const window of windows) {
       await extractor.read(window, system, schema, focus.name);
       step();
