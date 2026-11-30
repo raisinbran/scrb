@@ -6,7 +6,9 @@
   grid-template-columns: clamp(240px, 28vw, 320px) minmax(0, 1fr);
   gap: var(--space-card-gap);
   min-height: 360px;
+  /* The right gutter belongs to the content panel (below), so a scrollbar sits inside it. */
   padding: var(--space-card-gap);
+  padding-inline-end: 0;
   background: var(--color-page);
 }
 
