@@ -40,4 +40,10 @@ jobs:
       - name: Strip attribution
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/strip_attribution.py
+        run: |
+          # The script comes from the default branch, so it is absent until this workflow's own PR merges.
+          if [ ! -f tools/strip_attribution.py ]; then
+            echo "::notice::tools/strip_attribution.py is not on the default branch yet; nothing to do"
+            exit 0
+          fi
+          python3 tools/strip_attribution.py
