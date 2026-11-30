@@ -199,6 +199,25 @@ describe('two-pass pipeline', () => {
     const on = await decisionDiag(M, g, g.verdicts, [-1, -1, -1], embed, 0.99, { withText: true });
     expect(on.texts).toHaveLength(2);
   });
+  it('marks a decision credited only when the scorer paired that claim with that gold', async () => {
+    const b = scripted(
+      ['L3', 'L4'],
+      [
+        { id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' },
+        { id: 2, topic: 'o2', kind: 'decision', text: 'No designer hired' },
+      ],
+    );
+    const g = await generateTwoPass(M, b);
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const opts = { withText: true };
+    const same = await decisionDiag(M, g, g.verdicts, [-1, 0, 1], embed, 0.99, opts);
+    expect(same.texts.map((t) => t.credited)).toEqual([true, true]);
+    expect(same.rows.map((r) => r[7])).toEqual([1, 1]);
+    // Each gold is credited, but to the other claim: neither covering claim was paired with it.
+    const crossed = await decisionDiag(M, g, g.verdicts, [-1, 1, 0], embed, 0.99, opts);
+    expect(crossed.texts.map((t) => t.credited)).toEqual([false, false]);
+    expect(crossed.rows.map((r) => r[7])).toEqual([0, 0]);
+  });
   it('allows text only for invented meetings, with the flag, outside git', () => {
     const out = join(tmpdir(), 'scrb-text-diag-test', 'r.json');
     expect(() => checkTextOptIn({ amiIds: [], out })).not.toThrow();

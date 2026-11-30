@@ -331,7 +331,7 @@ export interface DecisionDiag {
   };
   /** Kept decision facts whose topic equals the topic of the gold decision they cover. */
   topicRight: number;
-  /** Per kept decision fact, numbers only: [factIndex, goldIndexOrMinus1, topicEq, verdictOk, cos, f1ish similarity s, supported, credited]. */
+  /** Per kept decision fact, numbers only: [factIndex, goldIndexOrMinus1, topicEq, verdictOk, cos, f1ish similarity s, supported, credited (the original scorer paired this fact with this gold)]. */
   rows: [number, number, number, number, number, number, number, number][];
 }
 
@@ -365,7 +365,6 @@ export async function decisionDiag(
     rows: [],
     texts: [],
   };
-  const credited = new Set(pair.filter((g) => g >= 0));
   const cite = (c: { from: number; to: number } | null | undefined) =>
     c && c.from >= 1 && c.to <= p.span.length
       ? { first: p.span[c.from - 1]!.first, last: p.span[c.to - 1]!.last }
@@ -402,7 +401,7 @@ export async function decisionDiag(
       +cos.toFixed(3),
       +s.toFixed(3),
       supp(cover) ? 1 : 0,
-      credited.has(cover.i) ? 1 : 0,
+      pair[g.i] === cover.i ? 1 : 0,
     ]);
     if (opts.withText)
       out.texts.push({
@@ -412,7 +411,7 @@ export async function decisionDiag(
         value: g.f.value ?? '',
         sim: +s.toFixed(3),
         cos: +cos.toFixed(3),
-        credited: pair[g.i]! >= 0,
+        credited: pair[g.i] === cover.i,
       });
   });
   return out;
