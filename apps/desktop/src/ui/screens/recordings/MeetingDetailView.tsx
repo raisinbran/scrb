@@ -31,7 +31,8 @@ import { SkipButton } from '../../components/SkipButton.tsx';
 import { IconButton } from '../../components/IconButton.tsx';
 import { Progress } from '../../components/Progress.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
-import { nextRate, rateLabel } from '../../lib/playback-level.ts';
+import { PLAYBACK_RATES, rateLabel } from '../../lib/playback-level.ts';
+import { MenuButton } from '../../components/Menu.tsx';
 import styles from './recordings.module.css';
 
 const TAB_KEY = 'scrb.recordings.tab';
@@ -145,17 +146,20 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
       <span className={`${styles.time} ${styles.playerTime}`}>
         {formatElapsed(positionMs)} / {formatElapsed(durationMs)}
       </span>
-      <Tooltip label={`Playback speed ${rateLabel(rate)}. Click for ${rateLabel(nextRate(rate))}.`}>
-        <button
-          type="button"
-          className={`${styles.button} ${styles.rateButton}`}
-          aria-label={`Playback speed ${rateLabel(rate)}`}
-          disabled={!meeting.hasAudio}
-          onClick={playback.cycleRate}
-        >
-          {rateLabel(rate)}
-        </button>
-      </Tooltip>
+      <MenuButton
+        label={`Playback speed ${rateLabel(rate)}`}
+        className={`${styles.button} ${styles.rateButton}`}
+        placement="above"
+        disabled={!meeting.hasAudio}
+        menuWidth={96}
+        items={PLAYBACK_RATES.map((step) => ({
+          label: rateLabel(step),
+          checked: step === rate,
+          onSelect: () => playback.setRate(step),
+        }))}
+      >
+        {rateLabel(rate)}
+      </MenuButton>
       <IconButton
         className={styles.muteButton}
         label={muted ? 'Unmute' : 'Mute'}

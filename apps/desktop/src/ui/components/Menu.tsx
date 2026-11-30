@@ -5,6 +5,8 @@ import styles from './Menu.module.css';
 export interface MenuItem {
   label: string;
   onSelect(): void;
+  /** Marks the current choice in a pick-one list (role menuitemradio). */
+  checked?: boolean;
 }
 
 interface MenuButtonProps {
@@ -13,11 +15,26 @@ interface MenuButtonProps {
   className?: string;
   items: MenuItem[];
   children: ReactNode;
+  /** Where the list opens relative to the button. Above is a drop-up. */
+  placement?: 'below' | 'above';
+  /** Fixed width of the list in px, so it never resizes with its items. */
+  menuWidth?: number;
+  disabled?: boolean;
 }
 
+type Position = { left: number; top?: number; bottom?: number };
+
 /** A button that opens a menu. Arrow keys move, Escape closes, focus returns to the button. */
-export function MenuButton({ label, className, items, children }: MenuButtonProps) {
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+export function MenuButton({
+  label,
+  className,
+  items,
+  children,
+  placement = 'below',
+  menuWidth,
+  disabled,
+}: MenuButtonProps) {
+  const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -25,7 +42,9 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector('button')?.focus();
+    const entries = menu.current?.querySelectorAll('button');
+    const current = menu.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    (current ?? entries?.[0])?.focus();
     const onPointerDown = (event: PointerEvent) => {
       if (!menu.current?.contains(event.target as Node)) setPosition(null);
     };
@@ -35,7 +54,13 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
 
   const toggle = () => {
     const rect = button.current?.getBoundingClientRect();
-    setPosition(open || !rect ? null : { top: rect.bottom + 4, left: rect.left });
+    if (open || !rect) return setPosition(null);
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (menuWidth ?? 200) - 4));
+    setPosition(
+      placement === 'above'
+        ? { left, bottom: window.innerHeight - rect.top + 4 }
+        : { left, top: rect.bottom + 4 },
+    );
   };
 
   const close = () => {
@@ -68,6 +93,7 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
         type="button"
         className={className}
         aria-label={label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -83,7 +109,7 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
             className={styles.menu}
             role="menu"
             aria-label={label}
-            style={position}
+            style={menuWidth ? { ...position, width: menuWidth, minWidth: menuWidth } : position}
             onKeyDown={onKeyDown}
           >
             {items.map((item) => (
@@ -91,7 +117,8 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
                 key={item.label}
                 type="button"
                 className={styles.item}
-                role="menuitem"
+                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                aria-checked={item.checked}
                 onClick={() => {
                   close();
                   item.onSelect();

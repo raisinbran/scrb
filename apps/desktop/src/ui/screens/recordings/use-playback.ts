@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MeetingId } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { PlaybackEngine } from '../../lib/playback-engine.ts';
-import { MUTED_KEY, nextRate, storedVolume, VOLUME_KEY } from '../../lib/playback-level.ts';
+import { MUTED_KEY, storedVolume, VOLUME_KEY } from '../../lib/playback-level.ts';
 import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { stopClipPlayback } from '../../lib/clip-player.ts';
 import { clipSessionOpen } from '../../lib/clip-session.ts';
@@ -26,8 +26,8 @@ export interface Playback {
   toggleMute(): void;
   /** Playback speed, 0.25 to 2. It starts at 1 for every meeting and is kept while one is open. */
   rate: number;
-  /** Steps to the next speed. */
-  cycleRate(): void;
+  /** Switches to the chosen speed. */
+  setRate(rate: number): void;
 }
 
 /** The backend keeps the clock; this mirrors its position for every tab of one meeting. */
@@ -105,21 +105,23 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     backend.call('pauseAudio', { meetingId }).catch(report);
   }, [backend, meetingId, report]);
 
-  const cycleRate = useCallback(() => {
-    if (meetingId === null) return;
-    const next = nextRate(rateRef.current);
-    const mine = engine.current;
-    backend
-      .call('setPlaybackRate', { meetingId, rate: next })
-      .then(() => {
-        // The meeting changed while the call was out; its answer is not this player's.
-        if (engine.current !== mine) return;
-        rateRef.current = next;
-        setRateState(next);
-        engine.current?.setRate(next);
-      })
-      .catch(report);
-  }, [backend, meetingId, report]);
+  const setRate = useCallback(
+    (next: number) => {
+      if (meetingId === null) return;
+      const mine = engine.current;
+      backend
+        .call('setPlaybackRate', { meetingId, rate: next })
+        .then(() => {
+          // The meeting changed while the call was out; its answer is not this player's.
+          if (engine.current !== mine) return;
+          rateRef.current = next;
+          setRateState(next);
+          engine.current?.setRate(next);
+        })
+        .catch(report);
+    },
+    [backend, meetingId, report],
+  );
 
   const setVolume = useCallback((next: number) => {
     const clamped = Math.min(1, Math.max(0, next));
@@ -157,6 +159,6 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     setVolume,
     toggleMute,
     rate,
-    cycleRate,
+    setRate,
   };
 }
