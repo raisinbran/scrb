@@ -22,26 +22,26 @@ Numbers only. AMI public data only; no owner recordings. Run in the cloud, no lo
 
 Pooled over all scored time: **13.4%** (missed speech 7.5%, false alarm 2.4%, wrong speaker 3.5%). Mean of the 16 meetings: **13.2%**. Target 25% or less: met.
 
-| Meeting | Scored (s) | Speakers found (of 4) | Error % | Missed % | False alarm % | Wrong speaker % |
-| ------- | ---------: | --------------------: | ------: | -------: | ------------: | --------------: |
-| m00     |        514 |                     4 |    13.4 |      6.3 |           3.0 |             4.2 |
-| m01     |        664 |                     4 |    15.4 |     10.6 |           2.2 |             2.5 |
-| m02     |        854 |                     3 |    12.9 |      9.5 |           1.5 |             1.9 |
-| m03     |       1420 |                     5 |    19.4 |     10.6 |           3.0 |             5.9 |
-| m04     |       1354 |                     4 |     5.4 |      2.4 |           1.4 |             1.6 |
-| m05     |       1306 |                     4 |    11.7 |      5.1 |           3.1 |             3.5 |
-| m06     |       1585 |                     4 |     6.9 |      4.2 |           0.8 |             2.0 |
-| m07     |       1733 |                     5 |    22.6 |     10.3 |           2.9 |             9.4 |
-| m08     |       1531 |                     4 |     7.3 |      2.3 |           4.2 |             0.8 |
-| m09     |       1899 |                     4 |    25.7 |     14.6 |           2.6 |             8.5 |
-| m10     |       1451 |                     5 |    15.3 |      7.2 |           3.1 |             5.0 |
-| m11     |       1621 |                     4 |     8.8 |      5.5 |           2.5 |             0.8 |
-| m12     |       1772 |                     4 |     6.7 |      3.1 |           2.6 |             1.0 |
-| m13     |       1776 |                     4 |     8.3 |      4.7 |           2.4 |             1.2 |
-| m14     |       1522 |                     4 |    15.0 |      8.9 |           2.9 |             3.2 |
-| m15     |       2624 |                     3 |    15.9 |     12.3 |           1.0 |             2.6 |
+| Meeting | Scored speech (s) | Speakers found (of 4) | Error % | Missed % | False alarm % | Wrong speaker % |
+| ------- | ----------------: | --------------------: | ------: | -------: | ------------: | --------------: |
+| m00     |               514 |                     4 |    13.4 |      6.3 |           3.0 |             4.2 |
+| m01     |               664 |                     4 |    15.4 |     10.6 |           2.2 |             2.5 |
+| m02     |               854 |                     3 |    12.9 |      9.5 |           1.5 |             1.9 |
+| m03     |              1420 |                     5 |    19.4 |     10.6 |           3.0 |             5.9 |
+| m04     |              1354 |                     4 |     5.4 |      2.4 |           1.4 |             1.6 |
+| m05     |              1306 |                     4 |    11.7 |      5.1 |           3.1 |             3.5 |
+| m06     |              1585 |                     4 |     6.9 |      4.2 |           0.8 |             2.0 |
+| m07     |              1733 |                     5 |    22.6 |     10.3 |           2.9 |             9.4 |
+| m08     |              1531 |                     4 |     7.3 |      2.3 |           4.2 |             0.8 |
+| m09     |              1899 |                     4 |    25.7 |     14.6 |           2.6 |             8.5 |
+| m10     |              1451 |                     5 |    15.3 |      7.2 |           3.1 |             5.0 |
+| m11     |              1621 |                     4 |     8.8 |      5.5 |           2.5 |             0.8 |
+| m12     |              1772 |                     4 |     6.7 |      3.1 |           2.6 |             1.0 |
+| m13     |              1776 |                     4 |     8.3 |      4.7 |           2.4 |             1.2 |
+| m14     |              1522 |                     4 |    15.0 |      8.9 |           2.9 |             3.2 |
+| m15     |              2624 |                     3 |    15.9 |     12.3 |           1.0 |             2.6 |
 
-(m15 has only 3 reference speakers.) One meeting (m09) is over 25%, at 25.7%; two others sit between 19% and 23% (m03, m07). Missed speech is the largest part of the error (7.5 of 13.4 points), which matches the earlier finding that most misses are overlapped speech. Speaker count was exact in 12 of 16 meetings (m15 against its 3 reference speakers); three meetings (m03, m07, m10) had one extra speaker and one (m02) missed a speaker.
+(m15 has only 3 reference speakers. "Scored speech" counts speech seconds outside the collars, summed per speaker, so it is shorter than the 9.4 hours of audio.) One meeting (m09) is over 25%, at 25.7%; two others sit between 19% and 23% (m03, m07). Missed speech is the largest part of the error (7.5 of 13.4 points), which matches the earlier finding that most misses are overlapped speech. Speaker count was exact in 12 of 16 meetings (m15 against its 3 reference speakers); three meetings (m03, m07, m10) had one extra speaker and one (m02) missed a speaker.
 
 ## Wrong automatic voice-name matches
 
