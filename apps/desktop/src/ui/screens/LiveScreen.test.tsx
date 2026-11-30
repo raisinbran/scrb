@@ -9,6 +9,7 @@ import { createHybridBackend } from '../lib/hybrid-backend.ts';
 import { MockBackend } from '../mocks/index.ts';
 import { DEV_TRIGGERS } from '../mocks/dev-triggers.ts';
 import { LiveScreen } from './LiveScreen.tsx';
+import { resetTranscriptDensity } from '../lib/transcript-density.ts';
 import { clearTranscriptViews } from './live/transcript-view-memory.ts';
 
 let backend: MockBackend;
@@ -60,8 +61,33 @@ describe('LiveScreen', () => {
     cleanup();
     backend.dispose();
     clearTranscriptViews();
+    window.localStorage.removeItem('scribe.transcriptDensity');
+    resetTranscriptDensity();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe('transcript density', () => {
+    const canvas = () => document.querySelector('[data-density]') as HTMLElement;
+
+    it('starts Default and switches to Compact and back with one button', async () => {
+      await startMeeting();
+      expect(canvas().dataset['density']).toBe('default');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('compact');
+      expect(button('Transcript density').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('default');
+    });
+
+    it('remembers Compact for the next transcript view', async () => {
+      await startMeeting();
+      fireEvent.click(button('Transcript density'));
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(canvas().dataset['density']).toBe('compact');
+    });
   });
 
   describe('source pickers while recording', () => {

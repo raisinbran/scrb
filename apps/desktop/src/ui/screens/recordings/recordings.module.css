@@ -583,7 +583,7 @@
 .speakerButton {
   padding: 0;
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: 0.87em;
   font-weight: 600;
   color: var(--color-text);
   text-decoration: underline dotted;
@@ -638,13 +638,13 @@
 }
 
 .speaker {
-  font-size: var(--text-sm);
+  font-size: 0.87em;
   font-weight: 600;
 }
 
 .timeLink {
   padding: 0;
-  font-size: var(--text-xs);
+  font-size: 0.8em;
   color: var(--color-accent);
   text-decoration: underline;
   cursor: pointer;
@@ -654,6 +654,27 @@
 
 .words {
   margin: 0;
+}
+
+/* Compact: the name and time sit in the row with the text; blocks sit closer but stay distinct. */
+[data-density='compact'] .segment,
+[data-density='compact'] .segmentActive {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-block: var(--space-1);
+}
+
+[data-density='compact'] .segmentHead {
+  flex: none;
+  flex-wrap: wrap;
+  /* One fixed column, so every block's text starts at the same place. */
+  width: 10em;
+}
+
+[data-density='compact'] .words {
+  flex: 1;
+  min-width: 0;
 }
 
 .word {

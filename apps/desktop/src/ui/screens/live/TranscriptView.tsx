@@ -17,6 +17,7 @@ import { ContextMenu, CONTEXT_MENU_MARK } from '../../components/ContextMenu.tsx
 import { IconButton } from '../../components/IconButton.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatElapsed } from '../../lib/format.ts';
+import { DENSITY_LABEL, densityTip, useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { ANCHORED_POPUP_MARK } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from './CorrectionEditor.tsx';
@@ -97,6 +98,8 @@ const STYLE_HELP = (
 
 export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: TranscriptViewProps) {
   const backend = useBackend();
+  const [density, toggleDensity] = useTranscriptDensity();
+  const compact = density === 'compact';
   const [store] = useState(() => new TranscriptStore(backend, meetingId));
   useEffect(() => store.start(), [store]);
   const version = useSyncExternalStore(store.subscribe, store.getVersion);
@@ -162,6 +165,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   store.heights.setLayout({
     widthPx: Math.max((viewport.width || 700) - TEXT_GUTTER_PX, 200),
     fontPx,
+    compact,
   });
   const firstVisible = store.heights.indexAt(scrollTop, rowCount);
   const lastVisible = store.heights.indexAt(scrollTop + viewportHeight, rowCount);
@@ -665,6 +669,13 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
             disabled={fontPx >= MAX_FONT_PX}
             onClick={() => onFontChange(fontPx + 1)}
           />
+          <IconButton
+            label={DENSITY_LABEL}
+            tip={densityTip(density)}
+            icon={compact ? 'densityCompact' : 'densityDefault'}
+            aria-pressed={compact}
+            onClick={toggleDensity}
+          />
         </div>
       </div>
       {error && (
@@ -698,6 +709,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
           <div
             ref={canvasRef}
             className={styles.canvas}
+            data-density={density}
             style={{ height: totalHeight, fontSize: fontPx }}
             onMouseDown={onMouseDown}
             onMouseMove={onMouseMove}
