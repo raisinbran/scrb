@@ -8,7 +8,7 @@ A chunk's logged `startNs` came from the host clock at its first slot, and its `
 
 ## Change
 
-`ChunkClock` (in `Chunks.swift`, used by `Track.drain`) places a rollover chunk at `anchor + (sampleTime - anchorSample) / rate`, where the anchor is the host-derived start of the first chunk after any other kind of opening. Start, pause, resume, device change, discontinuity and permission changes still anchor on the host clock, exactly as before, and clear any older anchor. The device sample clock is already tracked per slot (PR 571), so no new realtime work is added.
+`ChunkClock` (in `Chunks.swift`, used by `Track.drain`) places a rollover chunk at `anchor + (sampleTime - anchorSample) / rate`, where the anchor is the host-derived start of the first chunk after any other kind of opening. A split with a forward or no device skip (a marked skip or a host-only step) also follows the device clock, so its marked span is the true skipped time and not inflated by accumulated drift. Start, pause, resume, device change, permission changes and a backward device jump anchor on the host clock, as before, and clear any older anchor. The device sample clock is already tracked per slot (PR 571), so no new realtime work is added.
 
 Properties:
 - Audio the device delivered without a skip leaves no step between chunks (to within a nanosecond).
@@ -19,6 +19,8 @@ Properties:
 ## Cost
 
 Within one unbroken stretch the logged timeline now follows the device clock, so it moves away from the host (wall) clock by the same 5.2 ppm: about 150 ms after 8 hours. It resets at every pause, resume, device change or discontinuity. `hostStartNs` and the clock report still show the host-side numbers. Mic and meeting tracks share the offset in the evidence (differential 0.03 ms per 72 minutes), so alignment between tracks is unchanged. If the two tracks ever sat on devices with different clocks, the timeline would show their true difference, which the 50 ms per 4 hours differential check then measures.
+
+Known limit: at a host re-anchor after a long stretch (device change, backward jump, permission, pause), the step between the old device-derived end and the new host-derived start includes the accumulated drift (about 19 ms per hour). A pause or resume gap is expected there; a device change or backward jump could show it as an unmarked gap or overlap, which the unchanged verifier would flag. The 300 s smoke cannot show this. Independent review also asked that recovery's pause matching (`recovery.ts` `pausedSpans`, host times) be checked against device-derived `START_NS`; that tolerance is not yet confirmed.
 
 ## Windows
 

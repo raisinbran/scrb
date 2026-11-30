@@ -203,6 +203,11 @@ struct TrackFeedTests {
         require(hidden.count >= 2 && hidden[0]["sampleSkips"] as? Int == 1, "small skip counted in the first chunk")
         let smallGap = (hidden[1]["startNs"] as? Double ?? 0) - (hidden[0]["endNs"] as? Double ?? 0)
         require(abs(smallGap - 32 / 48000 * 1e9) < 1000, "small skip stays a visible gap, got \(smallGap) ns")
+        // After a drifted stretch, a 512-frame device skip is still marked at its true 10.667 ms, not inflated by drift.
+        let afterDrift = try clockCase(root, "drift-skip", packets: 400, sampleSkip: [300: 512], hostPpm: 5)
+        let marked = afterDrift.first { $0["missingCause"] != nil }
+        let afterMs = marked?["missingBeforeMs"] as? Double ?? 0
+        require(abs(afterMs - 10.667) < 0.05, "skip after drift is marked at 10.667 ms, got \(afterMs)")
         print("PASS device-clock timeline: 5 ppm leaves no step, small skip still visible")
     }
 }
