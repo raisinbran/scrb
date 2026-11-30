@@ -86,7 +86,8 @@ final class MeetingStream {
         ring.pointee.rate = readProperty(aggregate, kAudioDevicePropertyNominalSampleRate, 0.0)
         let ring = self.ring
         status = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil) { _, input, time, _, _ in
-            rt_capture(ring, input, time.pointee.mHostTime)
+            rt_capture_stamped(ring, input, time.pointee.mHostTime, time.pointee.mSampleTime,
+                               time.pointee.mRateScalar, time.pointee.mFlags.rawValue)
         }
         guard status == noErr else { close(); return "create io proc: \(status)" }
         status = AudioDeviceStart(aggregate, proc)
@@ -128,7 +129,8 @@ final class MicStream {
         ring.pointee.rate = readProperty(device, kAudioDevicePropertyNominalSampleRate, 0.0)
         let ring = self.ring
         var status = AudioDeviceCreateIOProcIDWithBlock(&proc, device, nil) { _, input, time, _, _ in
-            rt_capture(ring, input, time.pointee.mHostTime)
+            rt_capture_stamped(ring, input, time.pointee.mHostTime, time.pointee.mSampleTime,
+                               time.pointee.mRateScalar, time.pointee.mFlags.rawValue)
         }
         guard status == noErr else { return "create io proc: \(status)" }
         status = AudioDeviceStart(device, proc)

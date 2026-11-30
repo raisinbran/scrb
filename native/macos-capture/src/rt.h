@@ -18,6 +18,10 @@ typedef struct {
   uint32_t generation;
   uint64_t droppedBefore; // cumulative frames the ring dropped before this slot (diagnostics only)
   double rate;
+  // The device's own sample clock for the slot's first frame, valid only when sampleValid is 1.
+  double sampleTime;
+  double rateScalar; // 0 when the device gave none
+  uint32_t sampleValid;
   int16_t samples[RT_SLOT_FRAMES];
 } RtSlot;
 
@@ -75,7 +79,10 @@ static inline RtRing *rt_ring_create(void) {
   return ring;
 }
 
-static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_t host) {
+// sampleTime, rateScalar and flags come from the IO proc's AudioTimeStamp. They are copied into slots
+// for the writer thread and never change which samples are kept.
+static inline void rt_capture_stamped(RtRing *ring, const AudioBufferList *list, uint64_t host,
+                                      double sampleTime, double rateScalar, uint32_t flags) {
   atomic_store(&ring->lastPacketHost, host);
   const AudioBuffer *buffer = NULL;
   for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
@@ -118,6 +125,9 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     slot->rate = ring->rate;
     slot->generation = generation;
     slot->droppedBefore = atomic_load_explicit(&ring->droppedTotal, memory_order_relaxed);
+    slot->sampleValid = (flags & kAudioTimeStampSampleTimeValid) ? 1 : 0;
+    slot->sampleTime = sampleTime + done;
+    slot->rateScalar = (flags & kAudioTimeStampRateScalarValid) ? rateScalar : 0;
     for (uint32_t i = 0; i < count; i++) {
       float mixed = 0;
       for (uint32_t c = 0; c < channels; c++) mixed += input[(done + i) * channels + c];
@@ -129,6 +139,11 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     atomic_store(&ring->head, head + 1);
     done += count;
   }
+}
+
+// Sources without a device sample clock (the voice-processing mic, tests).
+static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_t host) {
+  rt_capture_stamped(ring, list, host, 0, 0, 0);
 }
 
 static inline RtSlot *rt_peek(RtRing *ring) {

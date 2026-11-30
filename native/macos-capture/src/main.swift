@@ -41,6 +41,10 @@ final class Track {
     private var liveGeneration: UInt32 = 0
     var generation: UInt32 = 0
     var nextHost: UInt64 = 0
+    /// The device sample number the next slot should start at; nil when unknown.
+    var nextSample: Double?
+    private var lastDropped: UInt64 = 0
+    private var pendingMissing: (cause: String, frames: Double)?
     var nextOpenReason = "start"
     var deviceRate = 0.0
     var converter: RateConverter?
@@ -69,6 +73,11 @@ final class Track {
             // Each slot's own rate: slots from the old device can outlive a switch.
             let rate = slot.pointee.rate
             let gapSeconds = nextHost == 0 ? 0 : (Double(slot.pointee.host) - Double(nextHost)) / rtTicksPerSecond
+            let sampleTime: Double? = slot.pointee.sampleValid != 0 ? slot.pointee.sampleTime : nil
+            // The capture plan's 2 ms rule, judged on the device's own sample clock, which host stamps cannot show.
+            var skipFrames = 0.0
+            if let sampleTime, let nextSample { skipFrames = sampleTime - nextSample }
+            let skipped = abs(skipFrames) >= 0.002 * rate
             var reason: String?
             if slot.pointee.generation != generation {
                 endChunk(reason: "pause")
@@ -76,8 +85,12 @@ final class Track {
                 nextOpenReason = "resume"
             } else if writer.isOpen && deviceRate != rate {
                 reason = "deviceChanged"
-            } else if gapSeconds > 0.05 {
+            } else if skipped || gapSeconds > 0.05 {
                 reason = "discontinuity"
+                if skipFrames > 0 {
+                    let cause = slot.pointee.droppedBefore > lastDropped ? "ringOverflow" : "deviceSkip"
+                    pendingMissing = (cause, skipFrames)
+                }
             } else if Double(writer.frames) >= chunkSeconds * Double(writer.rate) {
                 reason = "rollover"
             }
@@ -93,9 +106,12 @@ final class Track {
                     || !writer.open(startNs: start, rate: converter == nil ? Int(rate) : RateConverter.outputRate,
                                     reason: nextOpenReason, tags: tags) {
                     reportWriteError("could not open a chunk at \(rate) Hz")
+                    pendingMissing = nil
                     rt_advance(ring)
                     continue
                 }
+                if let missing = pendingMissing { writer.markMissing(cause: missing.cause, frames: missing.frames) }
+                pendingMissing = nil
             }
             let frames = Int(slot.pointee.frames)
             withUnsafePointer(to: &slot.pointee.samples) { pointer in
@@ -116,9 +132,12 @@ final class Track {
                 }
             }
             writer.noteSlot(hostNs: ticksToNs(Int64(slot.pointee.host)), deviceFrames: UInt64(frames),
-                            droppedBefore: slot.pointee.droppedBefore)
+                            droppedBefore: slot.pointee.droppedBefore, rate: rate, sampleTime: sampleTime,
+                            rateScalar: slot.pointee.rateScalar)
             if writer.failed { reportWriteError("disk write failed") }
             nextHost = slot.pointee.host + UInt64(Double(frames) / rate * rtTicksPerSecond)
+            nextSample = sampleTime.map { $0 + Double(frames) }
+            lastDropped = slot.pointee.droppedBefore
             rt_advance(ring)
         }
         // Everything before the cutoff is written, so a closed gate can end the chunk now.
@@ -145,6 +164,7 @@ final class Track {
         endChunk(reason: "permission")
         nextOpenReason = "permission"
         nextHost = 0
+        nextSample = nil
         blocked = true
         mutex.unlock()
         say(["type": "event", "event": "permissionLost", "track": name])
@@ -194,6 +214,7 @@ final class Track {
         endChunk(reason: reason)
         nextOpenReason = reason
         nextHost = 0
+        nextSample = nil
         mutex.unlock()
     }
 }
