@@ -75,6 +75,7 @@ describe('LiveScreen', () => {
       expect(canvas().dataset['density']).toBe('default');
       fireEvent.click(button('Transcript density'));
       expect(canvas().dataset['density']).toBe('compact');
+      expect(button('Transcript density').getAttribute('aria-pressed')).toBe('true');
       fireEvent.click(button('Transcript density'));
       expect(canvas().dataset['density']).toBe('default');
     });

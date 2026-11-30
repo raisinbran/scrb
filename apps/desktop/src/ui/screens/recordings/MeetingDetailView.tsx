@@ -776,6 +776,7 @@ function LoadedDetail(props: LoadedDetailProps) {
               label={DENSITY_LABEL}
               tip={densityTip(density)}
               icon={density === 'compact' ? 'densityCompact' : 'densityDefault'}
+              aria-pressed={density === 'compact'}
               onClick={toggleDensity}
             />
           </span>

@@ -673,6 +673,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
             label={DENSITY_LABEL}
             tip={densityTip(density)}
             icon={compact ? 'densityCompact' : 'densityDefault'}
+            aria-pressed={compact}
             onClick={toggleDensity}
           />
         </div>
