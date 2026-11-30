@@ -877,7 +877,16 @@ function LoadedDetail(props: LoadedDetailProps) {
             onPlay={playback.play}
           />
         )}
-        {tab === 'Speakers' && <MeetingSpeakersTab meetingId={meetingId} onChanged={onChanged} />}
+        {tab === 'Speakers' && (
+          <MeetingSpeakersTab
+            meetingId={meetingId}
+            onChanged={() => {
+              onChanged();
+              // A rename, merge or split here can be undone from the Transcript tab's Undo.
+              backend.call('getUndoState', { meetingId }).then(undoState.record, () => undefined);
+            }}
+          />
+        )}
         {tab === 'Audio' && <AudioTab meeting={meeting} onOpenAudio={() => openFolder('audio')} />}
       </div>
 

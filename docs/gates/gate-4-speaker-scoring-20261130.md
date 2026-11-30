@@ -1,6 +1,6 @@
 # Gate 4 speaker accuracy: first scoring against the targets (2026-11-30)
 
-**Verdict: the speaker-error target is met in this measurement (13.4% pooled, target 25% or less) and the wrong automatic voice-name matches (1 of 64, 1.6%, target under 2%) is provisionally met, but the sample is too small to be firm. The gate as a whole stays OPEN (partly measured): undo, banner and import were not measured. Not owner-approved.** The other Gate 4 items (undo, banner on each new recording, imports leave profiles alone) were not measured here.
+**Verdict: the speaker-error target is met in this measurement (13.4% pooled, target 25% or less) and the wrong automatic voice-name matches (1 of 64, 1.6%, target under 2%) is provisionally met, but the sample is too small to be firm. The gate is not closed. Not owner-approved.** The other Gate 4 items (undo, banner on each new recording, imports leave profiles alone) were measured afterwards: see [gate-4-undo-banner-imports-20261130.md](gate-4-undo-banner-imports-20261130.md).
 
 Numbers only. AMI public data only; no owner recordings. Run in the cloud, no local machine.
 
@@ -80,4 +80,4 @@ npx tsx scripts/research/gate4/match.mts <work>/hyp
 
 1. Rerun m09 and m07 (the two worst) with the pinned embedding model to confirm the verdict does not hinge on the model file.
 2. Gather more profile-match evidence (more people, profiles grown over several meetings) before calling the 2% target met.
-3. Ask the owner to approve Gate 4 as PASS-with-evidence for the accuracy and wrong-match targets, or hold it for step 2; the undo, banner and import items still need their own check.
+3. Ask the owner to approve Gate 4 as PASS-with-evidence for the accuracy and wrong-match targets, or hold it for step 2; the undo, banner and import items are covered in the follow-up note above.

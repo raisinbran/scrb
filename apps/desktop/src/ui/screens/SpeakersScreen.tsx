@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Backend, MeetingListItem, SpeakerSuggestion, VoiceProfile } from '@scrb/contracts';
+import type {
+  Backend,
+  MeetingListItem,
+  ProfileUndoState,
+  SpeakerSuggestion,
+  VoiceProfile,
+} from '@scrb/contracts';
 import { Button } from '../components/Button.tsx';
 import { IconButton } from '../components/IconButton.tsx';
 import { ActionDialog, ChoiceDialog, TextDialog } from '../components/Dialog.tsx';
@@ -285,7 +291,27 @@ function Loaded({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const { error, run } = useAction();
+  const [undoState, setUndoState] = useState<ProfileUndoState | null>(null);
   const selected = profiles.find((profile) => profile.id === picked) ?? profiles[0] ?? null;
+
+  // Profile renames and merges can be undone and redone; the backend reports what is available.
+  useEffect(() => {
+    let current = true;
+    backend.call('getProfileUndoState').then(
+      (state) => current && setUndoState(state),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [backend, profiles]);
+  const stepHistory = (action: 'undoProfileChange' | 'redoProfileChange') => {
+    setDismissed(false);
+    void run(async () => {
+      setUndoState(await backend.call(action));
+      onChanged();
+    });
+  };
   const listRef = useRef<HTMLUListElement>(null);
   const refocus = useRef(false);
 
@@ -309,6 +335,24 @@ function Loaded({
   return (
     <SplitLayout
       title="Speakers"
+      titleAction={
+        <span>
+          <IconButton
+            label="Undo profile change"
+            icon="undo"
+            tip={undoState?.nextUndo ? `Undo the last ${undoState.nextUndo}` : undefined}
+            disabled={!undoState?.canUndo}
+            onClick={() => stepHistory('undoProfileChange')}
+          />
+          <IconButton
+            label="Redo profile change"
+            icon="redo"
+            tip={undoState?.nextRedo ? `Redo the ${undoState.nextRedo}` : undefined}
+            disabled={!undoState?.canRedo}
+            onClick={() => stepHistory('redoProfileChange')}
+          />
+        </span>
+      }
       list={
         profiles.length === 0 ? (
           <div className={styles.listEmpty}>

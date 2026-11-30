@@ -979,6 +979,27 @@ describe('Recordings', () => {
         );
       });
 
+      it('keeps Undo available after a speaker is renamed or merged on the Speakers tab', async () => {
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        expect(undoButton().disabled).toBe(true);
+        fireEvent.click(screen.getByRole('tab', { name: 'Speakers' }));
+        fireEvent.click(
+          (await screen.findAllByRole('button', { name: /^Rename / }))[0] as HTMLElement,
+        );
+        const form = await screen.findByRole('dialog', { name: 'Rename speaker' });
+        fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Tab renamed' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'Rename' }));
+        await screen.findByText('Tab renamed');
+        fireEvent.click(screen.getByRole('tab', { name: 'Transcript' }));
+        await waitFor(() => expect(undoButton().disabled).toBe(false));
+        fireEvent.click(undoButton());
+        fireEvent.click(screen.getByRole('tab', { name: 'Speakers' }));
+        await screen.findAllByRole('button', { name: /^Rename / });
+        expect(screen.queryByText('Tab renamed')).toBeNull();
+      });
+
       it('rejects blank, too long and duplicate speaker names without calling the backend', async () => {
         renderScreen();
         await openMeeting(/Weekly project sync/);
