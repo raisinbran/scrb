@@ -535,7 +535,7 @@ async function withCancelledMic(
     report?.({ applied: false, bypassReason: r.reason });
     return audio;
   }
-  const cleaned = await readWavEnvelope(r.wavPath);
+  const cleaned = await readWavEnvelope(r.wavPath).catch(() => null);
   if (!cleaned || cleaned.length !== audio.mic.length) {
     report?.({ applied: false, bypassReason: 'invalid-output' });
     return audio;

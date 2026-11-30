@@ -73,9 +73,8 @@ describe('removedEchoWords', () => {
     const six = row(6, 600);
     const m = envelope(spansOf(six));
     const cleaned = envelope(spansOf(six), SPEECH - 25);
-    // word 3 stays loud: chains of 3 and 2 remain, only the first qualifies
+    // word 3 stays loud, so it breaks the chain; words 0 to 2 still form one of three
     for (let i = six[3]!.startMs / 10; i < six[3]!.endMs / 10; i++) cleaned[i] = SPEECH;
-    // padding of 150 ms lets neighbours see part of word 3, so make them clearly removed
     const drop = removedEchoWords(six, new Set(), m, cleaned);
     expect(drop.has(six[3]!)).toBe(false);
     expect(drop.has(six[0]!)).toBe(true);

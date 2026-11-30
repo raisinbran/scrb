@@ -127,6 +127,33 @@ describe('runFinalPass noise filter', () => {
     expect(existsSync(join(dir, 'work'))).toBe(false);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'echo removal measures the helper output but still recognises the saved tracks',
+    async () => {
+      const helper = join(dir, 'fake-helper.sh');
+      // Copies the mic file to --out, the way a canceller that changed nothing would.
+      writeFileSync(
+        helper,
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --mic) m="$2";; --out) o="$2";; esac; shift; done\ncp "$m" "$o"\n',
+        { mode: 0o755 },
+      );
+      const before = [hash(mic), hash(meeting)];
+      const results: { applied: boolean; bypassReason?: string }[] = [];
+      await runFinalPass({
+        ...base(),
+        noiseFilter: {
+          helperPath: undefined,
+          settings: { noiseSuppression: 'off', echoCancellation: true, autoGain: false },
+        },
+        echoRemoval: { helperPath: helper, onResult: (r) => results.push(r) },
+      });
+      expect(results).toEqual([{ applied: true }]);
+      expect(transcribed).toEqual([mic, meeting]);
+      expect([hash(mic), hash(meeting)]).toEqual(before);
+      expect(existsSync(join(dir, 'work'))).toBe(false);
+    },
+  );
+
   const exe =
     process.env['SCRB_APM_FILTER'] ??
     join(
