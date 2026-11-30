@@ -13,7 +13,10 @@ describe('defaultLibraryRoot', () => {
   it('keeps using the old folder when only it exists', () => {
     expect(defaultLibraryRoot(docs, (p) => p === legacy)).toBe(legacy);
   });
-  it('prefers Scribe when both exist', () => {
+  it('keeps the old folder when Scribe is empty', () => {
+    expect(defaultLibraryRoot(docs, (p) => p === legacy)).toBe(legacy);
+  });
+  it('prefers Scribe when both have content', () => {
     expect(defaultLibraryRoot(docs, () => true)).toBe(scribe);
   });
 });
