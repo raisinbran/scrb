@@ -21,6 +21,11 @@ import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { ANCHORED_POPUP_MARK } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from './CorrectionEditor.tsx';
 import { TranscriptRow } from './TranscriptRow.tsx';
+import {
+  saveTranscriptView,
+  savedTranscriptView,
+  type SavedTranscriptView,
+} from './transcript-view-memory.ts';
 import { TranscriptStore, type WordPosition, type WordRef } from './transcript-store.ts';
 import { usePlayback } from './use-playback.ts';
 import { useUndo } from './use-undo.ts';
@@ -100,7 +105,16 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   const canvasRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [following, setFollowing] = useState(true);
+  // Where the reader left off last time. Applied once the transcript has loaded, without animation.
+  const [initialView] = useState(() => savedTranscriptView(meetingId));
+  const pendingRestore = useRef<SavedTranscriptView | null>(initialView);
+  const viewRef = useRef<SavedTranscriptView>(initialView);
+  const [following, setFollowingState] = useState(initialView.following);
+  const setFollowing = useCallback((next: boolean) => {
+    // Kept in step at once, so leaving the page right after a scroll saves the true state.
+    if (!pendingRestore.current) viewRef.current = { ...viewRef.current, following: next };
+    setFollowingState(next);
+  }, []);
   const [measureTick, setMeasureTick] = useState(0);
 
   const [selection, setSelection] = useState<WordSelection | null>(null);
@@ -123,12 +137,13 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
 
   useEffect(
     () => () => {
+      saveTranscriptView(meetingId, viewRef.current);
       clearTimeout(clickTimer.current);
       jumpCancel.current?.();
       followCancel.current?.();
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     },
-    [],
+    [meetingId],
   );
 
   useEffect(() => {
@@ -210,7 +225,26 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (!element || !following || jumpingToLive.current) return;
+    const saved = pendingRestore.current;
+    if (!element || !saved || store.getStatus() === 'loading') return;
+    pendingRestore.current = null;
+    const count = store.rowCount;
+    if (count === 0) return;
+    if (saved.following) {
+      element.scrollTop = Math.max(store.heights.totalHeight(count) - element.clientHeight, 0);
+      reachedBottomByCode.current = true;
+    } else {
+      const index = Math.min(saved.index, count - 1);
+      const top = store.heights.topOf(index, count);
+      element.scrollTop = top + saved.offsetPx;
+      anchorRef.current = { id: saved.id, index, top };
+    }
+    setScrollTop(element.scrollTop);
+  }, [store, version, viewport.height]);
+
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element || !following || jumpingToLive.current || pendingRestore.current) return;
     const bottom = Math.max(totalHeight - element.clientHeight, 0);
     if (Math.abs(element.scrollTop - bottom) >= 1) {
       followCancel.current?.();
@@ -234,7 +268,9 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   const onScroll = () => {
     const element = scrollRef.current;
     if (!element) return;
-    if (jumpingToLive.current || followCancel.current) {
+    if (pendingRestore.current) {
+      // The saved position is not applied yet, so this scroll says nothing about the reader.
+    } else if (jumpingToLive.current || followCancel.current) {
       // Only ignore movement that came from our own animation. A manual scrollbar drag,
       // keyboard scroll, or restored scroll position can occur while it is in flight.
       if (
@@ -255,6 +291,16 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     } else {
       const gap = element.scrollHeight - element.scrollTop - element.clientHeight;
       setFollowing(gap < STICK_TO_BOTTOM_PX && selection === null);
+    }
+    if (!pendingRestore.current) {
+      const count = store.rowCount;
+      const index = store.heights.indexAt(element.scrollTop, count);
+      viewRef.current = {
+        following: viewRef.current.following,
+        index,
+        id: store.segmentAt(index)?.id ?? null,
+        offsetPx: element.scrollTop - store.heights.topOf(index, count),
+      };
     }
     if (frameRef.current !== null) return;
     frameRef.current = requestAnimationFrame(() => {
@@ -314,7 +360,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
       },
     });
     element.focus();
-  }, [store]);
+  }, [store, setFollowing]);
 
   useImperativeHandle(ref, () => ({ jumpToLive, undo: undoState.undo, redo: undoState.redo }), [
     jumpToLive,
@@ -677,6 +723,11 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
         <p className={styles.srOnly} role="status">
           {cursorWord ? `${cursorWord.text}, ${formatElapsed(cursorWord.startMs)}` : ''}
         </p>
+        {!following && (
+          <button type="button" className={styles.jump} onClick={jumpToLive}>
+            Jump to Live
+          </button>
+        )}
         {menu && (
           <ContextMenu
             label="Transcript actions"
@@ -698,16 +749,6 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
             onCancel={closeEditor}
           />
         )}
-      </div>
-      <div className={styles.footer}>
-        <button
-          type="button"
-          className={styles.jump}
-          aria-disabled={following ? true : undefined}
-          onClick={following ? undefined : jumpToLive}
-        >
-          Jump to Live
-        </button>
       </div>
     </section>
   );

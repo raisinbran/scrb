@@ -436,3 +436,8 @@ button:disabled {
 .dismissSlot {
   composes: dismissSlot from '../components/Banner.module.css';
 }
+
+/* The slot has no height of its own, but as a flex item it would still add one more card gap. */
+:global([data-design='tonal']) .alertsSlot {
+  margin-block-end: calc(-1 * var(--space-card-gap));
+}

@@ -2,20 +2,18 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: var(--space-card-gap);
   min-height: 260px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
 }
 
+/* Like the Recordings tab row: independent controls on the page, above the card that holds the text. */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-card-pad);
   font-size: var(--text-sm);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .tools,
@@ -60,8 +58,7 @@
 }
 
 .notice {
-  padding-inline: var(--space-card-pad);
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--color-warning);
 }
@@ -70,6 +67,9 @@
   position: relative;
   flex: 1;
   min-height: 0;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
 
 .scroller {
@@ -169,22 +169,23 @@
 }
 
 .title {
+  padding: var(--space-2) var(--space-card-pad);
   margin: 0;
   font-size: 1em;
   font-weight: 600;
+  color: var(--color-text);
+  cursor: default;
+  user-select: none;
+  background: var(--color-control);
+  border-radius: var(--radius-control);
 }
 
-/* A fixed strip under the text, so the button is always there and nothing moves when it enables. */
-.footer {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-card-pad);
-  border-top: 1px solid var(--color-border);
-}
-
+/* Floats over the bottom of the text, so it takes no row and nothing moves when it appears. */
 .jump {
+  position: absolute;
+  inset-block-end: var(--space-3);
+  inset-inline-start: 50%;
+  z-index: 1;
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -192,13 +193,7 @@
   background: var(--color-accent);
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-control);
-}
-
-.jump[aria-disabled='true'] {
-  color: var(--color-text-muted);
-  background: var(--color-control);
-  border-color: transparent;
-  opacity: 0.6;
+  transform: translateX(-50%);
 }
 
 /* The form inside an AnchoredPopup, which supplies the surface, width and position. */
@@ -267,15 +262,8 @@
 }
 
 /* The same look as the recorded transcript: an inset panel, filled buttons, no borders. */
-:global([data-design='tonal']) .transcript {
-  overflow: hidden;
-  background: var(--color-card);
+:global([data-design='tonal']) .frame {
   border: 0;
-  border-radius: var(--radius);
-}
-
-:global([data-design='tonal']) .toolbar {
-  border-bottom: 0;
 }
 
 :global([data-design='tonal']) .toolButton {
@@ -285,8 +273,4 @@
 
 :global([data-design='tonal']) .toolButton:hover:not(:disabled) {
   background: var(--color-control-hover);
-}
-
-:global([data-design='tonal']) .footer {
-  border-top: 0;
 }

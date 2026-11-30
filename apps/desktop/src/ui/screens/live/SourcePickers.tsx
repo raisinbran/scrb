@@ -24,6 +24,8 @@ interface SourcePickersProps {
   selection: SourceSelection;
   /** True while a switch during a recording is in flight. */
   switching?: boolean;
+  /** True where the recorder cannot change sources mid-recording (Windows today). */
+  locked?: boolean;
   onSelect(selection: SourceSelection): void;
 }
 
@@ -32,6 +34,7 @@ export function SourcePickers({
   apps,
   selection,
   switching = false,
+  locked = false,
   onSelect,
 }: SourcePickersProps) {
   const appId = useId();
@@ -48,7 +51,7 @@ export function SourcePickers({
         <select
           id={appId}
           value={app.id}
-          disabled={switching}
+          disabled={switching || locked}
           onChange={(event) => onSelect({ ...selection, meetingAppId: event.target.value })}
         >
           {choices.map((item) => (
@@ -61,6 +64,8 @@ export function SourcePickers({
         <div className={styles.hintSlot}>
           {switching ? (
             <p className={styles.hint}>Switching…</p>
+          ) : locked ? (
+            <p className={styles.hint}>Stop recording to change the meeting app.</p>
           ) : !app.isRunning ? (
             <p className={styles.hint}>
               Not running.{' '}
@@ -82,7 +87,7 @@ export function SourcePickers({
         <select
           id={micId}
           value={selection.micDeviceId ?? ''}
-          disabled={switching}
+          disabled={switching || locked}
           onChange={(event) => onSelect({ ...selection, micDeviceId: event.target.value || null })}
         >
           <option value="">System default{defaultMic ? ` (${defaultMic.name})` : ''}</option>
@@ -93,9 +98,11 @@ export function SourcePickers({
           ))}
         </select>
         <div className={styles.hintSlot}>
-          {(mic ?? defaultMic)?.transport === 'bluetoothHandsFree' && (
+          {locked ? (
+            <p className={styles.hint}>Stop recording to change the microphone.</p>
+          ) : (mic ?? defaultMic)?.transport === 'bluetoothHandsFree' ? (
             <p className={styles.hint}>Hands-free Bluetooth lowers the audio quality.</p>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

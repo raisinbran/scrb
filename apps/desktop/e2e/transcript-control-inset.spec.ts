@@ -103,8 +103,11 @@ test('controls in the Live and meeting transcript cards keep the card inset', as
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
     for (const [w, h, z] of sizes) {
       await resize(w, h, z);
-      const live = await insets(page, 'section[aria-label="Transcript"]');
-      expect(live.controls, `live controls at ${w}x${h}@${z}`).toBeGreaterThan(3);
+      // The tool buttons sit on the page above the card, like the Recordings tab row; the card holds
+      // the text, and Jump to Live floats over it only when scrolled away.
+      const card = 'section[aria-label="Transcript"] [class*="frame"]';
+      expect(await page.locator(card).count(), `live card at ${w}x${h}@${z}`).toBe(1);
+      const live = await insets(page, card);
       offenders.push(...live.found.map((f) => ({ at: `live ${w}x${h}@${z}`, ...f })));
       await shoot(`live-${w}x${h}-${z}`);
     }
