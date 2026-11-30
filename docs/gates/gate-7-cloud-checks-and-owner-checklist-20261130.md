@@ -1,5 +1,7 @@
 # Gate 7: former manual checks run in the cloud, and what is left for the owner (2026-11-30)
 
+**Status:** Gate 7 **closed by the owner on 2026-11-30**. Open follow-ups: #597, #598.
+
 **Spec:** `apps/desktop/e2e/gate7-manual-checks.spec.ts` (new). **Where it ran:** a Linux cloud container, Electron under a virtual display, the repo's dev build (`npm run build`, then Playwright driving Electron). **Data:** invented meetings only (160 invented transcript segments, three speakers, one summary). No real recordings, no real transcripts.
 
 Run it from `apps/desktop`: `xvfb-run -a npx playwright test e2e/gate7-manual-checks.spec.ts --trace off` (on a Mac or Windows machine, drop `xvfb-run -a`). Set `SCRB_GATE7_OUT=<folder>` to keep the exported files and screenshots for a visual look. It needs no models or capture helper.
@@ -31,7 +33,7 @@ Note: the dev build shows a "Mock backend" badge because the Recordings screen a
 - **Real speech through the real final pass in the cloud:** not possible here (no models). The Mac and Windows walkthroughs of 2026-11-14 and 2026-11-15 remain the evidence for import, search and delete on real transcription.
 - **Word or a native PDF viewer:** not opened by an agent (see the first row).
 - **"Exactly the chosen data" gaps, unchanged:** delete during an import or summary; delete interrupted by a crash at points other than right after the folder rename (one case is unit-tested); locked files on Windows; symlinks and junctions (no symlink test exists under `packages/storage`); index-upgrade backups not bringing a deleted meeting back. These are the plan's D5, D6, D9 and D10 and were not re-verified here.
-- **Owner approval of the gate:** none yet. The owner reported the six checks as passing; that is not a gate approval.
+- **Owner approval of the gate:** **given 2026-11-30** ("Closing Gate 7 is approved", with a note that further manual checks wait for the owner's availability in the morning). The gate is closed with the items above still unverified; they are tracked in #597 (deletion edge cases) and #598 (Mac installed-build run).
 
 ## Installed-build result (owner, Regiurn, 2026-11-30)
 
