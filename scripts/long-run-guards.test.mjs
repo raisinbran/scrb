@@ -352,3 +352,31 @@ describe('checkChunkFrames', () => {
     expect(checkChunkFrames(line(), 2).status).toBe('absent');
   });
 });
+
+describe('5 ppm clock difference over 8 hours (Gate 8)', () => {
+  // Invented 5 s chunks of 240000 frames at 48 kHz. Host-stamped starts follow the host clock, which differs from the
+  // device's frame count by 5.2 ppm; device-clock starts follow the frame count. Limits are the unchanged ones.
+  const build = (ppm) => {
+    const chunks = [];
+    const endNs = (start) => start + 5e9;
+    for (let i = 0; i < 5760; i += 1) {
+      const startNs = Math.round(i * 5e9 * (1 + ppm * 1e-6));
+      chunks.push({ seq: i, startNs, endNs: endNs(startNs) });
+    }
+    return chunks;
+  };
+  const none = () => false;
+
+  it('host-stamped starts exceed the hourly and run net limits', () => {
+    const r = scanGaps(build(-5.2), LOST_AUDIO_LIMITS.gapToleranceMs, none);
+    expect(r.worstHourNetNs / 1e6).toBeGreaterThan(LOST_AUDIO_LIMITS.netSmallHourMs);
+    expect(Math.abs(r.netSmallNs) / 1e6).toBeGreaterThan(LOST_AUDIO_LIMITS.netSmallRunMs);
+  });
+
+  it('device-clock starts leave no step and pass the same limits', () => {
+    const r = scanGaps(build(0), LOST_AUDIO_LIMITS.gapToleranceMs, none);
+    expect(r.worstHourNetNs / 1e6).toBeLessThan(0.001);
+    expect(Math.abs(r.netSmallNs) / 1e6).toBeLessThan(0.001);
+    expect(r.unmarked + r.bigOverlaps).toBe(0);
+  });
+});
