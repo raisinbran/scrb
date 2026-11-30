@@ -10,9 +10,18 @@ import styles from './PrivacyBanner.module.css';
 // One dismissal is shared by every place the banner can show (Live and the app shell).
 let dismissedId: MeetingId | null = null;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
 const dismissOnly = (id: MeetingId) => {
   dismissedId = id;
-  listeners.forEach((listener) => listener());
+  notify();
+};
+// With the Notifications switch off the banner is brief. When it started, and whether it has run
+// out, are kept here, not per component, so leaving Live and coming back cannot restart it.
+let briefStart: { id: MeetingId; at: number } | null = null;
+let expiredId: MeetingId | null = null;
+const expire = (id: MeetingId) => {
+  expiredId = id;
+  notify();
 };
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -32,12 +41,16 @@ export function PrivacyBanner() {
   const dismissed = useSyncExternalStore(subscribe, () => dismissedId);
   const privacyOn = useNotificationEnabled('privacy');
   const [usState, setUsState] = useState<string | null>(null);
-  const [expiredId, setExpiredId] = useState<MeetingId | null>(null);
+  const expired = useSyncExternalStore(subscribe, () => expiredId);
   const meetingId = recording.meetingId;
   const required = recording.privacyBannerRequired;
+  // The 8 seconds run from the first time this recording is seen, whatever the switch says then.
   useEffect(() => {
-    if (privacyOn || !meetingId || !required) return;
-    const timer = setTimeout(() => setExpiredId(meetingId), BRIEF_PRIVACY_BANNER_MS);
+    if (!meetingId || !required) return;
+    if (briefStart?.id !== meetingId) briefStart = { id: meetingId, at: Date.now() };
+    if (privacyOn || expiredId === meetingId) return;
+    const wait = Math.max(0, briefStart.at + BRIEF_PRIVACY_BANNER_MS - Date.now());
+    const timer = setTimeout(() => expire(meetingId), wait);
     return () => clearTimeout(timer);
   }, [privacyOn, meetingId, required]);
   // The saved location is read at the start of each recording, so a change in Settings applies.
@@ -55,7 +68,7 @@ export function PrivacyBanner() {
     };
   }, [backend, meetingId]);
   if (!required || meetingId === dismissed) return null;
-  if (!privacyOn && meetingId === expiredId) return null;
+  if (!privacyOn && meetingId === expired) return null;
   const stateName = isListedState(usState)
     ? US_STATES.find((state) => state.code === usState)?.name
     : undefined;

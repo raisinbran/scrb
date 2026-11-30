@@ -92,6 +92,35 @@ describe('Notifications preferences', () => {
     backend.dispose();
   });
 
+  it('with the switch off, leaving Live and coming back does not restart the 8 seconds', () => {
+    vi.useFakeTimers();
+    current.meetingId = 'synthetic-meeting-15';
+    const backend = new MockBackend();
+    const tree = (
+      <BackendProvider backend={backend}>
+        <PrivacyBanner />
+      </BackendProvider>
+    );
+    act(() => setNotificationEnabled('privacy', false));
+    const first = render(tree);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    first.unmount();
+    // Another screen mounts its own banner in the same recording: 3 seconds are left, not 8.
+    render(tree);
+    expect(screen.getByRole('status')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(screen.queryByRole('status')).toBeNull();
+    cleanup();
+    // After it has run out, a fresh mount in the same recording stays hidden.
+    render(tree);
+    expect(screen.queryByRole('status')).toBeNull();
+    backend.dispose();
+  });
+
   it('with the switch off, the close button hides the banner and shows no Settings pointer', () => {
     vi.useFakeTimers();
     current.meetingId = 'synthetic-meeting-13';
