@@ -52,22 +52,24 @@ export function Tooltip({
     if (!box || !tipBox || !label) return;
 
     const edge = 8;
-    const gap = 8;
+    const gap = 10;
     const width = tipBox.width;
     const height = tipBox.height;
     const centerX = box.left + box.width / 2;
     const centerY = box.top + box.height / 2;
+    const clamp = (value: number, margin: number, size: number) =>
+      Math.min(Math.max(value, margin), size - margin);
     const clampX = (x: number) => Math.min(Math.max(x, edge), window.innerWidth - width - edge);
     const clampY = (y: number) => Math.min(Math.max(y, edge), window.innerHeight - height - edge);
     const at = (side: Side): Placed => {
       if (side === 'below' || side === 'above') {
         const x = clampX(centerX - width / 2);
         const y = side === 'below' ? box.bottom + gap : box.top - height - gap;
-        return { x, y, side, arrow: centerX - x };
+        return { x, y, side, arrow: clamp(centerX - x, Math.min(14, width / 2), width) };
       }
       const y = clampY(centerY - height / 2);
       const x = side === 'right' ? box.right + gap : box.left - width - gap;
-      return { x, y, side, arrow: centerY - y };
+      return { x, y, side, arrow: clamp(centerY - y, Math.min(14, height / 2), height) };
     };
     const fits = (p: Placed) =>
       p.x >= edge - 0.5 &&

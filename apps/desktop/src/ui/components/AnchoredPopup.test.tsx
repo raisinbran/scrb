@@ -79,7 +79,7 @@ describe('AnchoredPopup', () => {
   it('keeps inside the window and slides the arrow to keep pointing at the target', () => {
     const { popup } = open(target(0, 300, 20));
     expect(popup.style.left).toBe('8px');
-    expect(parseFloat(popup.style.getPropertyValue('--arrow-left'))).toBeCloseTo(14, 0);
+    expect(parseFloat(popup.style.getPropertyValue('--arrow-left'))).toBeCloseTo(16, 0);
   });
 
   it('is dismissed by an outside press like Cancel, but not by a press inside', () => {

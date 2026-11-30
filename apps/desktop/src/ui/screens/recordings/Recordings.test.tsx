@@ -916,7 +916,7 @@ describe('Recordings', () => {
         fireEvent.doubleClick(word);
         const form = await screen.findByRole('form', { name: 'Correct transcript' });
         fireEvent.change(within(form).getByRole('textbox'), { target: { value: text } });
-        fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+        fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
       };
       const undoButton = () => screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
 

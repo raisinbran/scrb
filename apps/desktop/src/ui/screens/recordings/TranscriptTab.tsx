@@ -18,6 +18,7 @@ import { useScrollbarDrag } from '../../lib/use-scrollbar-drag.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { recall, remember } from '../../lib/tab-memory.ts';
 import { ContextMenu } from '../../components/ContextMenu.tsx';
+import { IconButton } from '../../components/IconButton.tsx';
 import { AnchoredPopup } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from '../live/CorrectionEditor.tsx';
 import { buildRows, currentWordId, rowIndexAt, type TranscriptRow } from './transcript-model.ts';
@@ -133,6 +134,7 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
       anchor={anchor}
       getRect={() => anchor.current?.getBoundingClientRect() ?? null}
       label="Speaker name editor"
+      width={224}
       onDismiss={onCancel}
     >
       <form
@@ -152,12 +154,8 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <button type="submit" className={styles.primary} disabled={saving}>
-          Save
-        </button>
-        <button type="button" className={styles.button} onClick={onCancel}>
-          Cancel
-        </button>
+        <IconButton type="submit" label="Save" icon="save" disabled={saving} />
+        <IconButton label="Cancel" icon="close" onClick={onCancel} />
         {error && <span role="alert">{error}</span>}
       </form>
     </AnchoredPopup>

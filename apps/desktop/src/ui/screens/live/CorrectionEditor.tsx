@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { IconButton } from '../../components/IconButton.tsx';
 import { AnchoredPopup } from '../../components/AnchoredPopup.tsx';
 import styles from './TranscriptView.module.css';
 
@@ -92,16 +93,13 @@ export function CorrectionEditor({
           </p>
         )}
         <div className={styles.editorActions}>
-          <button type="button" className={styles.toolButton} onClick={onCancel}>
-            Cancel
-          </button>
-          <button
+          <IconButton label="Cancel" icon="close" onClick={onCancel} />
+          <IconButton
             type="submit"
-            className={styles.primaryButton}
+            label="Save"
+            icon="save"
             disabled={saving || text.trim() === ''}
-          >
-            Apply
-          </button>
+          />
         </div>
       </form>
     </AnchoredPopup>

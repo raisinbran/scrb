@@ -14,8 +14,8 @@ import styles from './AnchoredPopup.module.css';
 export const ANCHORED_POPUP_MARK = 'data-anchored-popup';
 
 const EDGE = 8;
-const ARROW = 8;
-const ARROW_INSET = 14;
+const ARROW = 10;
+const ARROW_INSET = 16;
 
 interface Placement {
   left: number;
@@ -30,6 +30,8 @@ interface AnchoredPopupProps {
   /** The target itself when it is one element. A press on it is not an outside click. */
   anchor?: RefObject<Element | null>;
   label: string;
+  /** Fixed width in px (default 320). */
+  width?: number | undefined;
   /** Extra attributes for the popup root (e.g. a host's editor mark). */
   rootProps?: Record<string, string> | undefined;
   /** Called for an outside press, the same as the form's Cancel or X. */
@@ -48,6 +50,7 @@ export function AnchoredPopup({
   anchor,
   label,
   rootProps,
+  width,
   onDismiss,
   children,
 }: AnchoredPopupProps) {
@@ -131,9 +134,10 @@ export function AnchoredPopup({
           ? {
               left: placement.left,
               top: placement.top,
+              width,
               ['--arrow-left' as string]: `${placement.arrowLeft}px`,
             }
-          : { visibility: 'hidden', left: 0, top: 0 }
+          : { visibility: 'hidden', left: 0, top: 0, width }
       }
     >
       {children}

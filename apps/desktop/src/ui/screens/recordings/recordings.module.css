@@ -592,18 +592,18 @@
   border: 0;
 }
 
-/* Inside an AnchoredPopup: the field takes the first row, the buttons the second, at the right. */
+/* Inside an AnchoredPopup: the field and the two icon buttons share one row; an error takes the next. */
 .renameForm {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  justify-content: flex-end;
 }
 
 .renameForm .input {
-  flex: 1 1 100%;
-  width: 100%;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
 }
 
 .renameForm [role='alert'] {

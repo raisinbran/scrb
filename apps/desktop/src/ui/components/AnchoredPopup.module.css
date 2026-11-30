@@ -4,7 +4,8 @@
   position: fixed;
   z-index: 30;
   box-sizing: border-box;
-  width: min(360px, calc(100vw - 16px));
+  width: 320px;
+  max-width: calc(100vw - 16px);
   padding: var(--space-3);
   font-size: var(--text-sm);
   color: var(--color-text);
@@ -13,23 +14,23 @@
   filter: var(--shadow-banner-drop);
 }
 
-/* The pointer is a triangle of the same fill, part of the popup's shape and centred on the target;
-   the shadow filter wraps the whole shape, pointer included. */
+/* The pointer is part of the popup's shape: same fill, shoulders that curve into the edge, and one
+   shadow around the whole thing. */
 .arrow {
   position: absolute;
   left: var(--arrow-left, 50%);
-  width: 16px;
-  height: 8px;
+  width: 22px;
+  height: 10px;
   background: var(--color-banner);
   transform: translateX(-50%);
 }
 
 .popup[data-side='above'] .arrow {
-  bottom: -7px;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  bottom: -9px;
+  clip-path: path('M0 0 C6 0 8 6 11 10 C14 6 16 0 22 0 Z');
 }
 
 .popup[data-side='below'] .arrow {
-  top: -7px;
-  clip-path: polygon(50% 0, 0 100%, 100% 100%);
+  top: -9px;
+  clip-path: path('M0 10 C6 10 8 4 11 0 C14 4 16 10 22 10 Z');
 }
