@@ -60,7 +60,9 @@ const LENGTH_OPTIONS: { value: SummaryLength; label: string }[] = [
 
 const PERIOD_OPTIONS: { value: AutoDeletePeriod; label: string }[] = [
   { value: 'never', label: 'Never' },
+  { value: '15d', label: '15 days' },
   { value: '30d', label: '30 days' },
+  { value: '60d', label: '60 days' },
   { value: '90d', label: '90 days' },
   { value: '180d', label: '180 days' },
   { value: '1y', label: '1 year' },

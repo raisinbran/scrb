@@ -772,6 +772,30 @@ describe('screens', () => {
       );
     });
 
+    it('offers 15 and 60 days in order and saves them', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const period = await screen.findByRole('combobox', { name: /Auto-delete/ });
+      expect(
+        within(period)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Never', '15 days', '30 days', '60 days', '90 days', '180 days', '1 year']);
+      for (const [value, label] of [
+        ['15d', '15 days'],
+        ['60d', '60 days'],
+      ] as const) {
+        fireEvent.change(period, { target: { value } });
+        expect(screen.getByText(new RegExp(`older than ${label}`)).textContent).toBe(
+          `The audio of meetings older than ${label} will be permanently deleted. Transcripts and summaries stay.`,
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save and turn on' }));
+        await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect((await backend.call('getSettings')).autoDelete.period).toBe(value);
+      }
+    });
+
     it('warns under a listed state', async () => {
       renderScreen(backend, <SettingsScreen />);
       await chooseOption('Country', 'United States');
