@@ -104,7 +104,8 @@ test('controls in the Live and meeting transcript cards keep the card inset', as
     for (const [w, h, z] of sizes) {
       await resize(w, h, z);
       const live = await insets(page, 'section[aria-label="Transcript"]');
-      expect(live.controls, `live controls at ${w}x${h}@${z}`).toBeGreaterThan(3);
+      // Text styles, smaller and larger. Jump to Live floats over the text and exists only when scrolled away.
+      expect(live.controls, `live controls at ${w}x${h}@${z}`).toBeGreaterThan(2);
       offenders.push(...live.found.map((f) => ({ at: `live ${w}x${h}@${z}`, ...f })));
       await shoot(`live-${w}x${h}-${z}`);
     }
