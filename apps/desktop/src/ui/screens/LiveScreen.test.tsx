@@ -590,7 +590,7 @@ describe('LiveScreen', () => {
       fireEvent.doubleClick(words()[0] as HTMLElement);
       const form = screen.getByRole('form', { name: 'Correct transcript' });
       fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Zebra' } });
-      fireEvent.click(button('Apply'));
+      fireEvent.click(button('Save'));
       await advance(0);
       expect(selected()).toEqual([]);
     });
@@ -686,7 +686,7 @@ describe('LiveScreen', () => {
         target: { value: 'Halden Depot' },
       });
       fireEvent.click(screen.getByRole('checkbox', { name: 'Remember correction' }));
-      fireEvent.click(button('Apply'));
+      fireEvent.click(button('Save'));
       await advance(0);
 
       expect(words()[0]?.textContent).toBe('Halden');
@@ -709,7 +709,7 @@ describe('LiveScreen', () => {
       const call = backend.call;
       backend.call = vi.fn().mockRejectedValue(new Error('That text is frozen.'));
       fireEvent.change(screen.getByLabelText('Correct text'), { target: { value: 'x' } });
-      fireEvent.click(button('Apply'));
+      fireEvent.click(button('Save'));
       await advance(0);
       backend.call = call;
       expect(screen.getByRole('alert').textContent).toBe('That text is frozen.');

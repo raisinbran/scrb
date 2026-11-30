@@ -916,7 +916,7 @@ describe('Recordings', () => {
         fireEvent.doubleClick(word);
         const form = await screen.findByRole('form', { name: 'Correct transcript' });
         fireEvent.change(within(form).getByRole('textbox'), { target: { value: text } });
-        fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+        fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
       };
       const undoButton = () => screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
 
@@ -1011,6 +1011,32 @@ describe('Recordings', () => {
             screen.getAllByRole('button', { name: `Rename speaker ${oldName}` }).length,
           ).toBeGreaterThan(0),
         );
+      });
+
+      it('opens the rename popup without changing the name or timestamp, and an outside click closes it', async () => {
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        const name = screen.getAllByRole('button', { name: /^Rename speaker/ })[0] as HTMLElement;
+        const row = name.closest('[data-row]') as HTMLElement;
+        const time = row.querySelector('button[aria-label^="Play from"]') as HTMLElement;
+        const before = [name, time, row].map((node) => node.outerHTML);
+        const label = name.textContent;
+        const rowCount = row.children.length;
+        fireEvent.click(name);
+        const popup = await screen.findByRole('group', { name: 'Speaker name editor' });
+        // The same name button and timestamp stay in the row, and nothing was added to it.
+        expect(row.contains(popup)).toBe(false);
+        expect(row.children.length).toBe(rowCount);
+        expect(name.isConnected && time.isConnected).toBe(true);
+        expect(name.textContent).toBe(label);
+        expect(within(popup).getByRole('form', { name: 'Rename speaker' })).toBeTruthy();
+        fireEvent.pointerDown(document.body);
+        await waitFor(() =>
+          expect(screen.queryByRole('group', { name: 'Speaker name editor' })).toBeNull(),
+        );
+        expect(name.getAttribute('aria-expanded')).toBe('false');
+        expect(time.outerHTML).toBe(before[1]);
       });
 
       it('keeps Undo available after a speaker is renamed or merged on the Speakers tab', async () => {

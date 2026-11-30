@@ -10,6 +10,7 @@ import {
   type FormEvent,
   type MouseEvent,
   type Ref,
+  type RefObject,
 } from 'react';
 import type { Speaker, TimelineGap, TranscriptSegment } from '@scrb/contracts';
 import { formatElapsed } from '../../lib/format.ts';
@@ -17,6 +18,8 @@ import { useScrollbarDrag } from '../../lib/use-scrollbar-drag.ts';
 import { animateTranscriptScroll } from '../../lib/transcript-scroll.ts';
 import { recall, remember } from '../../lib/tab-memory.ts';
 import { ContextMenu } from '../../components/ContextMenu.tsx';
+import { IconButton } from '../../components/IconButton.tsx';
+import { AnchoredPopup, fieldPopupWidth } from '../../components/AnchoredPopup.tsx';
 import { CorrectionEditor } from '../live/CorrectionEditor.tsx';
 import { buildRows, currentWordId, rowIndexAt, type TranscriptRow } from './transcript-model.ts';
 import type { TranscriptData } from './use-transcript.ts';
@@ -87,13 +90,15 @@ export function nameProblem(name: string, others: string[]): string | null {
 }
 
 interface SpeakerRenameProps {
+  /** The name button the popup points at. */
+  anchor: RefObject<HTMLElement | null>;
   current: string;
   others: string[];
   onSave(name: string): Promise<void>;
   onCancel(): void;
 }
 
-function SpeakerRename({ current, others, onSave, onCancel }: SpeakerRenameProps) {
+function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRenameProps) {
   const [name, setName] = useState(current);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -125,31 +130,35 @@ function SpeakerRename({ current, others, onSave, onCancel }: SpeakerRenameProps
   };
 
   return (
-    <form
-      {...{ [EDITOR_MARK]: '' }}
-      className={styles.renameForm}
-      aria-label="Rename speaker"
-      onSubmit={(event) => void submit(event)}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') onCancel();
-      }}
+    <AnchoredPopup
+      anchor={anchor}
+      getRect={() => anchor.current?.getBoundingClientRect() ?? null}
+      label="Speaker name editor"
+      width={fieldPopupWidth(name.length)}
+      onDismiss={onCancel}
     >
-      <input
-        ref={input}
-        className={styles.input}
-        aria-label="Speaker name"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-      />
-      <button type="submit" className={styles.primary} disabled={saving}>
-        Save
-      </button>
-      <button type="button" className={styles.button} onClick={onCancel}>
-        Cancel
-      </button>
-      {error && <span role="alert">{error}</span>}
-    </form>
+      <form
+        {...{ [EDITOR_MARK]: '' }}
+        className={styles.renameForm}
+        aria-label="Rename speaker"
+        onSubmit={(event) => void submit(event)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') onCancel();
+        }}
+      >
+        <input
+          ref={input}
+          className={styles.input}
+          aria-label="Speaker name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <IconButton type="submit" label="Save" icon="save" disabled={saving} />
+        <IconButton label="Cancel" icon="close" onClick={onCancel} />
+        {error && <span role="alert">{error}</span>}
+      </form>
+    </AnchoredPopup>
   );
 }
 
@@ -191,6 +200,7 @@ const SegmentRow = memo(function SegmentRow({
   ref,
   rowKey,
 }: SegmentRowProps) {
+  const nameButton = useRef<HTMLButtonElement>(null);
   const onDoubleClick = (event: MouseEvent) => {
     const id = (event.target as HTMLElement).dataset['word'];
     if (id !== undefined) onEditWord?.(id);
@@ -223,24 +233,31 @@ const SegmentRow = memo(function SegmentRow({
       aria-current={active ? 'true' : undefined}
     >
       <div className={styles.segmentHead}>
-        {renaming ? (
-          <SpeakerRename
-            current={speaker}
-            others={otherNames}
-            onSave={onSaveRename}
-            onCancel={onCancelRename}
-          />
-        ) : onStartRename ? (
+        {onStartRename ? (
           <button
+            ref={nameButton}
             type="button"
             className={styles.speakerButton}
             aria-label={`Rename speaker ${speaker}`}
-            onClick={() => onStartRename(segment.speakerId, rowKey)}
+            aria-expanded={renaming}
+            onClick={() => (renaming ? onCancelRename() : onStartRename(segment.speakerId, rowKey))}
           >
             {speaker}
           </button>
         ) : (
           <span className={styles.speaker}>{speaker}</span>
+        )}
+        {renaming && (
+          <SpeakerRename
+            anchor={nameButton}
+            current={speaker}
+            others={otherNames}
+            onSave={onSaveRename}
+            onCancel={() => {
+              onCancelRename();
+              nameButton.current?.focus();
+            }}
+          />
         )}
         <button
           type="button"
@@ -826,17 +843,18 @@ export function TranscriptTab(props: TranscriptTabProps) {
         </button>
       )}
       {editing && editWord && (
-        <div {...{ [EDITOR_MARK]: '' }}>
-          <CorrectionEditor
-            originalText={editWord.text}
-            top={8}
-            onApply={async (text, remember) => {
-              await editing.correctWord(editWord.id, text, remember);
-              closeEditor();
-            }}
-            onCancel={closeEditor}
-          />
-        </div>
+        <CorrectionEditor
+          popupProps={{ [EDITOR_MARK]: '' }}
+          originalText={editWord.text}
+          getRect={() =>
+            document.querySelector(`[data-word="${editWord.id}"]`)?.getBoundingClientRect() ?? null
+          }
+          onApply={async (text, remember) => {
+            await editing.correctWord(editWord.id, text, remember);
+            closeEditor();
+          }}
+          onCancel={closeEditor}
+        />
       )}
       {wordMenu && (
         <ContextMenu

@@ -75,12 +75,22 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
     // The button is the focus target, so its tooltip explains the dot for keyboard users too.
     // The Live item is always wrapped, so the button is not remounted when a recording starts.
     return screen.id === 'live' ? (
-      <Tooltip key={screen.id} label={collapsed ? (tip ? `Live: ${tip}` : screen.label) : tip}>
+      <Tooltip
+        placement="right"
+        key={screen.id}
+        label={collapsed ? (tip ? `Live: ${tip}` : screen.label) : tip}
+      >
         {button}
       </Tooltip>
     ) : screen.id === 'recordings' ? (
       <Fragment key={screen.id}>
-        {collapsed ? <Tooltip label={screen.label}>{button}</Tooltip> : button}
+        {collapsed ? (
+          <Tooltip placement="right" label={screen.label}>
+            {button}
+          </Tooltip>
+        ) : (
+          button
+        )}
         {/* Outside the button, so it describes it without becoming part of its name. */}
         {processing && (
           <span id="recordings-processing" className={styles.hidden}>
@@ -89,7 +99,7 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
         )}
       </Fragment>
     ) : collapsed ? (
-      <Tooltip key={screen.id} label={screen.label}>
+      <Tooltip placement="right" key={screen.id} label={screen.label}>
         {button}
       </Tooltip>
     ) : (
@@ -105,7 +115,7 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
     >
       <div className={styles.group}>{SCREENS.filter((s) => !s.pinnedToBottom).map(item)}</div>
       <div className={collapsed ? `${styles.footer} ${styles.footerCollapsed}` : styles.footer}>
-        <Tooltip label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+        <Tooltip placement="right" label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <button
             type="button"
             className={`${styles.iconButton} ${styles.toggle}`}
@@ -119,7 +129,7 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
           </button>
         </Tooltip>
         {pinned.map((screen) => (
-          <Tooltip key={screen.id} label={screen.label}>
+          <Tooltip placement="right" key={screen.id} label={screen.label}>
             <button
               type="button"
               className={styles.iconButton}

@@ -371,12 +371,12 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
         const sample = document.createElement('span');
         sample.style.backgroundColor = 'var(--color-surface-raised)';
         sample.style.color = 'var(--color-text)';
-        sample.style.borderColor = 'var(--color-border)';
         document.body.append(sample);
         const tokens = getComputedStyle(sample);
         const result = {
-          actual: [tip.backgroundColor, tip.color, tip.borderTopColor],
-          expected: [tokens.backgroundColor, tokens.color, tokens.borderTopColor],
+          // The bubble has no border: its pointer is part of the same fill, with one shadow around both.
+          actual: [tip.backgroundColor, tip.color],
+          expected: [tokens.backgroundColor, tokens.color],
         };
         sample.remove();
         return result;

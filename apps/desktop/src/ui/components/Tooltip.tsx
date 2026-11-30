@@ -11,24 +11,35 @@ import {
 import { createPortal } from 'react-dom';
 import styles from './Tooltip.module.css';
 
-interface Point {
+type Side = 'below' | 'above' | 'right' | 'left';
+
+interface Placed {
   x: number;
   y: number;
+  side: Side;
+  /** Where the pointer sits along the bubble's edge, so it aims at the middle of the target. */
+  arrow: number;
 }
 
+const CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role="menuitem"]';
+
 /**
- * Wraps one control (usually an icon button) and shows its name in a small bubble.
- * The control gets aria-describedby while the bubble is open. Hides on leave, blur, Escape, click.
+ * Wraps one control (usually an icon button) and shows its name in a small bubble with a pointer.
+ * The bubble goes where it covers no other control: below, above, then beside. `placement` puts
+ * one side first, e.g. `right` for a vertical list of icons. The control gets aria-describedby
+ * while the bubble is open. Hides on leave, blur, Escape, click.
  */
 export function Tooltip({
   label,
+  placement,
   children,
 }: {
   label: ReactNode;
+  placement?: Side;
   children: ReactElement<{ 'aria-describedby'?: string }>;
 }) {
   const id = useId();
-  const [point, setPoint] = useState<Point | null>(null);
+  const [point, setPoint] = useState<Placed | null>(null);
   // The bubble stays mounted at its last place so it can fade out; `open` drives visibility.
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLSpanElement>(null);
@@ -41,25 +52,52 @@ export function Tooltip({
     if (!box || !tipBox || !label) return;
 
     const edge = 8;
-    const gap = 6;
+    const gap = 8;
     const width = tipBox.width;
     const height = tipBox.height;
-    const center = box.left + box.width / 2;
-    const x =
-      width + edge * 2 >= window.innerWidth
-        ? window.innerWidth / 2
-        : Math.min(Math.max(center, width / 2 + edge), window.innerWidth - width / 2 - edge);
-    const below = box.bottom + gap;
-    const above = box.top - height - gap;
-    const y =
-      below + height <= window.innerHeight - edge
-        ? below
-        : above >= edge
-          ? above
-          : Math.max(edge, Math.min(below, window.innerHeight - height - edge));
-    setPoint({ x, y });
+    const centerX = box.left + box.width / 2;
+    const centerY = box.top + box.height / 2;
+    const clamp = (value: number, margin: number, size: number) =>
+      Math.min(Math.max(value, margin), size - margin);
+    const clampX = (x: number) => Math.min(Math.max(x, edge), window.innerWidth - width - edge);
+    const clampY = (y: number) => Math.min(Math.max(y, edge), window.innerHeight - height - edge);
+    const at = (side: Side): Placed => {
+      if (side === 'below' || side === 'above') {
+        const x = clampX(centerX - width / 2);
+        const y = side === 'below' ? box.bottom + gap : box.top - height - gap;
+        return { x, y, side, arrow: clamp(centerX - x, Math.min(10, width / 2), width) };
+      }
+      const y = clampY(centerY - height / 2);
+      const x = side === 'right' ? box.right + gap : box.left - width - gap;
+      return { x, y, side, arrow: clamp(centerY - y, Math.min(10, height / 2), height) };
+    };
+    const fits = (p: Placed) =>
+      p.x >= edge - 0.5 &&
+      p.y >= edge - 0.5 &&
+      p.x + width <= window.innerWidth - edge + 0.5 &&
+      p.y + height <= window.innerHeight - edge + 0.5;
+    const others = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter(
+      (el) => !wrapper.current?.contains(el) && !el.contains(wrapper.current),
+    );
+    const covers = (p: Placed) =>
+      others.some((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left < p.x + width &&
+          r.right > p.x &&
+          r.top < p.y + height &&
+          r.bottom > p.y
+        );
+      });
+    const order: Side[] = ['below', 'above', 'right', 'left'];
+    const sides = placement ? [placement, ...order.filter((side) => side !== placement)] : order;
+    const options = sides.map(at);
+    const chosen = options.find((p) => fits(p) && !covers(p)) ?? options.find(fits) ?? options[0]!;
+    setPoint(chosen);
     setOpen(true);
-  }, [label]);
+  }, [label, placement]);
 
   useEffect(() => {
     if (!open) return;
@@ -116,9 +154,15 @@ export function Tooltip({
           className={styles.tip}
           aria-hidden={!open}
           data-open={open || undefined}
-          style={point ? { left: point.x, top: point.y } : undefined}
+          data-side={point?.side}
+          style={
+            point
+              ? { left: point.x, top: point.y, ['--arrow-pos' as string]: `${point.arrow}px` }
+              : undefined
+          }
         >
           {label}
+          <span className={styles.arrow} aria-hidden="true" />
         </span>,
         document.body,
       )}

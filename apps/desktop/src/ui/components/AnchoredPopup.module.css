@@ -1,0 +1,35 @@
+/* A banner look (same surface, shadow and radius as PopupBanner) that floats beside its target.
+   Fixed width, so typing or an error line never resizes it. */
+.popup {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-banner);
+  border-radius: var(--radius-control);
+  filter: var(--shadow-banner-drop);
+}
+
+/* A short pointer with a softly rounded tip (about half the bubble's corner radius) in the same fill, centred on the target; one shadow wraps both. */
+.arrow {
+  position: absolute;
+  left: var(--arrow-left, 50%);
+  width: 12px;
+  height: 6px;
+  background: var(--color-banner);
+  transform: translateX(-50%);
+}
+
+.popup[data-side='above'] .arrow {
+  bottom: -5px;
+  clip-path: path('M0 0 L3.88 3.88 Q6 6 8.12 3.88 L12 0 Z');
+}
+
+.popup[data-side='below'] .arrow {
+  top: -5px;
+  clip-path: path('M0 6 L3.88 2.12 Q6 0 8.12 2.12 L12 6 Z');
+}

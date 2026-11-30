@@ -67,6 +67,8 @@
   --shadow-overlay: 0 4px 16px #0000002e;
   --color-banner: #eef0f5;
   --shadow-banner: 0 6px 20px #0000003d, 0 1px 3px #0000002e;
+  /* The same shadow as a filter, for shapes with a pointer so the shadow wraps the pointer too. */
+  --shadow-banner-drop: drop-shadow(0 4px 8px #0000003d) drop-shadow(0 1px 2px #0000002e);
 }
 
 :root[data-theme='dark'] {
@@ -101,6 +103,7 @@
   --shadow-overlay: 0 4px 16px #00000080;
   --color-banner: #383b41;
   --shadow-banner: 0 6px 20px #000000a6, 0 1px 3px #00000080;
+  --shadow-banner-drop: drop-shadow(0 4px 8px #000000a6) drop-shadow(0 1px 2px #00000080);
 }
 
 * {
