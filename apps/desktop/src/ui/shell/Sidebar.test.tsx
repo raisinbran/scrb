@@ -139,7 +139,7 @@ describe('Sidebar footer buttons', () => {
     expect(rule('.iconButton')).toMatch(/text-decoration: none/);
     expect(rule('.iconButton')).toMatch(/box-shadow: none/);
     expect(css).toMatch(/\.iconButton:focus:not\(:focus-visible\)\s*\{\s*outline: none/);
-    expect(rule('.iconButton:hover')).toMatch(/--color-surface-hover/);
+    expect(rule('.iconButton:hover:where(:not(:disabled))')).toMatch(/--color-surface-hover/);
     expect(css).toMatch(
       /\.iconButton\[aria-current='page'\],\s*\.iconButton\[aria-expanded='true'\] \{[^}]*--color-surface-selected/,
     );
