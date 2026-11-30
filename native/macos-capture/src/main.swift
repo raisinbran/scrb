@@ -45,6 +45,7 @@ final class Track {
     var nextSample: Double?
     private var lastDropped: UInt64 = 0
     private var pendingMissing: (cause: String, frames: Double)?
+    private var clock = ChunkClock()
     var nextOpenReason = "start"
     var deviceRate = 0.0
     var converter: RateConverter?
@@ -100,7 +101,8 @@ final class Track {
             }
             if !writer.isOpen {
                 let tags = ["TRACK=\(name)", "SESSION=\(session.id)"]
-                let start = session.toSessionNs(host: slot.pointee.host)
+                let start = clock.start(hostNs: session.toSessionNs(host: slot.pointee.host), sampleTime: sampleTime,
+                                        rate: rate, continuous: nextOpenReason == "rollover")
                 deviceRate = rate
                 if !prepareConverter(rate: rate)
                     || !writer.open(startNs: start, rate: converter == nil ? Int(rate) : RateConverter.outputRate,
@@ -165,6 +167,7 @@ final class Track {
         nextOpenReason = "permission"
         nextHost = 0
         nextSample = nil
+        clock.reset()
         blocked = true
         mutex.unlock()
         say(["type": "event", "event": "permissionLost", "track": name])

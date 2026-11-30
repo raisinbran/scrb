@@ -122,6 +122,40 @@ final class OggOpusFile {
     }
 }
 
+/// Places chunks on the device sample clock. The host clock and the device clock differ by a few ppm, so a rollover
+/// chunk stamped from the host clock lands a few tens of microseconds off the previous chunk's end, and the steps add
+/// up over hours. While the device clock is continuous, a rollover chunk starts where the device's own frame count puts
+/// it, measured from the last anchor, so audio the device delivered without a skip leaves no step. Every other opening
+/// (start, pause, resume, device change, discontinuity, permission) anchors again on the host clock, as before. A skip
+/// of 2 ms or more splits the chunk upstream, and a smaller skip inside a chunk is still in the sample count, so a real
+/// loss stays a visible gap. Only the logged start changes; samples and their order are untouched.
+struct ChunkClock {
+    /// Beyond this distance from the host clock the anchor is not trusted and the host stamp is used again.
+    static let maxOffsetNs: Int64 = 1_000_000_000
+    private var anchorNs: Int64 = 0
+    private var anchorSample = 0.0
+    private var anchorRate = 0.0
+    private var anchored = false
+
+    mutating func reset() { anchored = false }
+
+    mutating func start(hostNs: Int64, sampleTime: Double?, rate: Double, continuous: Bool) -> Int64 {
+        if continuous, anchored, let sampleTime, rate == anchorRate {
+            let derived = anchorNs + Int64(((sampleTime - anchorSample) / rate * 1e9).rounded())
+            if abs(derived - hostNs) <= ChunkClock.maxOffsetNs { return derived }
+        }
+        if let sampleTime {
+            anchorNs = hostNs
+            anchorSample = sampleTime
+            anchorRate = rate
+            anchored = true
+        } else {
+            anchored = false
+        }
+        return hostNs
+    }
+}
+
 /// Writes one track's chunks and its `chunks.log`. See docs/plans/crash-safe-chunks.md.
 final class ChunkWriter {
     private let directory: String
