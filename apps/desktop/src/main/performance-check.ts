@@ -1,4 +1,5 @@
 import { readFile, mkdir, rm, access } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { ContractError, type PerformanceCheckSummary } from '@scrb/contracts';
@@ -133,6 +134,8 @@ export class PerformanceCheckService {
   }
 
   private async run(): Promise<PerformanceCheckSummary> {
+    // The guard is taken before the first await, so two quick calls cannot both start and a
+    // cancel during setup still lands.
     if (this.running)
       throw new ContractError({
         code: 'conflict',
@@ -143,17 +146,23 @@ export class PerformanceCheckService {
         code: 'conflict',
         message: 'Finish recording, processing and importing first, then check the computer.',
       });
-    const config = this.deps.configPath();
-    const workDir = path.join(os.tmpdir(), `scrb-performance-check-${process.pid}`);
-    const setup = config ? await readTimerSetup(config, workDir) : null;
-    if (!config || !setup)
-      throw new ContractError({
-        code: 'notFound',
-        message: 'This build has no speech tools or check clip to time yet.',
-      });
     const controller = new AbortController();
     this.running = controller;
+    const workDir = path.join(
+      os.tmpdir(),
+      `scrb-performance-check-${process.pid}-${randomBytes(4).toString('hex')}`,
+    );
+    const stopped = () =>
+      new ContractError({ code: 'conflict', message: 'The computer check was stopped.' });
     try {
+      const config = this.deps.configPath();
+      const setup = config ? await readTimerSetup(config, workDir) : null;
+      if (!config || !setup)
+        throw new ContractError({
+          code: 'notFound',
+          message: 'This build has no speech tools or check clip to time yet.',
+        });
+      if (controller.signal.aborted) throw stopped();
       await mkdir(workDir, { recursive: true });
       const timers = (this.deps.timers ?? createTimers)(setup);
       const result = await runAndSaveCheck(
@@ -168,13 +177,13 @@ export class PerformanceCheckService {
         await currentFingerprint(config),
         checkResultFile(this.deps.userData),
       );
-      if (!result)
+      if (!result) {
+        if (controller.signal.aborted) throw stopped();
         throw new ContractError({
-          code: controller.signal.aborted ? 'conflict' : 'internal',
-          message: controller.signal.aborted
-            ? 'The computer check was stopped.'
-            : 'The computer check could not save its result.',
+          code: 'internal',
+          message: 'The computer check could not save its result.',
         });
+      }
       this.deps.applied(result.choice);
       return summarize(result);
     } finally {

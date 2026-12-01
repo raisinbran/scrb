@@ -112,6 +112,25 @@ describe('PerformanceCheckService', () => {
     );
   });
 
+  it('refuses a second run fired in the same tick, and cancel during setup stops the run', async () => {
+    const { service, applied } = make();
+    const run = () => service.handlers['runPerformanceCheck']?.(undefined);
+    const outcomes = await Promise.allSettled([run(), run()]);
+    expect(outcomes.map((o) => o.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(
+      (outcomes.find((o) => o.status === 'rejected') as PromiseRejectedResult).reason,
+    ).toMatchObject({
+      code: 'conflict',
+    });
+    expect(applied).toHaveLength(1);
+
+    const second = make();
+    const pending = second.service.handlers['runPerformanceCheck']?.(undefined);
+    second.service.cancel(); // before the setup read has finished
+    await expect(pending).rejects.toMatchObject({ code: 'conflict' });
+    expect(second.applied).toHaveLength(0);
+  });
+
   it('refuses a second run while one is going, and cancel stops the first and saves nothing', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
