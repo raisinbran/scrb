@@ -1,0 +1,9 @@
+.banner {
+  composes: banner from './Banner.module.css';
+  flex: none;
+}
+
+.bar {
+  width: 16rem;
+  max-width: 100%;
+}

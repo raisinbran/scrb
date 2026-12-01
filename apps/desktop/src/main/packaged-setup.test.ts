@@ -10,6 +10,7 @@ import {
   toolFileName,
   listModelRows,
   listSummaryRow,
+  benchmarkClip,
   resolvePackagedSetup,
   resolveSummaryPaths,
   summaryPathsReader,
@@ -425,5 +426,47 @@ describe('summaryPathsReader', () => {
       }),
     );
     expect((await reader(false, config)()).modelPath).toBe(join(dir, 'models', SUMMARY_FILE));
+  });
+});
+
+describe('benchmarkClip', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'scrb-clip-'));
+    mkdirSync(join(dir, 'benchmark'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** An invented 16 kHz mono 16-bit WAV of the given length. */
+  function wav(seconds: number): Buffer {
+    const data = Buffer.alloc(seconds * 32000);
+    const head = Buffer.alloc(44);
+    head.write('RIFF', 0, 'ascii');
+    head.writeUInt32LE(36 + data.length, 4);
+    head.write('WAVEfmt ', 8, 'ascii');
+    head.writeUInt32LE(16, 16);
+    head.writeUInt16LE(1, 20);
+    head.writeUInt16LE(1, 22);
+    head.writeUInt32LE(16000, 24);
+    head.writeUInt32LE(32000, 28);
+    head.writeUInt16LE(2, 32);
+    head.writeUInt16LE(16, 34);
+    head.write('data', 36, 'ascii');
+    head.writeUInt32LE(data.length, 40);
+    return Buffer.concat([head, data]);
+  }
+
+  it('reads the length from the WAV header', async () => {
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), wav(30));
+    expect(await benchmarkClip(dir)).toEqual({
+      clip: join(dir, 'benchmark', 'clip.wav'),
+      seconds: 30,
+    });
+  });
+
+  it('is null when there is no clip or it is not a WAV', async () => {
+    expect(await benchmarkClip(dir)).toBeNull();
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), 'not audio');
+    expect(await benchmarkClip(dir)).toBeNull();
   });
 });

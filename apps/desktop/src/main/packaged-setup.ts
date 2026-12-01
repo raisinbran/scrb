@@ -227,6 +227,36 @@ export interface PackagedSetup {
 }
 
 /**
+ * Length in seconds of the bundled 16-bit PCM WAV benchmark clip, or null when the file is absent
+ * or not a WAV the check can use. Read from the header so the number can never disagree with the file.
+ */
+export async function benchmarkClip(
+  resourcesPath: string,
+): Promise<{ clip: string; seconds: number } | null> {
+  const clip = path.join(resourcesPath, 'benchmark', 'clip.wav');
+  try {
+    const head = await readFile(clip);
+    if (head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE')
+      return null;
+    let at = 12;
+    let byteRate = 0;
+    while (at + 8 <= head.length) {
+      const id = head.toString('ascii', at, at + 4);
+      const size = head.readUInt32LE(at + 4);
+      if (id === 'fmt ') byteRate = head.readUInt32LE(at + 16);
+      if (id === 'data') {
+        const seconds = byteRate > 0 ? Math.min(size, head.length - at - 8) / byteRate : 0;
+        return seconds > 0 ? { clip, seconds } : null;
+      }
+      at += 8 + size + (size % 2);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Packaged builds take every path from the bundle and the models folder, never from the
  * environment. Writes `final-pass.json` and `live.json` under `<userData>/config/` and returns
  * what is missing instead of falling back to the mock.
@@ -279,6 +309,8 @@ export async function resolvePackagedSetup(options: {
   const liveConfig = path.join(configDir, 'live.json');
   const large = paths['ggml-large-v3-turbo-q5_0.bin'];
   const vad = paths['ggml-silero-v6.2.0.bin'];
+  // Without the clip the computer check reports "nothing to time yet" and the fixed rule stays.
+  const benchmark = await benchmarkClip(resourcesPath);
   await writeFile(
     finalPassConfig,
     JSON.stringify({
@@ -295,6 +327,7 @@ export async function resolvePackagedSetup(options: {
         segmentation: paths['segmentation-model.int8.onnx'],
         embedding: paths['3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx'],
       },
+      ...(benchmark ? { benchmark } : {}),
     }),
   );
   await writeFile(
