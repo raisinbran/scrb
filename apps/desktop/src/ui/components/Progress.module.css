@@ -16,6 +16,17 @@
   transition: width 0.3s ease;
 }
 
+/* A soft light streak keeps moving across the filled part, so a slow job never looks frozen.
+   Every bar uses this one component, so every bar gets it. */
+.fill::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(90deg, transparent, var(--color-sheen), transparent);
+  transform: translateX(-100%);
+  animation: sheen 2s ease-in-out infinite;
+}
+
 /* No percentage yet: a short soft segment sweeps left to right, then starts over. It never
    reverses, so it reads as a bar being worked on, not a bouncing indicator. */
 .unknown {
@@ -35,6 +46,16 @@
   animation: sweep 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+.unknown::after {
+  display: none;
+}
+
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @keyframes sweep {
   from {
     transform: translateX(-100%);
@@ -49,5 +70,9 @@
     inset-inline-start: 0;
     width: 40%;
     animation: none;
+  }
+
+  .fill::after {
+    display: none;
   }
 }
