@@ -1,8 +1,0 @@
-### A-993 — 2026-12-01 — Codex — PR 385 jsdom lock-generation attempts
-
-- **Agent:** Codex (GPT-6, Codex Desktop on Regiurn Windows; effort unavailable)
-- **What failed:** During dependency-resolution work, I staged the PR lockfile in scratch by decoding wrapped base64 chunks before stripping line breaks, creating invalid scratch JSON. I started online lock-generation attempts without surfacing the returned terminal session IDs, leaving two Node 22 processes running; a process-inspection call was denied, and the first guarded stop found one process had already exited. A separate tool call also shadowed the command-tool object and failed before running. No malformed lockfile or source change was published.
-- **Evidence:** JSON parsing failed in the scratch lockfile; the two Node 22 processes were identified by their process IDs, executable path, and start times and stopped. The offline retry returned ENOTCACHED for jsdom. The later network-approved npm lock-only install completed successfully, followed by a clean scratch npm ci and root/desktop resolution check.
-- **Agent-controlled cause:** I did not normalize the encoded payload before chunking, failed to capture the command session IDs, and failed to inspect the nested tool namespace before shadowing its name.
-- **Impact:** Extra setup attempts and delay. No PR files were changed until a valid npm-generated lockfile and clean dependency install were confirmed.
-- **Correction / remaining risk:** Rebuilt the scratch lock from whitespace-stripped base64, ran npm 10.9.9 with Node 22.23.4 under approved registry access, and confirmed both the root and desktop resolve jsdom 31.0.1 from one root installation. Exact-head CI is queued; independent re-review remains required.
