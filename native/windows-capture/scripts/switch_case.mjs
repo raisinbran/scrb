@@ -231,10 +231,14 @@ try {
       noSequenceHole: rows.every((row, index) => row.seq === index),
       noOverlapOver2ms: rows.every((row) => row.gapBeforeMs === null || row.gapBeforeMs >= -2),
       everyChunkDecodes: rows.every((row) => row.decodes),
+      sourceReasonConsistent:
+        track !== 'meeting' ||
+        (rows.some((row) => row.openReason === 'sourceChanged') &&
+          rows.every((row) => row.openReason !== 'source' && row.closeReason !== 'source')),
       hasResumeChunk: rows.some((row) => row.openReason === 'resume'),
       partFiles: readdirSync(folder).filter((name) => name.endsWith('.part')).length,
     };
-    const reason = track === 'meeting' ? 'source' : 'deviceChanged';
+    const reason = track === 'meeting' ? 'sourceChanged' : 'deviceChanged';
     const measured = switches.filter((item) => item.track === track && item.measuredGap);
     const boundaries = rows.filter((row) => row.openReason === reason);
     measured.forEach((item, index) => {
@@ -254,6 +258,7 @@ try {
         report.tracks[track].noSequenceHole &&
         report.tracks[track].noOverlapOver2ms &&
         report.tracks[track].everyChunkDecodes &&
+        report.tracks[track].sourceReasonConsistent &&
         report.tracks[track].partFiles === 0,
     ),
     sameValueDidNotSplitAChunk: chunksBeforeSame === chunksAfterSame,

@@ -573,7 +573,7 @@ void Session::DoSelectSource(const Command& cmd) {
     s.spec = nextSpec;
     followApp_ = nextFollowApp;
     WatchTarget(pid);
-    if (OpenMeeting("source", true)) {
+    if (OpenMeeting("sourceChanged", true)) {
         s.needReopen = false;
         s.firstFailNs = 0;
         s.nextRetryNs = 0;
@@ -585,7 +585,7 @@ void Session::DoSelectSource(const Command& cmd) {
     followApp_ = previousFollowApp;
     WatchTarget(previousTargetPid);
     s.track->Post([source = sourceName(previous, previousFollowApp)](TrackPipeline& p) { p.OnSourceChanged(source); });
-    if (OpenMeeting("source", true)) {
+    if (OpenMeeting("sourceChanged", true)) {
         s.needReopen = false;
         s.firstFailNs = 0;
         s.nextRetryNs = 0;
