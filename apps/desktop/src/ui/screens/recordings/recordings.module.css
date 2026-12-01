@@ -9,17 +9,52 @@
   font-size: var(--text-sm);
 }
 
-/* A 2px bar along the bottom edge of the banner. */
-.slimBar {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
+/* The text and the row stack in one box, so the banner is as wide as the wider of the two rather
+   than both side by side. */
+.processingContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: stretch;
+  min-width: 0;
 }
 
-.slimBar [role='progressbar'],
-.slimBar [role='progressbar'] > div {
-  height: 2px;
-  border-radius: 0;
+/* Left aligned, so the title and the bar below share one left edge. */
+.processingContent > p {
+  margin: 0;
+  text-align: start;
+  text-wrap: wrap;
+}
+
+/* One row: the bar, then the percent and the time left. Percent and time have fixed widths and
+   tabular numbers, and the row has a fixed height, so updates move nothing. */
+.processingRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.processingBar {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 136px;
+}
+
+.processingPercent {
+  flex: none;
+  min-width: 6ch;
+  font-weight: 600;
+  text-align: end;
+}
+
+.processingEta {
+  flex: none;
+  min-width: 16ch;
+  color: var(--color-text-muted);
+  text-align: start;
 }
 
 .srOnly {

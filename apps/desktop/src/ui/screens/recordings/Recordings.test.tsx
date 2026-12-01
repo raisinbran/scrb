@@ -249,7 +249,7 @@ describe('Recordings', () => {
       );
       const bar = screen.getByRole('progressbar', { name: 'Final transcript processing' });
       expect(bar.getAttribute('aria-valuenow')).toBe('60');
-      expect(screen.getByText('Working out who spoke...')).toBeTruthy();
+      expect(screen.getAllByText('Working out who spoke...').length).toBeGreaterThan(0);
     });
 
     it('shows a small progress bar under a processing meeting in the list', async () => {
@@ -303,11 +303,12 @@ describe('Recordings', () => {
       expect(value()).toBe('90');
       await report('transcribing', 0.2, A);
       expect(value()).toBe('90');
-      expect(screen.getByText('Working out who spoke...')).toBeTruthy();
+      expect(screen.getAllByText('Working out who spoke...').length).toBeGreaterThan(0);
       await report('diarizing', 0.9, A);
       expect(value()).toBe('90');
       await report('diarizing', 0.99, A);
       expect(value()).toBe('99');
+      expect(screen.getByText('99.0%')).toBeTruthy();
       await report('diarizing', 0.95, A);
       expect(value()).toBe('99');
       await report('queued', 0, B);
@@ -315,7 +316,7 @@ describe('Recordings', () => {
       // A late report from the older pass must not undo the newer one.
       await report('finishing', 1, A);
       expect(value()).toBe('0');
-      expect(screen.getByText('Waiting to start...')).toBeTruthy();
+      expect(screen.getAllByText('Waiting to start...').length).toBeGreaterThan(0);
     });
 
     it('other meetings progress does not touch this banner', async () => {
@@ -465,9 +466,9 @@ describe('Recordings', () => {
       expect(bannerCss.match(/\.processingBanner \{([^}]*)\}/)?.[1]).toMatch(
         /font-size: var\(--text-sm\)/,
       );
-      expect(bannerCss.match(/\.slimBar \[role='progressbar'\],[^{]*\{([^}]*)\}/)?.[1]).toMatch(
-        /height: 2px/,
-      );
+      // The bar is the standard 6px Progress, in the flow under the text; no 2px override.
+      expect(bannerCss).not.toMatch(/slimBar/);
+      expect(bannerCss.match(/\.processingPercent \{([^}]*)\}/)?.[1]).toMatch(/min-width/);
       expect(popupCss.match(/\.stack \{([^}]*)\}/)?.[1]).toMatch(/composes: stack from/);
       expect(progressCss.match(/\.track \{([^}]*)\}/)?.[1]).toMatch(/width: 100%/);
     });

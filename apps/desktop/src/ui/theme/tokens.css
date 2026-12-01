@@ -50,6 +50,7 @@
   --color-control: #e0e3e8;
   --color-control-hover: #e2e5ea;
   --color-progress-track: #8a909a;
+  --color-on-track: #1f2328;
   --color-sheen: #ffffff33;
   --color-line-current: #e8e9f8;
   --color-text: #1f2328;
@@ -87,6 +88,7 @@
   --color-control: #1b1c20;
   --color-control-hover: #27292d;
   --color-progress-track: #80858f;
+  --color-on-track: #16171a;
   --color-sheen: #ffffff33;
   --color-line-current: #343650;
   --color-text: #f2f3f5;
