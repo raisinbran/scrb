@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -50,16 +50,18 @@ export interface Measurements {
   live: LiveRun[];
   final: WhisperRun[];
   sherpa: SherpaRun[];
-  /** True only when the very first probe did not finish inside its budget. */
+  /** True only when the very first probe did not finish inside its budget; other fields are then ignored. */
   stage1TimedOut: boolean;
 }
 
 /** What the check decided. A missing field means "no measurement; use the fixed rule". */
 export interface CheckChoice {
   live?: boolean;
+  /** Threads and GPU measured for the baseline live model. */
   liveThreads?: number;
   liveGpu?: boolean;
-  liveModel?: 'baseline' | 'accurate';
+  /** Set only when the accurate live model was timed and passed; its own measured settings. */
+  accurate?: { threads: number; gpu: boolean };
   finalThreads?: number;
   finalGpu?: boolean;
   sherpaThreads?: number;
@@ -108,23 +110,23 @@ export function decideChoice(m: Measurements): CheckChoice {
   const sherpa = best(m.sherpa);
   if (sherpa) choice.sherpaThreads = sherpa.threads;
 
-  // Live: the accurate model is eligible only if its own two-stream run passes; otherwise the
-  // baseline model decides. A borderline result (above the limit) turns live off.
+  // Live settings belong to the model they were timed with, so each model keeps its own. Live is
+  // switched off only when the baseline model was measured and failed; if it was never measured
+  // (unfinished stage), `live` stays unset and the fixed rule applies.
   const passing = (model: 'baseline' | 'accurate') =>
     bestWithGpu(
       m.live.filter((r) => r.model === model && usable(r.rtf) && r.rtf <= LIVE_RTF_LIMIT),
     );
-  const accurate = passing('accurate');
   const baseline = passing('baseline');
-  const live = accurate ?? baseline;
-  if (live) {
+  const accurate = passing('accurate');
+  if (baseline) {
     choice.live = true;
-    choice.liveThreads = live.threads;
-    choice.liveGpu = live.useGpu;
-    choice.liveModel = accurate ? 'accurate' : 'baseline';
-  } else if (m.live.some((r) => usable(r.rtf))) {
+    choice.liveThreads = baseline.threads;
+    choice.liveGpu = baseline.useGpu;
+  } else if (m.live.some((r) => r.model === 'baseline' && usable(r.rtf))) {
     choice.live = false;
   }
+  if (accurate) choice.accurate = { threads: accurate.threads, gpu: accurate.useGpu };
   return choice;
 }
 
@@ -145,19 +147,43 @@ const isInt = (v: unknown, lo: number, hi: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
-/** Keeps only valid fields of a stored choice; anything else is dropped, never trusted. */
-export function parseChoice(raw: unknown): CheckChoice {
-  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+/** Null when any field is present but invalid: a partly trusted result is worse than none. */
+export function parseChoice(raw: unknown): CheckChoice | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
   const c: CheckChoice = {};
-  if (isBool(r['live'])) c.live = r['live'];
-  if (isInt(r['liveThreads'], 1, 64)) c.liveThreads = r['liveThreads'];
-  if (isBool(r['liveGpu'])) c.liveGpu = r['liveGpu'];
-  if (r['liveModel'] === 'baseline' || r['liveModel'] === 'accurate') c.liveModel = r['liveModel'];
-  if (isInt(r['finalThreads'], 1, 64)) c.finalThreads = r['finalThreads'];
-  if (isBool(r['finalGpu'])) c.finalGpu = r['finalGpu'];
-  if (isInt(r['sherpaThreads'], 1, 64)) c.sherpaThreads = r['sherpaThreads'];
-  if (isBool(r['slow'])) c.slow = r['slow'];
-  return c;
+  const field = <T>(key: string, ok: (v: unknown) => v is T, set: (v: T) => void): boolean => {
+    if (r[key] === undefined) return true;
+    if (!ok(r[key])) return false;
+    set(r[key]);
+    return true;
+  };
+  const accurate = (v: unknown): v is { threads: number; gpu: boolean } => {
+    const a = v as Record<string, unknown> | null;
+    return !!a && typeof a === 'object' && isInt(a['threads'], 1, 64) && isBool(a['gpu']);
+  };
+  const ok =
+    field('live', isBool, (v) => (c.live = v)) &&
+    field(
+      'liveThreads',
+      (v): v is number => isInt(v, 1, 64),
+      (v) => (c.liveThreads = v),
+    ) &&
+    field('liveGpu', isBool, (v) => (c.liveGpu = v)) &&
+    field('accurate', accurate, (v) => (c.accurate = { threads: v.threads, gpu: v.gpu })) &&
+    field(
+      'finalThreads',
+      (v): v is number => isInt(v, 1, 64),
+      (v) => (c.finalThreads = v),
+    ) &&
+    field('finalGpu', isBool, (v) => (c.finalGpu = v)) &&
+    field(
+      'sherpaThreads',
+      (v): v is number => isInt(v, 1, 64),
+      (v) => (c.sherpaThreads = v),
+    ) &&
+    field('slow', isBool, (v) => (c.slow = v));
+  return ok ? c : null;
 }
 
 /** Null for a missing, damaged, other-version or stale (fingerprint mismatch) file. */
@@ -171,12 +197,9 @@ export async function readCheckResult(
     const r = raw as Record<string, unknown>;
     if (r['version'] !== CHECK_VERSION || r['fingerprint'] !== fingerprint) return null;
     if (typeof r['checkedAt'] !== 'string' || Number.isNaN(Date.parse(r['checkedAt']))) return null;
-    return {
-      version: CHECK_VERSION,
-      fingerprint,
-      checkedAt: r['checkedAt'],
-      choice: parseChoice(r['choice']),
-    };
+    const choice = parseChoice(r['choice']);
+    if (!choice) return null;
+    return { version: CHECK_VERSION, fingerprint, checkedAt: r['checkedAt'], choice };
   } catch {
     return null;
   }
@@ -184,7 +207,8 @@ export async function readCheckResult(
 
 export async function writeCheckResult(file: string, result: CheckResult): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
+  // A unique name, so a first-launch run and a Settings re-run cannot clobber each other.
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, JSON.stringify(result, null, 2), 'utf8');
   await rename(tmp, file);
 }

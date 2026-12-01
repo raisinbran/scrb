@@ -50,24 +50,37 @@ describe('decideChoice', () => {
     expect(c.finalThreads).toBe(4);
   });
 
-  it('turns live on at the limit and off just above it (borderline takes the lower setting)', () => {
+  it('turns live on at the limit and off just above it (the limit is inclusive; a result just above it takes the lower setting)', () => {
     const run = (rtf: number) =>
       decideChoice({ ...empty, live: [{ model: 'baseline', useGpu: false, threads: 4, rtf }] });
     expect(run(0.4).live).toBe(true);
     expect(run(0.41).live).toBe(false);
   });
 
-  it('chooses the accurate live model only when its own run passes', () => {
+  it('keeps baseline and accurate live settings separate', () => {
     const base = { model: 'baseline' as const, useGpu: false, threads: 4, rtf: 0.3 };
     expect(
-      decideChoice({ ...empty, live: [base, { ...base, model: 'accurate', rtf: 0.5 }] }).liveModel,
-    ).toBe('baseline');
+      decideChoice({ ...empty, live: [base, { ...base, model: 'accurate', rtf: 0.5 }] }),
+    ).toEqual({
+      live: true,
+      liveThreads: 4,
+      liveGpu: false,
+    });
     expect(
       decideChoice({
         ...empty,
-        live: [base, { ...base, model: 'accurate', useGpu: true, rtf: 0.2 }],
+        live: [base, { ...base, model: 'accurate', useGpu: true, threads: 8, rtf: 0.2 }],
       }),
-    ).toMatchObject({ liveModel: 'accurate', liveGpu: true, live: true });
+    ).toEqual({ live: true, liveThreads: 4, liveGpu: false, accurate: { threads: 8, gpu: true } });
+  });
+
+  it('does not turn live off from an accurate-only failing run (baseline never measured)', () => {
+    expect(
+      decideChoice({
+        ...empty,
+        live: [{ model: 'accurate', useGpu: false, threads: 4, rtf: 0.9 }],
+      }),
+    ).toEqual({});
   });
 
   it('a timeout in stage 1 means slow with live off', () => {
@@ -117,15 +130,24 @@ describe('resolvePerformance with a check', () => {
       finalGpu: true,
       live: true,
       liveGpu: true,
-      liveModel: 'accurate',
+      accurate: { threads: 8, gpu: true },
     });
     expect(p).toEqual({ live: false, liveThreads: 2, finalThreads: 4 });
   });
 
-  it('the accurate live model is for Best quality only', () => {
-    const c = { live: true, liveModel: 'accurate' as const, liveGpu: true };
-    expect(resolvePerformance('balanced', hw, c).liveModel).toBe('baseline');
-    expect(resolvePerformance('accurate', hw, c).liveModel).toBe('accurate');
+  it('the accurate live model is for Best quality only, with its own measured settings', () => {
+    const c = { live: true, liveThreads: 3, liveGpu: false, accurate: { threads: 7, gpu: true } };
+    const balanced = resolvePerformance('balanced', hw, c);
+    expect(balanced).toMatchObject({ liveThreads: 3, liveGpu: false });
+    expect(balanced.liveModel).toBeUndefined();
+    expect(resolvePerformance('accurate', hw, c)).toMatchObject({
+      liveModel: 'accurate',
+      liveThreads: 7,
+      liveGpu: true,
+    });
+    expect(
+      resolvePerformance('balanced', hw, { accurate: { threads: 7, gpu: true } }).liveModel,
+    ).toBeUndefined();
   });
 
   it('a slow or live-off result keeps live off for every preset', () => {
@@ -179,18 +201,36 @@ describe('result file', () => {
     expect(await readCheckResult(bad, id)).toBeNull();
   });
 
-  it('drops invalid stored fields instead of trusting them', async () => {
-    const file = path.join(await tmp(), 'c.json');
+  it('discards the whole result when any stored field is invalid or the shape is wrong', async () => {
+    const dir = await tmp();
     const id = fingerprintOf(fp);
-    await writeFile(
-      file,
-      JSON.stringify({
-        version: CHECK_VERSION,
-        fingerprint: id,
-        checkedAt: '2026-12-01T00:00:00Z',
-        choice: { finalThreads: 'many', liveThreads: 999, sherpaThreads: 3, liveModel: 'huge' },
-      }),
-    );
-    expect((await readCheckResult(file, id))?.choice).toEqual({ sherpaThreads: 3 });
+    const at = '2026-12-01T00:00:00Z';
+    const cases: unknown[] = [
+      { choice: { finalThreads: 'many', sherpaThreads: 3 } },
+      { choice: { liveThreads: 999 } },
+      { choice: { accurate: { threads: 4 } } },
+      { choice: null },
+      { choice: [] },
+      {},
+      { checkedAt: 'not a date', choice: {} },
+    ];
+    for (const [n, extra] of cases.entries()) {
+      const file = path.join(dir, `c${n}.json`);
+      await writeFile(
+        file,
+        JSON.stringify({
+          version: CHECK_VERSION,
+          fingerprint: id,
+          checkedAt: at,
+          ...(extra as object),
+        }),
+      );
+      expect(await readCheckResult(file, id)).toBeNull();
+    }
+    const nul = path.join(dir, 'null.json');
+    await writeFile(nul, 'null');
+    expect(await readCheckResult(nul, id)).toBeNull();
+    await writeFile(nul, '[]');
+    expect(await readCheckResult(nul, id)).toBeNull();
   });
 });

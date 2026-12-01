@@ -34,7 +34,11 @@ export function resolvePerformance(
 
 const whole = (n: number) => clamp(n, 2, 8);
 
-/** Measured values replace the fixed numbers; fields the check lacks keep the fixed rule. */
+/**
+ * Measured values replace the fixed numbers; fields the check lacks keep the fixed rule. The check
+ * can only lower live text (off), never raise it: Fast stays off, and turning live on for a PC the
+ * fixed rule left off is out of scope for this slice.
+ */
 function applyCheck(
   quality: TranscriptionQuality,
   base: PerformancePlan,
@@ -53,8 +57,12 @@ function applyCheck(
       if (c.liveThreads !== undefined) plan.liveThreads = whole(c.liveThreads);
       if (c.liveGpu !== undefined) plan.liveGpu = c.liveGpu;
       // The accurate live model is only for Best quality, never a surprise upgrade for Balanced.
-      if (c.liveModel !== undefined)
-        plan.liveModel = quality === 'accurate' ? c.liveModel : 'baseline';
+      // It takes its own measured threads and GPU flag, never the baseline model's.
+      if (quality === 'accurate' && c.accurate) {
+        plan.liveModel = 'accurate';
+        plan.liveThreads = whole(c.accurate.threads);
+        plan.liveGpu = c.accurate.gpu;
+      }
     }
   }
   // A PC the check called too slow never keeps live text on.
