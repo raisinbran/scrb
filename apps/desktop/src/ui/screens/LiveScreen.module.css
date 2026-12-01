@@ -231,6 +231,15 @@ button:disabled {
   transition: transform 100ms linear;
 }
 
+/* Everything below the header card. The notice slots live in here, not beside the cards, so they
+   are not flex items of the page and add no card gap; the page keeps its one standard gap. */
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* Notices float over the top of the transcript, so they never push it down. */
 .alertsSlot {
   position: relative;
@@ -298,11 +307,6 @@ button:disabled {
 /* Tonal preview: Live is one content card on the page tone, like every screen without a list. */
 .headCard {
   display: contents;
-}
-
-/* Tonal: the zero-height notice slot is a flex item, so it would add a second gap between the cards. */
-:global([data-design='tonal']) .alertsSlot {
-  margin-block-start: calc(-1 * var(--space-card-gap));
 }
 
 /* Tonal: the page tone shows between two cards. The header card holds the title, controls, pickers

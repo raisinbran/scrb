@@ -683,19 +683,20 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
           />
         </div>
       </div>
-      <PopupLayer>
-        {error && error !== dismissedError && (
-          <PopupBanner
-            role="alert"
-            level="warning"
-            dismissLabel="Dismiss notice"
-            onDismiss={() => setDismissedError(error)}
-          >
-            {error}
-          </PopupBanner>
-        )}
-      </PopupLayer>
       <div ref={frameElement} className={styles.frame}>
+        <PopupLayer>
+          {error && error !== dismissedError && (
+            <PopupBanner
+              role="alert"
+              level="warning"
+              dismissLabel="Dismiss notice"
+              onDismiss={() => setDismissedError(error)}
+            >
+              {error}
+            </PopupBanner>
+          )}
+        </PopupLayer>
+
         <div
           ref={scrollRef}
           className={styles.scroller}

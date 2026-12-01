@@ -166,63 +166,65 @@ export function LiveScreen() {
           <LevelMeters active={status === 'recording'} />
         </div>
       </div>
-      <div className={styles.alertsSlot}>
-        <LiveAlerts
-          health={health}
-          lag={lag}
-          active={active}
-          device={device}
-          error={error}
-          onUseDevice={(chosen) => {
-            if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
-            setDevice(null);
-          }}
-          onDismissDevice={() => setDevice(null)}
-        >
-          <PrivacyBanner />
-          <TeachingToast />
-        </LiveAlerts>
-      </div>
-      {status === 'idle' && lastMeetingId && (
+      <div className={styles.body}>
         <div className={styles.alertsSlot}>
-          <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+          <LiveAlerts
+            health={health}
+            lag={lag}
+            active={active}
+            device={device}
+            error={error}
+            onUseDevice={(chosen) => {
+              if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
+              setDevice(null);
+            }}
+            onDismissDevice={() => setDevice(null)}
+          >
+            <PrivacyBanner />
+            <TeachingToast />
+          </LiveAlerts>
         </div>
-      )}
-      {meetingId ? (
-        <TranscriptView
-          key={meetingId}
-          ref={transcriptRef}
-          meetingId={meetingId}
-          fontPx={fontPx ?? 15}
-          onFontChange={changeFont}
-        />
-      ) : (
-        <div className={styles.idle}>
-          <p className={styles.idleTitle}>
-            {models.missing
-              ? 'Models needed'
-              : models.restartNeeded
-                ? 'Restarting'
-                : models.setup !== 'ready'
-                  ? 'Checking setup'
-                  : setupBlocked
-                    ? 'Cannot record yet'
-                    : 'Ready to record'}
-          </p>
-          <p className={styles.idleBody}>
-            {models.missing
-              ? `Scribe needs to download its speech models (${formatFileSize(models.bytes)}) before it can record.`
-              : models.startBlockedReason
-                ? `${models.startBlockedReason}.`
-                : (setupBlocked ?? 'Choose your sources, then press Start.')}
-          </p>
-          {models.missing && (
-            <button type="button" className={styles.button} onClick={openModels}>
-              Download models
-            </button>
-          )}
-        </div>
-      )}
+        {status === 'idle' && lastMeetingId && (
+          <div className={styles.alertsSlot}>
+            <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+          </div>
+        )}
+        {meetingId ? (
+          <TranscriptView
+            key={meetingId}
+            ref={transcriptRef}
+            meetingId={meetingId}
+            fontPx={fontPx ?? 15}
+            onFontChange={changeFont}
+          />
+        ) : (
+          <div className={styles.idle}>
+            <p className={styles.idleTitle}>
+              {models.missing
+                ? 'Models needed'
+                : models.restartNeeded
+                  ? 'Restarting'
+                  : models.setup !== 'ready'
+                    ? 'Checking setup'
+                    : setupBlocked
+                      ? 'Cannot record yet'
+                      : 'Ready to record'}
+            </p>
+            <p className={styles.idleBody}>
+              {models.missing
+                ? `Scribe needs to download its speech models (${formatFileSize(models.bytes)}) before it can record.`
+                : models.startBlockedReason
+                  ? `${models.startBlockedReason}.`
+                  : (setupBlocked ?? 'Choose your sources, then press Start.')}
+            </p>
+            {models.missing && (
+              <button type="button" className={styles.button} onClick={openModels}>
+                Download models
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
