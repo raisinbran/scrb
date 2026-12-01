@@ -66,13 +66,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fill::after {
-    display: none;
-  }
-
   .unknown {
     inset-inline-start: 0;
     width: 40%;
     animation: none;
+  }
+
+  .fill::after {
+    display: none;
   }
 }
