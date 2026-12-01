@@ -56,13 +56,9 @@ function applyCheck(
     if (plan.live) {
       if (c.liveThreads !== undefined) plan.liveThreads = whole(c.liveThreads);
       if (c.liveGpu !== undefined) plan.liveGpu = c.liveGpu;
-      // The accurate live model is only for Best quality, never a surprise upgrade for Balanced.
-      // It takes its own measured threads and GPU flag, never the baseline model's.
-      if (quality === 'accurate' && c.accurate) {
-        plan.liveModel = 'accurate';
-        plan.liveThreads = whole(c.accurate.threads);
-        plan.liveGpu = c.accurate.gpu;
-      }
+      // The accurate live model's measured settings (`c.accurate`) are deliberately not applied
+      // yet: nothing swaps the live model file, so they would land on the baseline model, a
+      // combination that was never timed. The slice that wires the model swap applies them.
     }
   }
   // A PC the check called too slow never keeps live text on.

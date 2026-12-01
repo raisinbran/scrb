@@ -135,19 +135,13 @@ describe('resolvePerformance with a check', () => {
     expect(p).toEqual({ live: false, liveThreads: 2, finalThreads: 4 });
   });
 
-  it('the accurate live model is for Best quality only, with its own measured settings', () => {
+  it('does not apply the accurate live model settings until the model swap exists', () => {
     const c = { live: true, liveThreads: 3, liveGpu: false, accurate: { threads: 7, gpu: true } };
-    const balanced = resolvePerformance('balanced', hw, c);
-    expect(balanced).toMatchObject({ liveThreads: 3, liveGpu: false });
-    expect(balanced.liveModel).toBeUndefined();
-    expect(resolvePerformance('accurate', hw, c)).toMatchObject({
-      liveModel: 'accurate',
-      liveThreads: 7,
-      liveGpu: true,
-    });
-    expect(
-      resolvePerformance('balanced', hw, { accurate: { threads: 7, gpu: true } }).liveModel,
-    ).toBeUndefined();
+    for (const q of ['balanced', 'accurate'] as const) {
+      const p = resolvePerformance(q, hw, c);
+      expect(p).toMatchObject({ liveThreads: 3, liveGpu: false });
+      expect(p.liveModel).toBeUndefined();
+    }
   });
 
   it('a slow or live-off result keeps live off for every preset', () => {
