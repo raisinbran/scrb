@@ -10,6 +10,7 @@ import {
   createSettingsHandlers,
   recommendQuality,
   resolvePerformance,
+  type CheckChoice,
   FinalPassQueue,
   resumeFinalPasses,
   needsPrivacyBanner,
@@ -26,6 +27,7 @@ import type { CallHandlers } from './dispatch.ts';
 import { createMeetingHandlers, publishEdit, readSummaryState } from './meetings.ts';
 import { PlaybackMedia } from './playback-media.ts';
 import { RecordingController, recoverInterrupted } from './recording.ts';
+import { loadCheckChoice } from './performance-profile.ts';
 import { applyLivePerformance, readLiveSetup, readWhisperOverride } from './live-feed.ts';
 import { ImportCoordinator } from './imports.ts';
 import { createExportHandlers, ExportRefused } from './export.ts';
@@ -172,7 +174,10 @@ export async function openBackend(
       console.info(
         `[development] Saved synthetic location US/${syntheticLocation} to test library.`,
       );
-    const plan = () => resolvePerformance(settings.getSettings().transcriptionQuality, hardware);
+    // Set once the final-pass config path is known; a stale or missing result stays null.
+    let checkChoice: CheckChoice | null = null;
+    const plan = () =>
+      resolvePerformance(settings.getSettings().transcriptionQuality, hardware, checkChoice);
     const modelGate = new LargeModelGate();
     // Recording always wins: a recording that starts stops any running summary.
     const engine: SummaryEngine = {
@@ -290,6 +295,7 @@ export async function openBackend(
     const finalPassConfig = packaged
       ? (packaged.finalPassConfig ?? undefined)
       : process.env['SCRB_FINAL_PASS_CONFIG'];
+    checkChoice = await loadCheckChoice(userData, finalPassConfig).catch(() => null);
     finalPasses =
       helper && finalPassConfig
         ? new FinalPassQueue(
@@ -305,6 +311,13 @@ export async function openBackend(
                   audio.echoCancellation &&
                   !audio.bypassSystemInputProcessing
                 );
+              },
+              () => {
+                const { finalGpu, sherpaThreads } = plan();
+                return {
+                  ...(finalGpu === undefined ? {} : { useGpu: finalGpu }),
+                  ...(sherpaThreads === undefined ? {} : { sherpaThreads }),
+                };
               },
             ),
             modelGate,

@@ -76,6 +76,8 @@ export interface FinalPassOptions {
   /** Scratch space; removed when the pass ends. */
   workDir: string;
   threads?: number;
+  /** Threads for the speaker tool (sherpa); defaults to `threads`. */
+  sherpaThreads?: number;
   useGpu?: boolean;
   language?: string;
   vocabularyHint?: string;
@@ -189,7 +191,9 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     const diarizeStart = Date.now();
     const meeting = results.find((r) => r.kind === 'meeting');
     const speakers = meeting
-      ? await diarizeTrack(o, meeting.wavPath, threads, (f) => report('diarizing', f))
+      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, (f) =>
+          report('diarizing', f),
+        )
       : { spans: [], speakers: [] };
     if (meeting && 'diagnostics' in speakers) {
       o.onDiagnostics?.({
@@ -213,7 +217,14 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
       if (o.micEdited) console.warn('mic separation skipped: mic voices carry user edits');
       else {
         const micStart = Date.now();
-        mic = await separateMic(o, micTrack, meeting?.words ?? [], speakers, echoAudio, threads);
+        mic = await separateMic(
+          o,
+          micTrack,
+          meeting?.words ?? [],
+          speakers,
+          echoAudio,
+          o.sherpaThreads ?? threads,
+        );
         diarizeMsMic = Date.now() - micStart;
       }
     }
