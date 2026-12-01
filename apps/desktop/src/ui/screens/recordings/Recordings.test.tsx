@@ -308,6 +308,7 @@ describe('Recordings', () => {
       expect(value()).toBe('90');
       await report('diarizing', 0.99, A);
       expect(value()).toBe('99');
+      expect(screen.getByText('99.0%')).toBeTruthy();
       await report('diarizing', 0.95, A);
       expect(value()).toBe('99');
       await report('queued', 0, B);
@@ -465,9 +466,9 @@ describe('Recordings', () => {
       expect(bannerCss.match(/\.processingBanner \{([^}]*)\}/)?.[1]).toMatch(
         /font-size: var\(--text-sm\)/,
       );
-      expect(bannerCss.match(/\.slimBar \[role='progressbar'\],[^{]*\{([^}]*)\}/)?.[1]).toMatch(
-        /height: 2px/,
-      );
+      // The bar is the standard 6px Progress, in the flow under the text; no 2px override.
+      expect(bannerCss).not.toMatch(/slimBar/);
+      expect(bannerCss.match(/\.processingPercent \{([^}]*)\}/)?.[1]).toMatch(/min-width/);
       expect(popupCss.match(/\.stack \{([^}]*)\}/)?.[1]).toMatch(/composes: stack from/);
       expect(progressCss.match(/\.track \{([^}]*)\}/)?.[1]).toMatch(/width: 100%/);
     });

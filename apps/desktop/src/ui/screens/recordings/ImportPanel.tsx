@@ -6,6 +6,7 @@ import { Modal } from './Modal.tsx';
 import { useImports, type ImportEntry } from './import-tracker.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import { Progress } from '../../components/Progress.tsx';
+import { formatPercent } from '../../lib/progress-format.ts';
 import styles from './recordings.module.css';
 
 interface ImportDialogProps {
@@ -117,7 +118,9 @@ function ImportRow({ entry, onOpen }: { entry: ImportEntry; onOpen(id: string): 
         {entry.state === 'running' && (
           <>
             <span className={styles.muted}>
-              {entry.cancelling ? 'Cancelling…' : IMPORT_STAGE_LABELS[entry.stage]}
+              {entry.cancelling
+                ? 'Cancelling…'
+                : `${IMPORT_STAGE_LABELS[entry.stage]} · ${formatPercent(entry.fraction)}`}
             </span>
             <Progress label={`Importing ${entry.fileName}`} fraction={entry.fraction} />
           </>

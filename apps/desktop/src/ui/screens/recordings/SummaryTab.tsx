@@ -31,6 +31,7 @@ import {
   isUnfinished,
 } from './labels.ts';
 import { Progress } from '../../components/Progress.tsx';
+import { formatPercent } from '../../lib/progress-format.ts';
 import styles from './recordings.module.css';
 
 const loadSetupStatus = (backend: Backend) => backend.call('getSetupStatus');
@@ -541,6 +542,7 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
               <div role="status" className={styles.generating}>
                 <p className={styles.fileName}>
                   {progress ? SUMMARY_STAGE_LABELS[progress.stage] : 'Generating the summary'}
+                  {progress ? ` · ${formatPercent(progress.fraction)}` : ''}
                 </p>
                 <Progress label="Summary progress" fraction={progress?.fraction ?? 0} />
                 <p className={styles.muted}>

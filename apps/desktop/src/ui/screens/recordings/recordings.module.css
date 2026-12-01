@@ -9,17 +9,31 @@
   font-size: var(--text-sm);
 }
 
-/* A 2px bar along the bottom edge of the banner. */
-.slimBar {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
+/* Stage, percent and time left on one line. The percent has a fixed width and the line a fixed
+   height, so updates never move the text or the bar. */
+.processingMeta {
+  width: 100%;
+  display: flex;
+  flex-flow: row wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  margin-bottom: var(--space-1);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.slimBar [role='progressbar'],
-.slimBar [role='progressbar'] > div {
-  height: 2px;
-  border-radius: 0;
+.processingPercent {
+  min-width: 6ch;
+  color: var(--color-text);
+  font-weight: 600;
+  text-align: end;
+}
+
+.processingEta {
+  min-width: 22ch;
+  text-align: start;
 }
 
 .srOnly {
