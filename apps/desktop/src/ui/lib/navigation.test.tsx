@@ -12,13 +12,13 @@ describe('ScreenLink', () => {
         <ScreenLink to="live">Live</ScreenLink>
       </GoToProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Live' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Live' }));
     expect(goTo).toHaveBeenCalledWith('live');
   });
 
   it('is plain text without a shell', () => {
     render(<ScreenLink to="live">Live</ScreenLink>);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText('Live')).toBeTruthy();
   });
 });

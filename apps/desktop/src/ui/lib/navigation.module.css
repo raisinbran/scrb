@@ -7,3 +7,7 @@
   background: none;
   border: 0;
 }
+
+.link:hover {
+  background: var(--color-surface-hover);
+}

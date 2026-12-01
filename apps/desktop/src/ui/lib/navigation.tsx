@@ -12,15 +12,22 @@ export function useGoTo(): ((id: ScreenId) => void) | null {
 
 /**
  * The one way a hint, banner or tooltip sends the person to another screen: the destination word
- * is a link that switches there. Without a shell it stays plain text, so it never looks clickable
+ * is a link (an anchor, so it is not mistaken for the sidebar's buttons) that switches there. Without a shell it stays plain text, so it never looks clickable
  * and does nothing.
  */
 export function ScreenLink({ to, children }: { to: ScreenId; children: ReactNode }) {
   const goTo = useGoTo();
   if (!goTo) return <>{children}</>;
   return (
-    <button type="button" className={styles.link} onClick={() => goTo(to)}>
+    <a
+      href={`#${to}`}
+      className={styles.link}
+      onClick={(event) => {
+        event.preventDefault();
+        goTo(to);
+      }}
+    >
       {children}
-    </button>
+    </a>
   );
 }
