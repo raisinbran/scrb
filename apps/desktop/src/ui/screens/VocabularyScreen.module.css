@@ -67,33 +67,6 @@ button.entry {
   border-radius: var(--radius-control);
 }
 
-.info {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  color: var(--color-text-muted);
-  cursor: help;
-  background: none;
-  border: 0;
-  border-radius: var(--radius-control);
-}
-
-.info:hover {
-  color: var(--color-text);
-  background: var(--color-surface-hover);
-}
-
-.infoIcon {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
 .badge {
   margin-inline-start: var(--space-2);
   padding: 0 var(--space-2);

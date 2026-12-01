@@ -403,8 +403,19 @@ std::string ListAppsJson(const std::vector<std::string>& include) {
                    .Raw("pids", pids + "]").Done();
     };
     for (const auto& [id, app] : apps) add(id, app);
-    for (const auto& id : include)
-        if (!apps.count(id)) add(id, App{FileStem(id), {}});
+    // An app with no audio session yet (Teams outside a call) is still running.  Audio sessions
+    // only show who is playing sound, so a saved app is also looked up by its process name.
+    for (const auto& id : include) {
+        if (apps.count(id)) continue;
+        std::set<DWORD> named;
+        auto all = ProcessParents(&named, Widen(id));
+        App app{FileStem(id), {}};
+        for (DWORD pid : named) {
+            DWORD root = AppRoot(pid, all);
+            if (root != own) app.pids.insert(root);
+        }
+        add(id, app);
+    }
     return out + "]";
 }
 
