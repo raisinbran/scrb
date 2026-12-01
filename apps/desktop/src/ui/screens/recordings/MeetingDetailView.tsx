@@ -702,7 +702,6 @@ function LoadedDetail(props: LoadedDetailProps) {
           {canReprocess && (
             <Tooltip
               interactive
-              placement="above"
               label={
                 <>
                   Re-process transcription. Recommended if the model in{' '}

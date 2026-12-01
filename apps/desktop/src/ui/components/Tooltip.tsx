@@ -118,12 +118,18 @@ export function Tooltip({
       p.y >= edge - 0.5 &&
       p.x + width <= window.innerWidth - edge + 0.5 &&
       p.y + height <= window.innerHeight - edge + 0.5;
-    const others = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter(
-      (el) =>
-        !wrapper.current?.contains(el) &&
-        !el.contains(wrapper.current) &&
-        !tip.current?.contains(el),
-    );
+    // Only controls in the target's own row count: the bubble must not hide the target's
+    // neighbours, but covering other rows is fine.
+    const others = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => {
+      if (
+        wrapper.current?.contains(el) ||
+        el.contains(wrapper.current) ||
+        tip.current?.contains(el)
+      )
+        return false;
+      const r = el.getBoundingClientRect();
+      return r.top < box.bottom && r.bottom > box.top;
+    });
     const covers = (p: Placed) =>
       others.some((el) => {
         const r = el.getBoundingClientRect();

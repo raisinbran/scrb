@@ -102,17 +102,7 @@ describe('Tooltip', () => {
     expect(button.getAttribute('aria-describedby')).toBe(tip().id);
   });
 
-  it('moves beside the control when below would cover the next button in the list', () => {
-    render(
-      <>
-        <Tooltip label="Live">
-          <button type="button">live</button>
-        </Tooltip>
-        <button type="button">recordings</button>
-      </>,
-    );
-    const live = screen.getByText('live');
-    const next = screen.getByText('recordings');
+  describe('placement against other controls', () => {
     const rect = (left: number, top: number, w: number, h: number) =>
       ({
         x: left,
@@ -125,21 +115,42 @@ describe('Tooltip', () => {
         height: h,
         toJSON: () => ({}),
       }) as DOMRect;
-    vi.spyOn(live.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(
-      rect(20, 100, 36, 36),
-    );
-    vi.spyOn(next, 'getBoundingClientRect').mockReturnValue(rect(20, 140, 36, 36));
-    // Above the control sits another button too (the sidebar toggle), so only the side is free.
-    const above = document.createElement('button');
-    document.body.append(above);
-    vi.spyOn(above, 'getBoundingClientRect').mockReturnValue(rect(20, 60, 36, 36));
-    vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 24));
-    vi.stubGlobal('innerWidth', 1280);
-    vi.stubGlobal('innerHeight', 720);
-    fireEvent.focus(live);
-    expect(tip().dataset['side']).toBe('right');
-    expect(tip().style.left).toBe('64px');
-    above.remove();
+
+    function open(others: DOMRect[], placement?: 'right') {
+      render(
+        <>
+          <Tooltip label="Live" {...(placement ? { placement } : {})}>
+            <button type="button">live</button>
+          </Tooltip>
+          {others.map((_, index) => (
+            <button type="button" key={index}>{`other${index}`}</button>
+          ))}
+        </>,
+      );
+      const live = screen.getByText('live');
+      vi.spyOn(live.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(
+        rect(100, 100, 36, 36),
+      );
+      others.forEach((box, index) =>
+        vi.spyOn(screen.getByText(`other${index}`), 'getBoundingClientRect').mockReturnValue(box),
+      );
+      vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 24));
+      vi.stubGlobal('innerWidth', 1280);
+      vi.stubGlobal('innerHeight', 720);
+      fireEvent.focus(live);
+    }
+
+    it('is centred below by default and may cover controls in other rows', () => {
+      open([rect(100, 140, 36, 36), rect(100, 60, 36, 36)]);
+      expect(tip().dataset['side']).toBe('below');
+      expect(tip().style.left).toBe('78px');
+    });
+
+    it('keeps off a neighbour in the same row by not going beside it', () => {
+      // A button right next to the target, in the same row: a bubble to the right would hide it.
+      open([rect(140, 100, 36, 36)], 'right');
+      expect(tip().dataset['side']).toBe('below');
+    });
   });
 
   it('does not open a closed tooltip when the window resizes', () => {
