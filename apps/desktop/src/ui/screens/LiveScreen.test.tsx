@@ -240,10 +240,83 @@ describe('LiveScreen', () => {
       expect(screen.queryByText(/was connected/)).toBeNull();
     });
 
+    it('lets the device notice be closed, and fades it away by itself', async () => {
+      await startMeeting();
+      await trigger('mic-removed');
+      fireEvent.click(button('Dismiss'));
+      expect(screen.queryByText(/Using Built-in Microphone/)).toBeNull();
+      await trigger('mic-removed');
+      expect(screen.getByText(/Using Built-in Microphone/)).toBeTruthy();
+      await advance(8_100);
+      expect(screen.queryByText(/Using Built-in Microphone/)).toBeNull();
+    });
+
+    it('shows the recorder\u2019s source-switch warning as a short closable notice that fades', async () => {
+      await startMeeting();
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'microphone',
+              message: 'Switched the microphone. About a second of audio may be missing.',
+              atMs: 5_000,
+            },
+          ],
+        }),
+      );
+      const notice = screen.getByText(/^Switched the microphone/);
+      expect(notice.textContent).not.toMatch(/Device changed|This affects|Check which/);
+      fireEvent.click(button('Dismiss'));
+      expect(screen.queryByText(/^Switched the microphone/)).toBeNull();
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'meeting',
+              message: 'Switched the meeting app. About a second of audio may be missing.',
+              atMs: 9_000,
+            },
+          ],
+        }),
+      );
+      expect(screen.getByText(/^Switched the meeting app/)).toBeTruthy();
+      await advance(8_100);
+      expect(screen.queryByText(/^Switched the meeting app/)).toBeNull();
+    });
+
+    it('keeps a notice that offers an action, and the start-up fallback warning, until closed', async () => {
+      await startMeeting();
+      await trigger('device-changed');
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'microphone',
+              message:
+                'The chosen microphone is not connected, so the system default is recording.',
+              atMs: 0,
+            },
+          ],
+        }),
+      );
+      await advance(20_000);
+      expect(screen.getByRole('button', { name: 'Use USB Conference Headset' })).toBeTruthy();
+      expect(screen.getByText(/chosen microphone is not connected/)).toBeTruthy();
+    });
+
     it('says which device took over from a removed one', async () => {
       await startMeeting();
       await trigger('mic-removed');
-      expect(screen.getByText(/Now using Built-in Microphone/)).toBeTruthy();
+      expect(screen.getByText(/Using Built-in Microphone/)).toBeTruthy();
     });
   });
 
@@ -496,6 +569,15 @@ describe('LiveScreen', () => {
       expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
       await advance(7_000);
       expect(screen.queryByText(/Transcript is catching up/)).toBeNull();
+    });
+
+    it('shows the delay inline beside the timer, not as a banner', async () => {
+      await startMeeting();
+      await trigger('lagging');
+      const note = screen.getByText(/Transcript is catching up/);
+      expect(note.textContent).toMatch(/~\d+ seconds behind/);
+      expect(note.closest('[class*="banner"]')).toBeNull();
+      expect(note.querySelector('strong')).toBeNull();
     });
 
     it('does not flicker when the delay hovers around 10 seconds', async () => {

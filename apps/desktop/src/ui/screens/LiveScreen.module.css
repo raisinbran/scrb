@@ -6,6 +6,20 @@
   padding: var(--space-5) var(--space-6);
 }
 
+.lagNote {
+  /* Counts as zero width when the header decides whether to wrap, then takes whatever room is left and
+     shortens with an ellipsis, so it appearing or changing never grows the header. */
+  contain: inline-size;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline-start: var(--space-3);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
@@ -20,8 +34,11 @@
   font-weight: 600;
 }
 
+/* Grows into the row's spare room so the lag note beside the timer has space; nothing else moves. */
 .controls {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
@@ -261,6 +278,29 @@ button:disabled {
   box-shadow:
     inset 3px 0 0 var(--color-danger),
     var(--shadow-banner);
+}
+
+.deviceNotice {
+  composes: banner;
+  animation: deviceNoticeFade 8s linear forwards;
+}
+
+/* Fully shown for most of the 8 s, then fades out over the last half second as the notice removes itself. */
+@keyframes deviceNoticeFade {
+  0%,
+  93.75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deviceNotice {
+    animation: none;
+  }
 }
 
 .bannerTime {

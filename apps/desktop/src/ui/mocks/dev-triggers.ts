@@ -111,6 +111,13 @@ export const DEV_TRIGGERS: DevTrigger[] = [
       b.emit('recordingHealth', { level: 'ok', warnings: [], diskFreeBytes: 180_000_000_000 }),
   },
   {
+    id: 'source-switched',
+    group: 'Live',
+    label: 'Source switched warning',
+    run: (b) =>
+      warn(b, 'deviceChanged', 'Switched the microphone. About a second of audio may be missing.'),
+  },
+  {
     id: 'mic-removed',
     group: 'Live',
     label: 'Selected mic removed',

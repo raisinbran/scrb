@@ -308,7 +308,12 @@ describe('Recordings', () => {
       expect(value()).toBe('90');
       await report('diarizing', 0.99, A);
       expect(value()).toBe('99');
-      expect(screen.getByText('99.0%')).toBeTruthy();
+      expect(
+        within(
+          screen.getByText(/^Processing final transcript\./).closest('[role="status"]')
+            ?.parentElement as HTMLElement,
+        ).getByText('99.0%'),
+      ).toBeTruthy();
       await report('diarizing', 0.95, A);
       expect(value()).toBe('99');
       await report('queued', 0, B);

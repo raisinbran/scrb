@@ -34,6 +34,13 @@ describe('Progress', () => {
     expect((copies[1] as HTMLElement).style.clipPath).toBe('inset(0 75% 0 0)');
   });
 
+  it('speaks a percent label once, and lets a symbol be replaced by words', () => {
+    const { rerender } = render(<Progress label="Row" fraction={0.4} text="40.0%" />);
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('40.0%');
+    rerender(<Progress label="Row" fraction={0} text="—" spokenText="Waiting to start" />);
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Waiting to start');
+  });
+
   it('draws one copy of its text when no position is known', () => {
     render(<Progress label="Working" text="Waiting" />);
     expect(screen.getAllByText('Waiting')).toHaveLength(1);

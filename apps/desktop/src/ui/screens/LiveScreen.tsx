@@ -6,6 +6,7 @@ import { useBackend } from '../lib/backend-context.tsx';
 import { useSetupBlocked } from '../lib/mock-mode.tsx';
 import { useModelsNeeded, useOpenModels } from '../lib/models-missing.tsx';
 import { formatFileSize } from '../lib/format.ts';
+import { useLagNotice } from '../lib/use-lag-notice.ts';
 import { useRecordingStatus } from '../shell/use-recording-status.ts';
 import { LevelMeters } from './live/LevelMeters.tsx';
 import { FinishedNotice } from './live/FinishedNotice.tsx';
@@ -67,6 +68,8 @@ export function LiveScreen() {
     setLastMeetingId(recording.meetingId);
   }
 
+  const dismissDevice = useCallback(() => setDevice(null), []);
+
   const run = useCallback((action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -77,6 +80,8 @@ export function LiveScreen() {
 
   const { status } = recording;
   const active = status === 'recording' || status === 'paused';
+  const lagNotice = useLagNotice(lag, active);
+  const lagging = lag?.status !== 'failed' && lag?.status !== 'restarting' && lagNotice.visible;
   const start = useCallback(() => {
     run(() => backend.call('startRecording', {}));
   }, [backend, run]);
@@ -140,6 +145,7 @@ export function LiveScreen() {
             pauseReason={recording.pauseReason}
             busy={busy}
             transcribing={isTranscribing(lag)}
+            catchingUpSeconds={lagging ? lagNotice.seconds : null}
             startBlocked={startBlocked}
             startBlockedReason={models.startBlockedReason ?? undefined}
             onStart={start}
@@ -174,7 +180,7 @@ export function LiveScreen() {
               if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
               setDevice(null);
             }}
-            onDismissDevice={() => setDevice(null)}
+            onDismissDevice={dismissDevice}
           >
             <PrivacyBanner />
             <TeachingToast />
