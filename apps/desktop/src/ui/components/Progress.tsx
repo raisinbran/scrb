@@ -10,7 +10,7 @@ interface ProgressProps {
 
 export function Progress({ label, fraction, text }: ProgressProps) {
   const known = fraction !== undefined && Number.isFinite(fraction);
-  const percent = known ? Math.round(Math.min(1, Math.max(0, fraction)) * 100) : null;
+  const percent = known ? Math.floor(Math.min(1, Math.max(0, fraction)) * 100 + 1e-9) : null;
   return (
     <div
       role="progressbar"

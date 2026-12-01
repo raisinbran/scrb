@@ -15,9 +15,6 @@ const STAGE_LABELS: Record<FinalPassStage, string> = {
   finishing: 'Finishing up...',
 };
 
-/** Where the stage name shows: inside the bar (true) or after the title (false). */
-const STAGE_IN_BAR = true;
-
 /** Re-reads the clock so the time left counts down between progress reports. */
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -52,19 +49,18 @@ export function ProcessingBanner({ meetingId }: { meetingId: string }) {
       }}
     >
       <div className={styles.processingContent}>
-        <p role="status">
-          Processing final transcript. Text may change.
-          {!STAGE_IN_BAR && <span className={styles.muted}> {stageLabel}</span>}
-        </p>
+        <p role="status">Processing final transcript. Text may change.</p>
         <div className={styles.processingRow}>
           <div className={styles.processingBar}>
             <Progress
               label="Final transcript processing"
               fraction={progress?.fraction ?? 0}
-              text={STAGE_IN_BAR ? stageLabel : undefined}
+              text={stageLabel}
             />
           </div>
-          <span className={styles.processingPercent}>{formatPercent(progress?.fraction ?? 0)}</span>
+          <span className={styles.processingPercent}>
+            {progress && progress.stage !== 'queued' ? formatPercent(progress.fraction) : '—'}
+          </span>
           <span className={styles.processingEta}>{etaText}</span>
         </div>
       </div>

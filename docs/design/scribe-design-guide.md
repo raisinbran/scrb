@@ -223,7 +223,7 @@ Use for confirmations and short forms. Title is a noun phrase or verb phrase, se
 
 ### Progress (`components/Progress.tsx`)
 
-`role="progressbar"`, 0 to 1 `fraction`. Omit `fraction` when the backend reports none: the bar then only shows that work is under way. Never fake a percentage.
+`role="progressbar"`, 0 to 1 `fraction`. Omit `fraction` when the backend reports none: the bar then only shows that work is under way. Never fake a percentage. Optional `text` draws a short centred label inside a taller (20px) bar: `--color-on-track` over the empty part, `--color-on-accent` over the fill, both AA. The final-transcript banner uses one row: that bar, the percent to one decimal (`formatPercent`) and the time left (`estimateRemainingMs`, from measured speed; "Estimating..." until 3% and 30 s in), with fixed-width tabular cells so updates move nothing.
 
 ### Level meter (`screens/live/LevelMeters.tsx`)
 

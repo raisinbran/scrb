@@ -49,7 +49,7 @@
 
 .processingEta {
   flex: none;
-  min-width: 13ch;
+  min-width: 16ch;
   color: var(--color-text-muted);
   text-align: start;
 }
