@@ -633,6 +633,20 @@ describe('Changing sources during a recording', () => {
     await controller.shutdown();
   });
 
+  it('passes followApp for Teams and omits it for ordinary apps', async () => {
+    const { controller, save, select } = await recording('win32');
+    resolved({ source: [70], followApp: 'ms-teams.exe' });
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, meetingAppId: 'ms-teams.exe' });
+    expect(fake.switchSource).toHaveBeenCalledWith({ source: [70], followApp: 'ms-teams.exe' });
+    resolved({ source: [50] });
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, meetingAppId: 'app.new' });
+    expect(fake.switchSource).toHaveBeenLastCalledWith({ source: [50] });
+    expect(save).toHaveBeenLastCalledWith({ ...saved, meetingAppId: 'app.new' });
+    await controller.shutdown();
+  });
+
   it('does not save and says so when the helper rolls back', async () => {
     const { controller, save, emit, select } = await recording();
     resolved({});
@@ -685,13 +699,13 @@ describe('Changing sources during a recording', () => {
     await controller.shutdown();
   });
 
-  it('refuses on Windows', async () => {
+  it('switches on Windows', async () => {
     const { controller, save, select } = await recording('win32');
-    await expect(select({ ...saved, micDeviceId: 'mic-new' })).rejects.toThrow(
-      'Stop the recording',
-    );
-    expect(fake.switchSource).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
+    resolved({});
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, micDeviceId: 'mic-new' });
+    expect(fake.switchSource).toHaveBeenCalledWith({ mic: 'mic-new' });
+    expect(save).toHaveBeenCalled();
     await controller.shutdown();
   });
 

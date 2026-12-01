@@ -418,7 +418,7 @@ export class RecordingController {
     }
     const conflict = (message: string) => new ContractError({ code: 'conflict', message });
     const session = this.session;
-    if (this.starting || !session || process.platform === 'win32') {
+    if (this.starting || !session) {
       throw conflict('Stop the recording to change the meeting app or microphone.');
     }
     if (micChanged && appChanged) {

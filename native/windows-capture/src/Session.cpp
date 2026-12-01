@@ -498,38 +498,105 @@ void Session::DoStop(const Command& cmd) {
 
 void Session::DoSelectMic(const Command& cmd) {
     if (!slots_[kMic].track) return Reply(cmd, false, "error", "\"not open\"");
-    std::string mic = Arg(cmd, "mic", "default");
+    if (state_ != "recording" && state_ != "paused")
+        return Reply(cmd, false, "error", "\"conflict\"");
     Slot& s = slots_[kMic];
-    s.spec.deviceId = mic == "default" ? L"" : Widen(mic);
+    StreamSpec previous = s.spec;
+    std::string mic = Arg(cmd, "mic", "default");
+    std::wstring nextDevice = mic == "default" ? L"" : Widen(mic);
+    if (nextDevice == previous.deviceId) return Reply(cmd, true);
+
     s.track->CloseStream();
-    s.track->Post([](TrackPipeline& p) { p.OnStreamLost("device", "device"); });
-    lostPickedMic_.clear();
-    s.needReopen = true;
-    s.firstFailNs = 0;
-    s.nextRetryNs = 0;
-    TryReopen(kMic, NowNs());
-    Reply(cmd, s.track->streamOpen());
+    s.track->Post([](TrackPipeline& p) { p.OnStreamLost("deviceChanged", "device"); });
+    s.spec.deviceId = nextDevice;
+    DeviceInfo info;
+    HRESULT nextResult = s.track->OpenStream(s.spec, &info);
+    if (SUCCEEDED(nextResult)) {
+        s.track->Post([info](TrackPipeline& p) { p.OnStreamOpened(info, "deviceChanged"); });
+        s.needReopen = false;
+        s.firstFailNs = 0;
+        s.nextRetryNs = 0;
+        lostPickedMic_.clear();
+        Emit("streamReopened", JsonObject().Str("track", "microphone").Str("deviceName", info.name));
+        WarnIfHandsFree(info);
+        return Reply(cmd, true);
+    }
+
+    s.spec = previous;
+    DeviceInfo previousInfo;
+    HRESULT restoreResult = s.track->OpenStream(s.spec, &previousInfo);
+    if (SUCCEEDED(restoreResult)) {
+        s.track->Post([previousInfo](TrackPipeline& p) { p.OnStreamOpened(previousInfo, "deviceChanged"); });
+        s.needReopen = false;
+        s.firstFailNs = 0;
+        s.nextRetryNs = 0;
+        Emit("streamReopened", JsonObject().Str("track", "microphone").Str("deviceName", previousInfo.name));
+        WarnIfHandsFree(previousInfo);
+        return Reply(cmd, false, "error", "\"kept the previous microphone\"");
+    }
+
+    s.needReopen = false;
+    MarkDead(kMic, "switchFailed", restoreResult);
+    return Reply(cmd, false, "error", "\"could not reopen the previous microphone\"");
 }
 
 // Also how the core reattaches a meeting app that restarted (owner decision on Q6).
 void Session::DoSelectSource(const Command& cmd) {
     if (!slots_[kMeeting].track) return Reply(cmd, false, "error", "\"not open\"");
+    if (state_ != "recording" && state_ != "paused")
+        return Reply(cmd, false, "error", "\"conflict\"");
     std::vector<int64_t> next = ParseNumbers(Arg(cmd, "source", "[]"));
     if (!next.empty() && next[0] <= 0) return Reply(cmd, false, "error", "\"no such process\"");
     DWORD pid = next.empty() ? 0 : static_cast<DWORD>(next[0]);
+    std::string nextFollowApp = Arg(cmd, "followApp");
+    StreamSpec previous = slots_[kMeeting].spec;
+    std::string previousFollowApp = followApp_;
+    DWORD previousTargetPid = targetPid_;
     Slot& s = slots_[kMeeting];
-    std::string source = pid ? "process:" + std::to_string(pid) : "whole-computer";
-    s.track->CloseStream();
-    s.track->Post([source](TrackPipeline& p) { p.OnSourceChanged(source); });
-    s.spec.kind = pid ? StreamSpec::Kind::Process : StreamSpec::Kind::System;
-    s.spec.pid = pid;
-    s.spec.deviceId.clear();
-    followApp_.clear();
-    WatchTarget(pid);
-    s.needReopen = false;
-    Reply(cmd, OpenMeeting("source", false));
-}
 
+    StreamSpec nextSpec;
+    nextSpec.kind = (!nextFollowApp.empty() || !pid) ? StreamSpec::Kind::System : StreamSpec::Kind::Process;
+    nextSpec.pid = pid;
+    if (!nextFollowApp.empty()) nextSpec.deviceId = ReadAppOutput(nextFollowApp, pid, "").deviceId;
+
+    if (nextSpec.kind == previous.kind && nextSpec.pid == previous.pid &&
+        nextSpec.deviceId == previous.deviceId && nextFollowApp == previousFollowApp)
+        return Reply(cmd, true);
+
+    auto sourceName = [](const StreamSpec& spec, const std::string& followApp) -> std::string {
+        if (!followApp.empty()) return "output-of:" + followApp;
+        if (spec.kind == StreamSpec::Kind::Process) return "process:" + std::to_string(spec.pid);
+        return "whole-computer";
+    };
+    s.track->CloseStream();
+    s.track->Post([source = sourceName(nextSpec, nextFollowApp)](TrackPipeline& p) { p.OnSourceChanged(source); });
+    s.spec = nextSpec;
+    followApp_ = nextFollowApp;
+    WatchTarget(pid);
+    if (OpenMeeting("sourceChanged", true)) {
+        s.needReopen = false;
+        s.firstFailNs = 0;
+        s.nextRetryNs = 0;
+        if (log_) log_->Record(JsonObject().Str("event", "meetingOpened").Done());
+        return Reply(cmd, true);
+    }
+
+    s.spec = previous;
+    followApp_ = previousFollowApp;
+    WatchTarget(previousTargetPid);
+    s.track->Post([source = sourceName(previous, previousFollowApp)](TrackPipeline& p) { p.OnSourceChanged(source); });
+    if (OpenMeeting("sourceChanged", true)) {
+        s.needReopen = false;
+        s.firstFailNs = 0;
+        s.nextRetryNs = 0;
+        return Reply(cmd, false, "error", "\"kept the previous app\"");
+    }
+
+    if (log_) log_->Record(JsonObject().Str("event", "meetingFailed").Done());
+    s.needReopen = false;
+    MarkDead(kMeeting, "switchFailed", AUDCLNT_E_DEVICE_INVALIDATED);
+    return Reply(cmd, false, "error", "\"could not reopen the previous app\"");
+}
 void Session::DoInject(const Command& cmd) {
     Slot& s = slots_[Arg(cmd, "track") == "meeting" ? kMeeting : kMic];
     if (!s.track) return Reply(cmd, false);
