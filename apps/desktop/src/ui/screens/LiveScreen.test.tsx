@@ -240,10 +240,21 @@ describe('LiveScreen', () => {
       expect(screen.queryByText(/was connected/)).toBeNull();
     });
 
+    it('lets the device notice be closed, and fades it away by itself', async () => {
+      await startMeeting();
+      await trigger('mic-removed');
+      fireEvent.click(button('Dismiss'));
+      expect(screen.queryByText(/Using Built-in Microphone/)).toBeNull();
+      await trigger('mic-removed');
+      expect(screen.getByText(/Using Built-in Microphone/)).toBeTruthy();
+      await advance(8_100);
+      expect(screen.queryByText(/Using Built-in Microphone/)).toBeNull();
+    });
+
     it('says which device took over from a removed one', async () => {
       await startMeeting();
       await trigger('mic-removed');
-      expect(screen.getByText(/Now using Built-in Microphone/)).toBeTruthy();
+      expect(screen.getByText(/Using Built-in Microphone/)).toBeTruthy();
     });
   });
 
@@ -496,6 +507,15 @@ describe('LiveScreen', () => {
       expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
       await advance(7_000);
       expect(screen.queryByText(/Transcript is catching up/)).toBeNull();
+    });
+
+    it('shows the delay inline beside the timer, not as a banner', async () => {
+      await startMeeting();
+      await trigger('lagging');
+      const note = screen.getByText(/Transcript is catching up/);
+      expect(note.textContent).toMatch(/~\d+ seconds behind/);
+      expect(note.closest('[class*="banner"]')).toBeNull();
+      expect(note.querySelector('strong')).toBeNull();
     });
 
     it('does not flicker when the delay hovers around 10 seconds', async () => {

@@ -11,6 +11,8 @@ interface RecordingControlsProps {
   busy: boolean;
   /** True while live transcription is running, for the dot's tooltip. */
   transcribing: boolean;
+  /** Seconds the live transcript is behind while it is catching up, else null. Shown inline beside the timer. */
+  catchingUpSeconds?: number | null;
   /** True while the speech models are not downloaded: recording cannot start. */
   startBlocked?: boolean;
   /** Said to screen readers and in the tooltip while Start is disabled for setup. */
@@ -45,6 +47,7 @@ export function RecordingControls(props: RecordingControlsProps) {
     pauseReason,
     busy,
     transcribing,
+    catchingUpSeconds = null,
     startBlocked = false,
     startBlockedReason,
     onStart,
@@ -118,6 +121,11 @@ export function RecordingControls(props: RecordingControlsProps) {
             {formatElapsed(elapsedMs)}
           </span>
         </Tooltip>
+      )}
+      {active && catchingUpSeconds !== null && (
+        <span className={styles.lagNote} role="status">
+          Transcript is catching up. ~{catchingUpSeconds} seconds behind.
+        </span>
       )}
       {status === 'paused' && (
         <span className={styles.hint}>

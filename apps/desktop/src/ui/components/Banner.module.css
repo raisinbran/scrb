@@ -30,6 +30,12 @@
     var(--shadow-banner);
 }
 
+.banner[data-level='info'] {
+  box-shadow:
+    inset 3px 0 0 var(--color-accent),
+    var(--shadow-banner);
+}
+
 .banner[data-level='danger'] {
   box-shadow:
     inset 3px 0 0 var(--color-danger),

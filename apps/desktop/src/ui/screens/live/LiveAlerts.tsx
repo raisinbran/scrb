@@ -7,7 +7,7 @@ import type {
   TrackKind,
   TranscriptionLag,
 } from '@scrb/contracts';
-import { useLagNotice } from '../../lib/use-lag-notice.ts';
+import { useEffect } from 'react';
 import { formatElapsed } from '../../lib/format.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
@@ -65,7 +65,6 @@ interface LiveAlertsProps {
 
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
-  const notice = useLagNotice(lag, active);
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -98,14 +97,16 @@ export function LiveAlerts(props: LiveAlertsProps) {
           <strong>Live transcription is restarting.</strong> New text may be delayed.
         </div>
       )}
-      {notice.visible && lag?.status !== 'failed' && lag?.status !== 'restarting' && (
-        <div className={styles.banner} data-level="warning" role="status">
-          <strong>Transcript is catching up.</strong> It is about {notice.seconds} seconds behind.
-        </div>
-      )}
-      {device && <DeviceNotice {...props} device={device} />}
+      {device && <DeviceNotice key={deviceKey(device)} {...props} device={device} />}
     </div>
   );
+}
+
+/** How long the device notice stays before it fades itself; the fade is the last 0.5 s of this. */
+export const DEVICE_NOTICE_MS = 8_000;
+
+function deviceKey(device: DeviceChange): string {
+  return `${device.kind}-${device.device.id}-${device.fallbackDevice?.id ?? ''}`;
 }
 
 function DeviceNotice({
@@ -113,24 +114,29 @@ function DeviceNotice({
   onUseDevice,
   onDismissDevice,
 }: Pick<LiveAlertsProps, 'onUseDevice' | 'onDismissDevice'> & { device: DeviceChange }) {
+  useEffect(() => {
+    const timer = setTimeout(onDismissDevice, DEVICE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [onDismissDevice]);
   const name = device.device.name;
   const text = device.fallbackDevice
-    ? `${name} is gone. Now using ${device.fallbackDevice.name}.`
+    ? `${name} is gone. Using ${device.fallbackDevice.name}.`
     : device.kind === 'removed'
-      ? `${name} was disconnected.`
+      ? `${name} disconnected.`
       : device.kind === 'defaultChanged'
-        ? `The system default microphone is now ${name}.`
-        : `${name} was connected.`;
+        ? `Default mic is now ${name}.`
+        : `${name} connected.`;
   return (
-    <div className={styles.banner} data-level="warning" role="status">
-      <strong>Device changed.</strong> {text}
+    <div className={styles.deviceNotice} data-level="info" role="status">
+      {text}
       {device.suggestSwitch && (
         <button
           type="button"
           className={styles.linkButton}
+          aria-label={`Use ${name}`}
           onClick={() => onUseDevice(device.device)}
         >
-          Use {name}
+          Use it
         </button>
       )}
       <span className={styles.dismissSlot}>

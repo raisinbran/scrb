@@ -18,7 +18,11 @@ export function Progress({ label, fraction, text }: ProgressProps) {
       aria-valuemin={0}
       aria-valuemax={100}
       {...(percent === null ? {} : { 'aria-valuenow': percent })}
-      {...(text ? { 'aria-valuetext': percent === null ? text : `${text} ${percent}%` } : {})}
+      {...(text
+        ? {
+            'aria-valuetext': percent === null || text.includes('%') ? text : `${text} ${percent}%`,
+          }
+        : {})}
       className={text ? `${styles.track} ${styles.withText}` : styles.track}
     >
       <div

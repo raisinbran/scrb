@@ -3,6 +3,7 @@ import { matchesMeetingFilter } from '@scrb/contracts';
 import type { Backend, MeetingFilter, PickedAudioFile, SearchResult } from '@scrb/contracts';
 import list from '../../components/ListItem.module.css';
 import { Chip } from './Chip.tsx';
+import { formatPercent } from '../../lib/progress-format.ts';
 import { Progress } from '../../components/Progress.tsx';
 import { PlayingIndicator } from '../../components/PlayingIndicator.tsx';
 import { useNowPlaying } from '../../lib/playback-context.tsx';
@@ -49,6 +50,7 @@ function RowProgress({
       <Progress
         label={`Final transcript processing: ${title}`}
         fraction={progress?.fraction ?? 0}
+        text={progress && progress.stage !== 'queued' ? formatPercent(progress.fraction) : '—'}
       />
     </div>
   );

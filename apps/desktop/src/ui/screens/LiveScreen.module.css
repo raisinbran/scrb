@@ -6,6 +6,13 @@
   padding: var(--space-5) var(--space-6);
 }
 
+.lagNote {
+  margin-inline-start: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
@@ -261,6 +268,29 @@ button:disabled {
   box-shadow:
     inset 3px 0 0 var(--color-danger),
     var(--shadow-banner);
+}
+
+.deviceNotice {
+  composes: banner;
+  animation: deviceNoticeFade 8s linear forwards;
+}
+
+/* Fully shown for most of the 8 s, then fades out over the last half second as the notice removes itself. */
+@keyframes deviceNoticeFade {
+  0%,
+  93.75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deviceNotice {
+    animation: none;
+  }
 }
 
 .bannerTime {

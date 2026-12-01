@@ -52,7 +52,7 @@
 
 .processingEta {
   flex: none;
-  min-width: 16ch;
+  min-width: 12ch;
   color: var(--color-text-muted);
   text-align: start;
 }
@@ -216,7 +216,7 @@
 /* A short bar on the status line, outside the button so it keeps its progress role. */
 .rowProgress {
   position: absolute;
-  inset-block-end: calc(var(--space-2) + 7px);
+  inset-block-end: var(--space-2);
   inset-inline: calc(50% + var(--space-2)) var(--space-3);
   max-width: 56px;
 }
