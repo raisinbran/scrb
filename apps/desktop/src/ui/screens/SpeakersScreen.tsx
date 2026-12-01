@@ -15,6 +15,7 @@ import { useSpeakerSuggestions } from '../components/speakers/SpeakerSuggestions
 import { PopupBanner, PopupLayer } from '../components/PopupBanner.tsx';
 import list from '../components/ListItem.module.css';
 import { useBackend } from '../lib/backend-context.tsx';
+import { ScreenLink } from '../lib/navigation.tsx';
 import { formatMeetingDate } from '../lib/format.ts';
 import { useRemembered } from '../lib/tab-memory.ts';
 import { useAction } from '../lib/use-action.ts';
@@ -30,7 +31,12 @@ const load = (backend: Backend) =>
 const nameOf = (profile: VoiceProfile) => profile.name ?? 'Unnamed voice';
 const meetingsText = (count: number) => `${count} ${count === 1 ? 'meeting' : 'meetings'}`;
 
-const SPLIT_TIP = 'To split a speaker, open the meeting in Recordings and use its Speakers tab.';
+const SPLIT_TIP = (
+  <>
+    To split a speaker, open the meeting in <ScreenLink to="recordings">Recordings</ScreenLink> and
+    use its Speakers tab.
+  </>
+);
 
 function SuggestionCard({
   suggestion,
@@ -135,7 +141,7 @@ function Detail({
           >
             Merge into…
           </Button>
-          <Tooltip label={SPLIT_TIP}>
+          <Tooltip interactive label={SPLIT_TIP}>
             <Button aria-disabled="true" aria-label={`Split ${name} into two voices`}>
               Split into…
             </Button>

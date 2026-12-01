@@ -7,6 +7,7 @@ import { PlaybackProvider } from './lib/playback-context.tsx';
 import { AppShell } from './shell/AppShell.tsx';
 import { SCREENS, type ScreenId } from './screens/index.ts';
 import { FOCUS_MODELS_EVENT, FOCUS_MODELS_KEY, OpenModelsProvider } from './lib/models-missing.tsx';
+import { GoToProvider } from './lib/navigation.tsx';
 import { readStored, writeStored } from './lib/stored-value.ts';
 import { OPEN_MEETING_KEY } from './screens/RecordingsScreen.tsx';
 
@@ -62,11 +63,13 @@ export function App() {
     <SpeakerSuggestionsProvider>
       <PlaybackProvider>
         <div className="app-root">
-          <OpenModelsProvider value={openModels}>
-            <AppShell screenId={screenId} onSelectScreen={selectScreen}>
-              {Screen && <Screen key={`${setupRound}-${backRound}`} />}
-            </AppShell>
-          </OpenModelsProvider>
+          <GoToProvider value={selectScreen}>
+            <OpenModelsProvider value={openModels}>
+              <AppShell screenId={screenId} onSelectScreen={selectScreen}>
+                {Screen && <Screen key={`${setupRound}-${backRound}`} />}
+              </AppShell>
+            </OpenModelsProvider>
+          </GoToProvider>
         </div>
         <FirstLaunchLocation onAnswered={() => setSetupRound((round) => round + 1)} />
       </PlaybackProvider>

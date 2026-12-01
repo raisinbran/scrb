@@ -10,6 +10,7 @@ import { DataView } from '../Screen.tsx';
 import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
 import { ExportDialog } from './ExportDialog.tsx';
 import { Modal } from './Modal.tsx';
+import { ScreenLink } from '../../lib/navigation.tsx';
 import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
 import { ProcessingBanner } from './ProcessingBanner.tsx';
 import { SummaryTab } from './SummaryTab.tsx';
@@ -699,7 +700,17 @@ function LoadedDetail(props: LoadedDetailProps) {
             onClick={() => openFolder('audio')}
           />
           {canReprocess && (
-            <Tooltip label="Re-run speech recognition and speaker detection. Uses the model currently selected in Settings. Edits and speaker names are kept where the words still match. The summary may become outdated.">
+            <Tooltip
+              interactive
+              label={
+                <>
+                  Re-process transcription. Recommended if the model in{' '}
+                  <ScreenLink to="settings">Settings</ScreenLink> was upgraded from before. Edits
+                  and speaker names are kept where the words still match. The summary may become
+                  outdated.
+                </>
+              }
+            >
               <button
                 type="button"
                 className={styles.button}
@@ -848,7 +859,10 @@ function LoadedDetail(props: LoadedDetailProps) {
           {meeting.status === 'finalPassRunning' && <ProcessingBanner meetingId={meetingId} />}
           {live && (
             <PopupBanner>
-              <p>This meeting is still recording. Controls are on the Live screen.</p>
+              <p>
+                This meeting is still recording. Controls are on the{' '}
+                <ScreenLink to="live">Live</ScreenLink> screen.
+              </p>
             </PopupBanner>
           )}
           {meeting.status === 'deleting' && (
