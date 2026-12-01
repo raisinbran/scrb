@@ -13,7 +13,8 @@ export function useTransientText(
 ): string | null {
   const value = text ?? null;
   const [expired, setExpired] = useState<string | null>(null);
-  if (value === null && expired !== null) setExpired(null);
+  // Any different text, not only none, clears the marker, so an earlier text coming back shows afresh.
+  if (expired !== null && value !== expired) setExpired(null);
   useEffect(() => {
     if (value === null) return undefined;
     const timer = setTimeout(() => setExpired(value), ms);

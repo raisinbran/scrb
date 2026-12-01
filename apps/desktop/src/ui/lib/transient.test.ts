@@ -31,4 +31,15 @@ describe('useTransientText', () => {
     act(() => vi.advanceTimersByTime(TRANSIENT_NOTICE_MS + 1));
     expect(result.current).toBeNull();
   });
+
+  it('shows an earlier text again when it returns straight after another text', () => {
+    const { result, rerender } = renderHook(({ text }) => useTransientText(text), {
+      initialProps: { text: 'A' as string | null },
+    });
+    act(() => vi.advanceTimersByTime(TRANSIENT_NOTICE_MS + 1));
+    expect(result.current).toBeNull();
+    rerender({ text: 'B' });
+    rerender({ text: 'A' });
+    expect(result.current).toBe('A');
+  });
 });
