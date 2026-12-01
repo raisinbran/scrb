@@ -229,6 +229,7 @@ const settingsPatch = shape(
     location: shape({}, { country: orNull(filled(2)), usState: orNull(filled(2)) }),
     theme: oneOf('light', 'dark', 'system'),
     transcriptFontPx: int(8, 72),
+    voiceProfiles: flag,
   },
 );
 

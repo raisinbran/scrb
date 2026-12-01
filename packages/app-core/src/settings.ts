@@ -42,6 +42,7 @@ const DEFAULTS: Omit<AppSettings, 'storageLocation' | 'autoDelete'> = {
   location: { country: null, usState: null },
   theme: 'system',
   transcriptFontPx: 15,
+  voiceProfiles: true,
 };
 
 function merged(saved: SettingsPatch, patch: SettingsPatch): SettingsPatch {
