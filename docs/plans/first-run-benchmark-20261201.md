@@ -4,7 +4,7 @@ Status: **Draft. Needs the owner's approval and one independent review round bef
 
 ## In short
 
-The owner planned for V1: Scribe times the computer on first install, and again on request in Settings, then picks CPU threads, GPU use and model choices from the result. The idea is written down and a first half is built. The timed part is not built, and nothing was ever scheduled for it. On the owner's Windows PC (i7-14700K, RTX 3080) a 2 h 21 min two-track meeting took over 3 hours because the installed build used 4 CPU threads and no GPU. This plan builds the missing part in three small slices.
+The owner planned for V1: Scribe times the computer on first install, and again on request in Settings, then picks CPU threads, GPU use and model choices from the result. The idea is written down and a first half is built. The timed part is not built, and nothing was ever scheduled for it. On the owner's Windows PC (i7-14700K, RTX 3080) a 2 h 21 min two-track meeting took over 3 hours. The installed build used 4 CPU threads; whether the GPU was used is not yet established (section 3). This plan builds the missing part in small slices.
 
 ## 1. What the repo says
 
@@ -22,7 +22,7 @@ Not built: any timing, the saved result, the Settings button, the first-launch s
 ## 3. Why the Windows PC ran 4 threads on the CPU
 
 - `resolvePerformance` gives the default preset (Balanced) a fixed `finalThreads: 4`, whatever the core count. Only Best quality scales with cores. Sherpa uses the same count.
-- GPU use is "on if the tool supports it". The final pass passes no GPU choice, so the tools' own default applies. The Windows tools staged for the installer must be checked: the repo lists a CUDA whisper prebuilt, but the packaged build's actual `whisper-cli.exe` and `scrb-sherpa.exe` GPU support is unverified in this plan. Slice A starts by checking this on the Windows PC (read-only, a few commands).
+- GPU use is not established. The repo lists only a CUDA whisper prebuilt for Windows and no CPU-only build, so the installed binary may have used CUDA or fallen back to CPU. The final pass reads GPU use only from the config's `whisper.useGpu`, with no default in code. Step **A0 (owner-run on the Windows PC, read-only)** must answer: which `whisper-cli.exe` and `scrb-sherpa.exe` shipped, whether they used CUDA in a real run, and what `whisper.useGpu` was in the config. Slice A does not wait for it.
 
 A guess from core and RAM numbers cannot know what a PC can really do. Timing it can.
 
@@ -34,13 +34,17 @@ A guess from core and RAM numbers cannot know what a PC can really do. Timing it
 2. GPU (CUDA or Metal), only if a GPU test run succeeds. A failed or missing GPU run just means "no GPU path", never an error.
 3. Whisper and the speaker tool (sherpa) are timed separately, so each gets its own best setting.
 
-It measures RTF and peak memory, runs at below-normal priority, has a Cancel, and has a hard cap (90 s total; a timeout means "this PC is slow"). It refuses to run while recording, processing or importing. Results vary, so the slower of two runs counts, and a borderline result takes the lower setting.
+It measures RTF and peak memory, runs at below-normal priority (set per OS: a priority class on Windows, `nice` on Mac), has a Cancel, and refuses to run while recording, processing or importing.
+
+**Time budget (staged, 90 s total).** Stage 1 (about 15 s): one quick probe of whisper with the default threads, CPU and, if present, GPU. Stage 2 (about 45 s): refine only around the best of stage 1 (at most 3 more runs, run twice only when the margin is under 10%). Stage 3 (about 20 s): the speaker tool (sherpa) at the chosen thread count and one neighbour. Model load time is excluded: each run starts with a warm-up pass, so a cold disk cache on first install does not inflate results. A partial result still decides: whatever stages finished are used, and unfinished ones keep today's fixed rule. "Timeout means slow" applies only when stage 1 itself does not finish.
+
+**Real load, not one track.** A meeting runs two live tracks, sherpa and sometimes a final pass together. The clip is run as two simultaneous streams for the live check, and thread counts are chosen as a budget: live tracks plus sherpa plus capture and UI headroom must fit inside the core count, and the final pass (which runs after Stop, alone) may use more. Borderline results take the lower setting.
 
 **What it decides.** Live whisper threads and GPU on/off; final whisper threads and GPU on/off; sherpa threads; whether live text is on; the recommended Performance preset; and, later, which model tier fits.
 
-**Where the result lives.** Slice A keeps it in a small file next to the settings (`performance-check.json`, versioned, ignored if damaged) so no contract change is needed. Slice B exposes it to the UI. Old results are ignored when the tools or models change (a fingerprint of tool and model versions is stored with the result).
+**Where the result lives.** Slice A keeps it in a small file next to the settings (`performance-check.json`, versioned, ignored if damaged) so no contract change is needed. Slice B exposes it to the UI. Old results are ignored when anything in the fingerprint changes: tool and model versions, CPU model and core count, RAM, and GPU name and driver version. A profile copied to another PC or a driver update forces a re-check.
 
-**Precedence.** The developer override (`SCRB_LIVE_MODEL`, `whisperOverride`) still wins. Then a saved benchmark result. Then today's fixed rule, which stays as the fallback when no result exists. A user's explicit Performance choice keeps its meaning (Fast, Balanced, Best) and scales from the measured result instead of fixed numbers.
+**Precedence.** The developer override (`SCRB_LIVE_MODEL`, `whisperOverride`) still wins. An explicit `whisper.useGpu` in the config also wins over the benchmark's GPU choice for that run. Then a saved benchmark result. Then today's fixed rule, which stays as the fallback when no result exists. A user's explicit Performance choice keeps its meaning (Fast, Balanced, Best) and scales from the measured result instead of fixed numbers.
 
 **When it runs.**
 - First launch: after the model download finishes (it needs the models), as a visible step on the first-launch screen, with a Skip. Skipping uses today's fixed rule.
@@ -48,12 +52,18 @@ It measures RTF and peak memory, runs at below-normal priority, has a Cancel, an
 
 ## 5. Slices (stacked, each under about 700 lines)
 
-Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed against it; the primary merges to main last.
+Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed against it; the primary merges to main last. Each slice stays on one side of the UI/backend line.
 
-- **A. Benchmark engine and resolver (backend only, no contract change).** Candidate runner with injectable tools and clock, decision function, result file, resolver reads the result, GPU and thread options passed to whisper and sherpa for live and final. Unit tests with stub tools and fixed RTF numbers (borderline, timeout, GPU failure, damaged file, recording-starts-mid-run). Starts with the read-only GPU check above.
-- **B. Contract, handler and Settings UI.** `performanceCheck` on `AppSettings` (read-only), `runPerformanceCheck`, `cancelPerformanceCheck`, preload and main allowlists, mock backend with a fast and a slow fake PC in the developer menu, Settings button, last-result line, "(Recommended for this PC)" mark. Needs owner contract approval and **owner screenshot approval** before merge.
-- **C. First-launch step and real-hardware calibration.** Benchmark step on the first-launch screen (screenshots for the owner). Calibrate thresholds on the Windows PC (RTX 3080) and the Mac. Windows evidence needs the owner's machine, so this part cannot run in the cloud; each run is expected under 20 minutes and none starts without the owner saying so.
-- **D. Model choice (only if the owner wants it).** Needs a second model per role to ship, which today it does not. Out of this plan until decided.
+- **A0. GPU facts (owner-run, read-only).** Section 3. Not a blocker for A1 or A2.
+- **A1. Decision logic (backend, no contract change).** Pure decision function from RTF numbers, fingerprint, result file (versioned, ignored if damaged), resolver reads the result. Unit tests: borderline, partial result, damaged file, fingerprint change, precedence.
+- **A2. Runner and tool plumbing (backend, no contract change).** Staged runner with injectable tools and clock, thread and GPU options passed to whisper and sherpa for live and final, per-OS priority, cancel and recording-starts-mid-run, one CPU retry when a GPU run fails.
+- **B1. Contract and handler (backend).** `performanceCheck` on `AppSettings` (read-only), `runPerformanceCheck`, `cancelPerformanceCheck`, preload and main allowlists, handler, first-launch trigger in main. The `APPROVALS.md` row is in this PR. Needs the owner's contract approval.
+- **B2. Mock and Settings UI.** Mock backend (fast and slow fake PC in the developer menu), Settings button and tooltip, last-result line, "(Recommended for this PC)". Owner screenshot approval before merge.
+- **C. First-launch benchmark step (UI) and spec update.** Step on the first-launch screen with Skip; update the UI Specification First launch row; owner screenshots.
+- **D. Calibration on the Windows PC and the Mac (optional, owner-chosen).** Not required evidence under the relaxed gates. Each run expected under 20 minutes and none starts without the owner's say-so.
+- **E. Model choice (only if the owner wants it).** Needs a second model per role to ship, which today it does not.
+
+`docs/gates/` is untouched, so STATUS.md needs no change.
 
 ## 6. Risks
 
@@ -63,6 +73,7 @@ Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed agai
 | Heat and battery | Under 90 s total; warn on battery; never auto-run after first launch |
 | Bad result picks a worse setting | Recommend-only unless the user is on the default; show the numbers; one-click re-run; fixed rule as fallback |
 | GPU path crashes a real run | The GPU is used only after a passing test run; a failed real run retries once on CPU and logs it |
+| Antivirus or SmartScreen slows or blocks a child process | Treat a blocked or failed run as "no result" and fall back to the fixed rule; never elevate priority |
 | Clip licence | Needs owner choice (below). Never the owner's recordings |
 | Stale result after an update | Result carries a tool and model fingerprint; mismatch means re-check |
 
