@@ -76,3 +76,29 @@
     display: none;
   }
 }
+
+/* A taller bar that carries a short centred text. The text is drawn twice: dark on the empty
+   track, and in the accent's own text colour over the filled part (clipped to it), so it
+   reads on both. The height is fixed, so changing the text never resizes the bar. */
+.withText {
+  height: 20px;
+}
+
+.text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--color-on-track);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: clip-path 0.3s ease;
+}
+
+.textOnFill {
+  color: var(--color-on-accent);
+}

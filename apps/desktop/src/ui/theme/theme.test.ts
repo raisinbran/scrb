@@ -84,6 +84,14 @@ describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
     }
   });
 
+  it('meets WCAG AA for text written on the progress track', () => {
+    const ratio = contrast(
+      tokens['--color-on-track'] as string,
+      tokens['--color-progress-track'] as string,
+    );
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('meets WCAG AA for text on the accent color', () => {
     const ratio = contrast(
       tokens['--color-on-accent'] as string,

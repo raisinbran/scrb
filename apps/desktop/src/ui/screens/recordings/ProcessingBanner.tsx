@@ -15,6 +15,9 @@ const STAGE_LABELS: Record<FinalPassStage, string> = {
   finishing: 'Finishing up...',
 };
 
+/** Where the stage name shows: inside the bar (true) or after the title (false). */
+const STAGE_IN_BAR = true;
+
 /** Re-reads the clock so the time left counts down between progress reports. */
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -32,12 +35,13 @@ export function ProcessingBanner({ meetingId }: { meetingId: string }) {
   const progress = useFinalPassProgress(meetingId);
   const now = useNow(5_000);
   if (dismissed || !progressNoticesOn) return null;
+  const stageLabel = STAGE_LABELS[progress?.stage ?? 'queued'];
   const remaining = estimateRemainingMs(progress, now);
   const etaText =
     progress?.stage === 'queued' || !progress
       ? ''
       : remaining === null
-        ? 'Estimating time left...'
+        ? 'Estimating...'
         : formatEta(remaining);
   return (
     <PopupBanner
@@ -47,13 +51,21 @@ export function ProcessingBanner({ meetingId }: { meetingId: string }) {
         noteOptionalDismiss();
       }}
     >
-      <p role="status">Processing final transcript. Text may change.</p>
-      <div className={styles.processingMeta}>
-        <span>{STAGE_LABELS[progress?.stage ?? 'queued']}</span>
+      <p role="status">
+        Processing final transcript. Text may change.
+        {!STAGE_IN_BAR && <span className={styles.muted}> {stageLabel}</span>}
+      </p>
+      <div className={styles.processingRow}>
+        <div className={styles.processingBar}>
+          <Progress
+            label="Final transcript processing"
+            fraction={progress?.fraction ?? 0}
+            text={STAGE_IN_BAR ? stageLabel : undefined}
+          />
+        </div>
         <span className={styles.processingPercent}>{formatPercent(progress?.fraction ?? 0)}</span>
         <span className={styles.processingEta}>{etaText}</span>
       </div>
-      <Progress label="Final transcript processing" fraction={progress?.fraction ?? 0} />
     </PopupBanner>
   );
 }

@@ -9,30 +9,33 @@
   font-size: var(--text-sm);
 }
 
-/* Stage, percent and time left on one line. The percent has a fixed width and the line a fixed
-   height, so updates never move the text or the bar. */
-.processingMeta {
-  width: 100%;
+/* One row: the bar, then the percent and the time left. Percent and time have fixed widths and
+   tabular numbers, and the row has a fixed height, so updates move nothing. */
+.processingRow {
   display: flex;
-  flex-flow: row wrap;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-2);
   align-items: center;
-  justify-content: center;
+  width: 100%;
   min-height: 20px;
-  margin-bottom: var(--space-1);
-  color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
+.processingBar {
+  flex: 1;
+  min-width: 120px;
+}
+
 .processingPercent {
+  flex: none;
   min-width: 6ch;
-  color: var(--color-text);
   font-weight: 600;
   text-align: end;
 }
 
 .processingEta {
-  min-width: 22ch;
+  flex: none;
+  min-width: 15ch;
+  color: var(--color-text-muted);
   text-align: start;
 }
 

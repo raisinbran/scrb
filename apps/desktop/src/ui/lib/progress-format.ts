@@ -28,12 +28,12 @@ export function estimateRemainingMs(
   return (elapsed / progress.fraction) * left;
 }
 
-/** "about 1 h 12 min left", "about 5 min left", "less than a minute left". */
+/** "~1 h 12 min left", "~5 min left", "<1 min left". The tilde marks it as an estimate. */
 export function formatEta(remainingMs: number): string {
   const minutes = Math.round(remainingMs / 60_000);
-  if (remainingMs < 60_000 || minutes < 1) return 'less than a minute left';
-  if (minutes < 60) return `about ${minutes} min left`;
+  if (remainingMs < 60_000 || minutes < 1) return '<1 min left';
+  if (minutes < 60) return `~${minutes} min left`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `about ${hours} h${rest ? ` ${rest} min` : ''} left`;
+  return `~${hours} h${rest ? ` ${rest} min` : ''} left`;
 }

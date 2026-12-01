@@ -45,9 +45,9 @@ describe('estimateRemainingMs', () => {
 
 describe('formatEta', () => {
   it('reads as an approximation', () => {
-    expect(formatEta(20_000)).toBe('less than a minute left');
-    expect(formatEta(5 * 60_000)).toBe('about 5 min left');
-    expect(formatEta(72 * 60_000)).toBe('about 1 h 12 min left');
-    expect(formatEta(120 * 60_000)).toBe('about 2 h left');
+    expect(formatEta(20_000)).toBe('<1 min left');
+    expect(formatEta(5 * 60_000)).toBe('~5 min left');
+    expect(formatEta(72 * 60_000)).toBe('~1 h 12 min left');
+    expect(formatEta(120 * 60_000)).toBe('~2 h left');
   });
 });
