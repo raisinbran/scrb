@@ -400,7 +400,21 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       expect(infoStyle.radius).toBe('50%');
       expect(infoStyle.borderWidth).toBe('0px');
       expect(infoStyle.cornerHitsButton).toBe(false);
-      await info.hover();
+      // Park the pointer elsewhere first so entering the button always raises a fresh pointer
+      // event, even when layout changes left the pointer already resting over it. The parking
+      // spot is inside the page (not the top-left corner, which on Windows is the title-bar
+      // drag area that does not report pointer events), and the whole move-and-hover is retried
+      // until the page reports the hover, because one lost pointer event is not a product fault.
+      await expect
+        .poll(
+          async () => {
+            await page.mouse.move(40, 400);
+            await info.hover();
+            return info.evaluate((element) => element.matches(':hover'));
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
       const infoHover = await info.evaluate((element) => getComputedStyle(element).backgroundColor);
       expect(infoHover).toBe(hoverToken);
       const openTip = page.locator('[role="tooltip"][data-open="true"]');
