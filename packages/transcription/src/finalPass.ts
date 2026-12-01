@@ -76,6 +76,8 @@ export interface FinalPassOptions {
   /** Scratch space; removed when the pass ends. */
   workDir: string;
   threads?: number;
+  /** Threads for the speaker tool (sherpa); defaults to `threads`. */
+  sherpaThreads?: number;
   useGpu?: boolean;
   language?: string;
   vocabularyHint?: string;
@@ -199,7 +201,7 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     const speakerReport = (part: number) => (f: number) =>
       report('diarizing', (part + Math.min(1, Math.max(0, f))) / Math.max(1, speakerParts));
     const speakers = meeting
-      ? await diarizeTrack(o, meeting.wavPath, threads, speakerReport(0))
+      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, speakerReport(0))
       : { spans: [], speakers: [] };
     if (meeting && 'diagnostics' in speakers) {
       o.onDiagnostics?.({
@@ -228,7 +230,7 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
           meeting?.words ?? [],
           speakers,
           echoAudio,
-          threads,
+          o.sherpaThreads ?? threads,
           speakerReport(meeting ? 1 : 0),
         );
         diarizeMsMic = Date.now() - micStart;

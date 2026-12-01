@@ -241,6 +241,12 @@ export function createConfiguredImportRunner(configPath: string) {
   };
 }
 
+/** Benchmark-measured settings for one final pass; every field is optional. */
+export interface FinalPassTuning {
+  useGpu?: boolean;
+  sherpaThreads?: number;
+}
+
 /**
  * The real final pass, set up from a JSON file holding `tools` and `models` paths. The file is
  * read for each meeting, so a missing tool fails that meeting and not the app.
@@ -250,6 +256,11 @@ export function createFinalPassRunner(
   getThreads?: () => number | undefined,
   /** True when echo removal is switched on; it also needs `tools.apmFilter` in the config. */
   echoRemovalEnabled?: () => boolean,
+  /**
+   * Measured settings from the benchmark. An explicit `whisper.useGpu` in the config file still
+   * wins over `useGpu` here.
+   */
+  getTuning?: () => FinalPassTuning | undefined,
 ): RunFinalPass {
   return async ({
     tracks,
@@ -261,8 +272,10 @@ export function createFinalPassRunner(
     onDiagnostics,
     onProgress,
   }) => {
-    const { tools, models, useGpu, apmFilter } = await loadSetup(configPath, true);
+    const { tools, models, useGpu: configuredGpu, apmFilter } = await loadSetup(configPath, true);
     const threads = getThreads?.();
+    const tuning = getTuning?.();
+    const useGpu = configuredGpu ?? tuning?.useGpu;
     const echoRemoval = echoRemovalEnabled?.() === true && apmFilter !== undefined;
     onEmbeddingModel?.(models.embedding);
     return runFinalPass({
@@ -273,6 +286,7 @@ export function createFinalPassRunner(
       signal,
       ...(useGpu === undefined ? {} : { useGpu }),
       ...(threads ? { threads } : {}),
+      ...(tuning?.sherpaThreads ? { sherpaThreads: tuning.sherpaThreads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
       ...(micEdited ? { micEdited } : {}),
       ...(echoRemoval ? { echoRemoval: { helperPath: apmFilter } } : {}),

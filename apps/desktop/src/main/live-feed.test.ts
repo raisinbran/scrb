@@ -397,6 +397,23 @@ describe('applyLivePerformance', () => {
     expect(out?.whisper).toEqual({ threads: 3, audioContext: 768, language: 'en' });
   });
 
+  it('applies the measured GPU choice, but never over a useGpu the file states', () => {
+    expect(
+      applyLivePerformance(base, { live: true, liveThreads: 3, liveGpu: true }, false)?.whisper,
+    ).toEqual({
+      threads: 3,
+      audioContext: 768,
+      language: 'en',
+      useGpu: true,
+    });
+    const stated = { ...base, whisper: { ...base.whisper, useGpu: false } } as unknown as LiveSetup;
+    expect(
+      applyLivePerformance(stated, { live: true, liveThreads: 3, liveGpu: true }, false)?.whisper,
+    ).toMatchObject({
+      useGpu: false,
+    });
+  });
+
   it('keeps the file as written under a developer override, but Fast still turns live off', () => {
     expect(applyLivePerformance(base, { live: true, liveThreads: 3 }, true)).toBe(base);
     expect(applyLivePerformance(base, { live: false, liveThreads: 3 }, true)).toBeNull();
