@@ -1,0 +1,1 @@
+| 2026-12-01 | Claude Code / Sonnet 5.5 / cloud | First-run benchmark slice A1: pure decision logic, result file and resolver input (backend only, no contract change); unit tests | unavailable | unavailable | unavailable | unavailable | unavailable | Implementation / Sonnet 5.5 / Medium effort | none | Review pending | allowance not read in cloud; other sessions run. |
