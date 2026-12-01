@@ -9,6 +9,7 @@ import type {
 } from '@scrb/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { formatElapsed } from '../../lib/format.ts';
+import { TRANSIENT_NOTICE_MS } from '../../lib/transient.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
 
@@ -115,7 +116,7 @@ export function LiveAlerts(props: LiveAlertsProps) {
 }
 
 /** How long the device notice stays before it fades itself; the fade is the last 0.5 s of this. */
-export const DEVICE_NOTICE_MS = 8_000;
+export const DEVICE_NOTICE_MS = TRANSIENT_NOTICE_MS;
 
 function deviceKey(device: DeviceChange): string {
   return `${device.kind}-${device.device.id}-${device.fallbackDevice?.id ?? ''}`;
