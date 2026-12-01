@@ -464,6 +464,18 @@ describe('benchmarkClip', () => {
     });
   });
 
+  it('skips extra chunks and clips a data size that is longer than the file', async () => {
+    const plain = wav(10);
+    const list = Buffer.alloc(8 + 5 + 1);
+    list.write('LIST', 0, 'ascii');
+    list.writeUInt32LE(5, 4);
+    const withList = Buffer.concat([plain.subarray(0, 36), list, plain.subarray(36)]);
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), withList);
+    expect((await benchmarkClip(dir))?.seconds).toBe(10);
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), plain.subarray(0, 44 + 5 * 32000));
+    expect((await benchmarkClip(dir))?.seconds).toBe(5);
+  });
+
   it('is null when there is no clip or it is not a WAV', async () => {
     expect(await benchmarkClip(dir)).toBeNull();
     writeFileSync(join(dir, 'benchmark', 'clip.wav'), 'not audio');

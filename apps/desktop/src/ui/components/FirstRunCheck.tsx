@@ -9,6 +9,8 @@ import { Button } from './Button.tsx';
 import { Progress } from './Progress.tsx';
 import styles from './FirstRunCheck.module.css';
 
+const BAR_DELAY_MS = 400;
+
 /** Set once the first-run check has run, been stopped or been skipped, so it is offered only once. */
 export const FIRST_RUN_CHECK_KEY = 'scrb.first-run-check-done';
 
@@ -48,9 +50,20 @@ export function FirstRunCheck() {
     })();
   }, [backend, ready]);
 
+  // A check that cannot run fails at once; the bar waits so it never flashes on those launches.
+  const [barShown, setBarShown] = useState(false);
+  useEffect(() => {
+    if (!running) {
+      setBarShown(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setBarShown(true), BAR_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [running]);
+
   const text = useTransientText(result ? describeCheck(result) : null);
 
-  if (running)
+  if (running && barShown)
     return (
       <div className={styles.banner} role="status" aria-label="Computer check">
         <div className={styles.bar}>
