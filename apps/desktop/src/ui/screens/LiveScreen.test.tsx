@@ -67,6 +67,19 @@ describe('LiveScreen', () => {
     vi.useRealTimers();
   });
 
+  describe('card spacing', () => {
+    it('keeps the notice slots inside the body, so they add no card gap to the page', async () => {
+      await startMeeting();
+      const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
+      expect(slot.parentElement?.className).toContain('body');
+    });
+
+    it('needs no negative margin overrides to hold the standard card gap', () => {
+      const css = readFileSync(join(__dirname, 'LiveScreen.module.css'), 'utf8');
+      expect(css).not.toMatch(/margin-block-(start|end):\s*calc\(-1/);
+    });
+  });
+
   describe('transcript density', () => {
     const canvas = () => document.querySelector('[data-density]') as HTMLElement;
 
