@@ -217,4 +217,71 @@ describe('interactive Tooltip', () => {
     fireEvent.pointerEnter(wrapper);
     expect(tip().dataset['side']).toBe('below');
   });
+
+  it('stays open when the pointer moves from the bubble back onto the control', () => {
+    vi.useFakeTimers();
+    const { wrapper } = setupInteractive();
+    fireEvent.pointerEnter(wrapper);
+    fireEvent.pointerLeave(tip(), { relatedTarget: screen.getByText('x') });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(tip().dataset.open).toBe('true');
+  });
+
+  it('closes a grace period after the pointer leaves the bubble itself', () => {
+    vi.useFakeTimers();
+    const { wrapper } = setupInteractive();
+    fireEvent.pointerEnter(wrapper);
+    fireEvent.pointerEnter(tip());
+    fireEvent.pointerLeave(tip());
+    expect(tip().dataset.open).toBe('true');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(tip().dataset.open).toBeUndefined();
+  });
+
+  it('slides along the edge to a spot that covers no control', () => {
+    render(
+      <>
+        <Tooltip interactive label="Hi">
+          <button type="button">x</button>
+        </Tooltip>
+        <button type="button">below</button>
+        <button type="button">aboveLeft</button>
+        <button type="button">besideLeft</button>
+        <button type="button">besideRight</button>
+      </>,
+    );
+    const rect = (left: number, top: number, w: number, h: number) =>
+      ({
+        x: left,
+        y: top,
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+        width: w,
+        height: h,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const wrapper = screen.getByText('x').parentElement as HTMLElement;
+    vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(rect(300, 100, 40, 30));
+    vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 100, 24));
+    // One control fills the strip below; another fills the strip above up to x=290.
+    vi.spyOn(screen.getByText('below'), 'getBoundingClientRect').mockReturnValue(
+      rect(0, 130, 1200, 40),
+    );
+    vi.spyOn(screen.getByText('aboveLeft'), 'getBoundingClientRect').mockReturnValue(
+      rect(0, 60, 290, 40),
+    );
+    vi.spyOn(screen.getByText('besideLeft'), 'getBoundingClientRect').mockReturnValue(
+      rect(0, 100, 295, 30),
+    );
+    vi.spyOn(screen.getByText('besideRight'), 'getBoundingClientRect').mockReturnValue(
+      rect(345, 100, 800, 30),
+    );
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 720);
+    fireEvent.pointerEnter(wrapper);
+    expect(tip().dataset['side']).toBe('above');
+    expect(Number.parseFloat(tip().style.left)).toBeGreaterThanOrEqual(290);
+  });
 });

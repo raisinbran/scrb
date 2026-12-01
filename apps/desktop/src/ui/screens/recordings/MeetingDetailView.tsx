@@ -704,9 +704,7 @@ function LoadedDetail(props: LoadedDetailProps) {
               interactive
               label={
                 <>
-                  Re-run speech recognition and speaker detection. Uses the model currently selected
-                  in <ScreenLink to="settings">Settings</ScreenLink>. Edits and speaker names are
-                  kept where the words still match. The summary may become outdated.
+                  Re-run using the <ScreenLink to="settings">Settings</ScreenLink> model.
                 </>
               }
             >

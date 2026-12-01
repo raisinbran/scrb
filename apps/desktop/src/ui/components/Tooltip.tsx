@@ -30,7 +30,9 @@ const CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role=
  * Wraps one control (usually an icon button) and shows its name in a small bubble with a pointer.
  * The bubble goes where it covers no other control: below, above, then beside. `placement` puts
  * one side first, e.g. `right` for a vertical list of icons. The control gets aria-describedby
- * while the bubble is open. Hides on leave, blur, Escape, click.
+ * while the bubble is open. Hides on leave, blur, Escape, click. An `interactive` bubble holds a
+ * link: it takes the pointer, stays open 250 ms after the pointer leaves so it can be reached, and
+ * closes on a click inside it. Its links are pointer-only (the bubble is not in the tab order).
  */
 export function Tooltip({
   label,
@@ -58,7 +60,12 @@ export function Tooltip({
     (event?: { relatedTarget: EventTarget | null }) => {
       // Moving from the control onto its own bubble is not leaving.
       const into = event?.relatedTarget;
-      if (interactive && into instanceof Node && tip.current?.contains(into)) return;
+      if (
+        interactive &&
+        into instanceof Node &&
+        (tip.current?.contains(into) || wrapper.current?.contains(into))
+      )
+        return;
       clearTimeout(leaveTimer.current);
       if (interactive) leaveTimer.current = setTimeout(hide, INTERACTIVE_GRACE_MS);
       else hide();
@@ -132,7 +139,30 @@ export function Tooltip({
     const order: Side[] = ['below', 'above', 'right', 'left'];
     const sides = placement ? [placement, ...order.filter((side) => side !== placement)] : order;
     const options = sides.map(at);
-    const chosen = options.find((p) => fits(p) && !covers(p)) ?? options.find(fits) ?? options[0]!;
+    // When every centred spot covers a control, slide the bubble along the edge (the pointer still
+    // aims at the control) to the nearest spot that covers none.
+    const slid = () => {
+      const margin = Math.min(10, width / 2);
+      const lo = Math.max(edge, centerX - (width - margin));
+      const hi = Math.min(window.innerWidth - width - edge, centerX - margin);
+      const found: Placed[] = [];
+      for (const side of sides.filter((s) => s === 'below' || s === 'above')) {
+        const base = at(side);
+        for (const x of [
+          ...Array.from({ length: Math.floor((hi - lo) / 8) + 1 }, (_, i) => lo + i * 8),
+          hi,
+        ]) {
+          found.push({ ...base, x, arrow: clamp(centerX - x, margin, width) });
+        }
+      }
+      return found
+        .filter((p) => fits(p) && !covers(p))
+        .sort(
+          (p, q) => Math.abs(p.x - (centerX - width / 2)) - Math.abs(q.x - (centerX - width / 2)),
+        )[0];
+    };
+    const chosen =
+      options.find((p) => fits(p) && !covers(p)) ?? slid() ?? options.find(fits) ?? options[0]!;
     setPoint(chosen);
     setOpen(true);
   }, [label, placement]);

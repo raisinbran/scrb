@@ -22,7 +22,7 @@
     visibility 0s linear 80ms;
 }
 
-.tip[data-interactive] {
+.tip[data-interactive][data-open] {
   pointer-events: auto;
 }
 
