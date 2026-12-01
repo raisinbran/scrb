@@ -54,9 +54,7 @@ describe('Recordings', () => {
       expect(screen.queryByText(/Your edits and speaker names are kept/)).toBeNull();
       const button = screen.getByRole('button', { name: 'Re-process' });
       fireEvent.focus(button);
-      expect(screen.getByRole('tooltip').textContent).toBe(
-        'Re-run using the Settings model.',
-      );
+      expect(screen.getByRole('tooltip').textContent).toBe('Re-run using the Settings model.');
       fireEvent.click(button);
       expect(await screen.findByRole('progressbar', {}, SLOW)).toBeTruthy();
       // The library list has its own progress bar, so wait for the detail view to swap the button out.
