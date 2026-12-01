@@ -70,6 +70,28 @@
   font-weight: 400;
 }
 
+.benchmark {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+/* One width for Run, Re-run and Cancel, so the button never resizes when its label changes. */
+.benchmarkButton {
+  min-width: 16rem;
+}
+
+.benchmarkStatus {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.benchmarkBar {
+  max-width: 24rem;
+}
+
 .afterHelp {
   margin-top: var(--space-3);
 }
