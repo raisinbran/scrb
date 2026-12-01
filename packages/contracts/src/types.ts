@@ -642,6 +642,8 @@ export interface AppSettings {
   location: { country: string | null; usState: string | null };
   theme: ThemeSetting;
   transcriptFontPx: number;
+  /** Learn each speaker's voice from new recordings so the Speakers page can recognize them. */
+  voiceProfiles: boolean;
 }
 
 /** Top-level keys are shallow-merged; `audio`, `autoDelete` and `location` merge one level down. */

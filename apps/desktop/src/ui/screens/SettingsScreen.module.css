@@ -70,6 +70,10 @@
   font-weight: 400;
 }
 
+.afterHelp {
+  margin-top: var(--space-3);
+}
+
 .notifyList {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   location: { country: 'US', usState: 'NY' },
   theme: 'system',
   transcriptFontPx: 15,
+  voiceProfiles: true,
 };
 
 export const INPUT_DEVICES: InputDevice[] = [
