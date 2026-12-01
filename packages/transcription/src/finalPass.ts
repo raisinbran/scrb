@@ -190,10 +190,18 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
 
     const diarizeStart = Date.now();
     const meeting = results.find((r) => r.kind === 'meeting');
+    const micTrack = results.find((r) => r.kind === 'mic');
+    const micSeparates =
+      (o.micSeparation ?? MIC_SEPARATION) &&
+      !!micTrack &&
+      micTrack.words.length > 0 &&
+      !o.micEdited;
+    // Speaker work runs once per track; each gets an equal share of the diarizing phase.
+    const speakerParts = (meeting ? 1 : 0) + (micSeparates ? 1 : 0);
+    const speakerReport = (part: number) => (f: number) =>
+      report('diarizing', (part + Math.min(1, Math.max(0, f))) / Math.max(1, speakerParts));
     const speakers = meeting
-      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, (f) =>
-          report('diarizing', f),
-        )
+      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, speakerReport(0))
       : { spans: [], speakers: [] };
     if (meeting && 'diagnostics' in speakers) {
       o.onDiagnostics?.({
@@ -206,7 +214,6 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     const diarizeMs = Date.now() - diarizeStart;
 
     let diarizeMsMic = 0;
-    const micTrack = results.find((r) => r.kind === 'mic');
     let echoAudio =
       micTrack && meeting ? await readEchoAudio(micTrack.wavPath, meeting.wavPath) : undefined;
     if (echoAudio && o.echoRemoval && micTrack && meeting) {
@@ -224,6 +231,7 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
           speakers,
           echoAudio,
           o.sherpaThreads ?? threads,
+          speakerReport(meeting ? 1 : 0),
         );
         diarizeMsMic = Date.now() - micStart;
       }
@@ -244,6 +252,9 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
   }
 }
 
+/** Share of one track's speaker work spent in diarization proper; the rest is voice embedding. */
+const DIARIZE_SHARE = 0.8;
+
 type MicLabels = Pick<MicDecision, 'ids' | 'speakers'>;
 
 /**
@@ -257,6 +268,7 @@ async function separateMic(
   meeting: { spans: SpeakerSpan[]; speakers: FinalSpeaker[] },
   echoAudio: EchoAudio | undefined,
   threads: number,
+  onFraction: (fraction: number) => void,
 ): Promise<MicLabels | undefined> {
   const kept = dropRoomEcho(mic.words, meetingWords, echoAudio);
   if (kept.length === 0) return undefined;
@@ -271,12 +283,16 @@ async function separateMic(
       const raw = await sherpa.diarizeFile(
         mic.wavPath,
         resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
-        () => undefined,
+        (f) => onFraction(f * DIARIZE_SHARE),
       );
       const toEmbed = embeddingSpans(raw);
-      const vectors = await sherpa.embedSpans(mic.wavPath, toEmbed);
+      const vectors = await sherpa.embedSpans(mic.wavPath, toEmbed, (f) =>
+        onFraction(DIARIZE_SHARE + f * 0.1),
+      );
       const turns = micShortTurns(kept);
-      const turnVectors = await sherpa.embedSpans(mic.wavPath, turns);
+      const turnVectors = await sherpa.embedSpans(mic.wavPath, turns, (f) =>
+        onFraction(DIARIZE_SHARE + 0.1 + f * (1 - DIARIZE_SHARE - 0.1)),
+      );
       await sherpa.close();
       const decision = decideMicSpeakers({
         raw,
@@ -314,10 +330,12 @@ async function diarizeTrack(
     const raw = await sherpa.diarizeFile(
       wavPath,
       resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
-      onFraction,
+      (f) => onFraction(f * DIARIZE_SHARE),
     );
     const toEmbed = embeddingSpans(raw);
-    const vectors = await sherpa.embedSpans(wavPath, toEmbed);
+    const vectors = await sherpa.embedSpans(wavPath, toEmbed, (f) =>
+      onFraction(DIARIZE_SHARE + f * (1 - DIARIZE_SHARE)),
+    );
     await sherpa.close();
     const embedded = toEmbed.flatMap((s, i) =>
       vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
