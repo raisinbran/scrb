@@ -170,6 +170,10 @@ export class SummaryController {
     return this.runs.has(meetingId);
   }
 
+  isBusy(): boolean {
+    return this.runs.size > 0;
+  }
+
   /** Call when a recording is about to start or has started. Does not wait. */
   recordingStarted(): void {
     for (const run of this.runs.values()) this.stop(run, 'recording');

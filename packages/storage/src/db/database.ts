@@ -2,11 +2,26 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, createReadStream } from 'node:fs';
 import { lstat, open, readFile, readdir, rename, rm, stat, statfs, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { backup, DatabaseSync } from 'node:sqlite';
 import { StorageError, UnsupportedVersionError } from '../errors.ts';
 import { INDEX_VERSION, migrate, readIndexVersion } from './migrations.ts';
 
 export type { DatabaseSync };
+
+/** Snapshots an open library index with SQLite's backup API, never with a live-file copy. */
+export async function backupIndex(db: DatabaseSync, destination: string): Promise<void> {
+  await backup(db, destination);
+}
+
+/** Checks a copied index without opening it for writes or allowing schema migration. */
+export function verifyReadOnlyIndex(file: string): void {
+  const db = openDatabase(file, { readOnly: true });
+  try {
+    verify(db);
+  } finally {
+    db.close();
+  }
+}
 
 function openDatabase(
   file: string,

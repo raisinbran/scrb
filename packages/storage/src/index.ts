@@ -1,5 +1,24 @@
 export * from './errors.ts';
+export { atomicWriteFile, removeTempFiles } from './atomic.ts';
+export type { AtomicWriteOptions, WriteStep } from './atomic.ts';
 export * from './library.ts';
+export {
+  cleanupStaging,
+  copyLibraryToStaging,
+  inspectLibraryDestination,
+  LibraryMoveError,
+  publishStagedLibrary,
+  removeStagingMarkerIfMatches,
+  verifyExistingLibrary,
+  verifyLibraryCopy,
+} from './library-move.ts';
+export type {
+  CopyLibraryOptions,
+  DestinationCheck,
+  DestinationCheckOptions,
+  LibraryDestinationKind,
+  StagedLibraryCopy,
+} from './library-move.ts';
 export { Logger, errorFields, LOG_RETENTION_DAYS } from './logs.ts';
 export type { LogFields, LogLevel } from './logs.ts';
 export {

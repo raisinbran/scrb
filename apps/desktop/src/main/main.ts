@@ -410,6 +410,9 @@ void app.whenReady().then(async () => {
           (read) => {
             readCriticalActivity = read;
           },
+          () => {
+            setImmediate(() => quitGuard.requestQuit(() => app.relaunch()));
+          },
         ),
     );
     closeBeforeQuit(app, async () => (await backendPromise).close());
