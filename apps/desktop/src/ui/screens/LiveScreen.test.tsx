@@ -717,6 +717,19 @@ describe('LiveScreen', () => {
       expect(screen.getByRole('form', { name: 'Correct transcript' })).toBeTruthy();
     });
 
+    it('stays on the live edge in one step when the layout changes, without sweeping from the top', async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: false }));
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+      await startMeeting(60);
+      const element = transcript();
+      expect(element.dataset['following']).toBe('true');
+      // A hidden window can leave the scroller at the top; a layout change must not animate from there.
+      element.scrollTop = 0;
+      fireEvent.click(button(/Transcript density/));
+      expect(element.scrollTop).toBeGreaterThan(0);
+    });
+
     it('pauses auto-scroll on a selection and offers Jump to Live', async () => {
       // This test exercises reduced-motion completion; eased movement has separate coverage.
       vi.stubGlobal('matchMedia', () => ({ matches: true }));
