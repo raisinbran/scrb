@@ -12,5 +12,7 @@ export * from './large-model-gate.ts';
 export * from './profile-matching.ts';
 export * from './performance.ts';
 export * from './performance-check.ts';
+export * from './performance-runner.ts';
+export * from './performance-timers.ts';
 export * from './voices.ts';
 export * from './profile-learning.ts';
