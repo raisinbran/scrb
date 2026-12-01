@@ -61,7 +61,7 @@ Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed agai
 - **B2. Mock and Settings UI.** Mock backend (fast and slow fake PC in the developer menu), Settings button and tooltip, last-result line, "(Recommended for this PC)". Owner screenshot approval before merge.
 - **C. First-launch benchmark step (UI) and spec update.** Step on the first-launch screen with Skip; update the UI Specification First launch row; owner screenshots.
 - **D. Calibration on the Windows PC and the Mac (optional, owner-chosen).** Not required evidence under the relaxed gates. Each run expected under 20 minutes and none starts without the owner's say-so.
-- **E. Model choice (only if the owner wants it).** Needs a second model per role to ship, which today it does not.
+- **E. Full model picker (after V1 unless the owner decides otherwise).** Contract fields from the handoff, a second model per role to ship, per-model calibration. See section 8.
 
 `docs/gates/` is untouched, so STATUS.md needs no change.
 
@@ -80,7 +80,19 @@ Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed agai
 
 ## 7. Owner decisions
 
-1. Approve this plan and the slice order. Slice B's contract fields get their own `APPROVALS.md` row.
-2. Benchmark clip: a short AMI excerpt with credit (recommended: real speech, so timings are representative), or a synthetic clip.
-3. Run the first-launch benchmark automatically after the model download (recommended, with Skip), or only on request.
-4. Whether model choice (slice D) belongs in V1.
+Answered by the owner on 2026-12-01:
+
+1. Plan and slice order: pending the owner's approval of this PR. Slice B1's contract fields get their own `APPROVALS.md` row.
+2. Benchmark clip: a short AMI excerpt with credit. **Decided.**
+3. First launch: benchmark automatically after the model download, with a Skip button. **Decided.**
+4. Model choice: the owner asked whether bigger models help and how hard switching is. Section 8 answers it; the plan's recommendation is below and still needs the owner's yes.
+
+## 8. Model choice
+
+**History.** The owner's request (a Settings model dropdown with "(Recommended)", a hardware warning, and a "Re-run computer benchmark" button) was written up on 15 Nov in `docs/handoffs/settings-model-picker-and-benchmark.md` (PR 280). That PR shipped only a Help paragraph. The contract changes it needed were never approved or scheduled, and issue 335 records that the Settings model controls are not wired. So the request was recorded and then stalled at the approval step; nothing built it. No merged PR changes models.
+
+**Do bigger models help?** Today's final model is already `large-v3-turbo` (q5_0), which is close to the best Whisper accuracy; the full `large-v3` is a small gain at about twice the run time and roughly five times the download. Live text uses the smaller `small.en`, so the real upgrade is using `large-v3-turbo` for live too on a PC with a strong GPU. That file is already downloaded for the final pass, so it costs no extra download. The speaker tool (sherpa) and the voice-activity model have no bigger variants worth switching to. The place where a bigger model can matter is summaries (a 9B model today, a 14B tier on the strongest PCs), which is gated on the separate summary-model test (`outline-local-model-test.md`) and not on speech.
+
+**What switching costs.** The code change is small, because the resolver already picks model paths and the benchmark would feed it. The cost is elsewhere: each model needs its own timing thresholds and an accuracy check on AMI data before we trust it; a second model per role must ship or be downloadable (not true today beyond the live/final pair); and the dropdown needs the contract fields in the handoff (`choices`, `selectedId`, `selectModel`), the allowlists and screenshots for the owner.
+
+**Recommendation for V1.** The benchmark picks threads, GPU use, live text on or off, and the live model between the two files already installed (`small.en` or `large-v3-turbo`). It does not download or offer new models. The Settings dropdown (the handoff's items 1 and 3) is built in slice B2 as a read-only "Recommended for this PC" line plus the "Re-run computer benchmark" button, with the full picker (slice E) after V1 unless the owner decides otherwise.
