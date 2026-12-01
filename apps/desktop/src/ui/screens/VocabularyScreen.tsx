@@ -14,7 +14,7 @@ import { useAction } from '../lib/use-action.ts';
 import { useBackendData } from '../lib/use-backend-data.ts';
 import list from '../components/ListItem.module.css';
 import searchStyles from './recordings/filterSearch.module.css';
-import { Tooltip } from '../components/Tooltip.tsx';
+import { IconButton } from '../components/IconButton.tsx';
 import { DataView, EmptyState } from './Screen.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import styles from './VocabularyScreen.module.css';
@@ -240,16 +240,7 @@ function SuggestionPanel({
 function UsageNote({ terms }: { terms: VocabularyTerm[] }) {
   const enabled = terms.filter((term) => term.enabled).length;
   const text = `${enabled} enabled. Terms are saved but not used for transcription yet.`;
-  return (
-    <Tooltip label={text}>
-      <button type="button" className={styles.info} aria-label={text}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.infoIcon}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v5M12 8v.01" />
-        </svg>
-      </button>
-    </Tooltip>
-  );
+  return <IconButton label={text} icon="info" />;
 }
 
 type Filter = 'all' | 'suggested' | 'enabled' | 'disabled';

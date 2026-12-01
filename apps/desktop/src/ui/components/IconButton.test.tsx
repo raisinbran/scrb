@@ -29,3 +29,13 @@ describe('IconButton info variant', () => {
     expect(focusRule).toMatch(/box-shadow: 0 0 0 2px var\(--color-focus\)/);
   });
 });
+
+describe('info buttons', () => {
+  it('never change the cursor, and no screen styles its own info button', () => {
+    const vocab = readFileSync(join(__dirname, '../screens/VocabularyScreen.module.css'), 'utf8');
+    const button = readFileSync(join(__dirname, 'IconButton.module.css'), 'utf8');
+    expect(vocab).not.toMatch(/cursor:\s*help/);
+    expect(button).not.toMatch(/cursor:/);
+    expect(vocab).not.toMatch(/\.info\b/);
+  });
+});
