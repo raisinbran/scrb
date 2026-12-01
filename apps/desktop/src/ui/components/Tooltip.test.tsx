@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tooltip } from './Tooltip.tsx';
 
@@ -147,5 +147,74 @@ describe('Tooltip', () => {
     fireEvent(window, new Event('resize'));
     expect(tip().dataset.open).toBeUndefined();
     expect(button.getAttribute('aria-describedby')).toBeNull();
+  });
+});
+
+describe('interactive Tooltip', () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  function setupInteractive() {
+    const onGo = vi.fn();
+    render(
+      <Tooltip interactive label={<button onClick={onGo}>Live</button>}>
+        <button type="button">x</button>
+      </Tooltip>,
+    );
+    const wrapper = screen.getByText('x').parentElement as HTMLElement;
+    return { wrapper, onGo };
+  }
+
+  it('stays open briefly after the pointer leaves so the link can be reached', () => {
+    vi.useFakeTimers();
+    const { wrapper } = setupInteractive();
+    fireEvent.pointerEnter(wrapper);
+    fireEvent.pointerLeave(wrapper);
+    expect(tip().dataset.open).toBe('true');
+    fireEvent.pointerEnter(wrapper);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(tip().dataset.open).toBe('true');
+    fireEvent.pointerLeave(wrapper);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(tip().dataset.open).toBeUndefined();
+  });
+
+  it('lets a press on the link through and closes after the click', () => {
+    const { wrapper, onGo } = setupInteractive();
+    fireEvent.pointerEnter(wrapper);
+    const link = screen.getByText('Live');
+    fireEvent.pointerDown(link);
+    expect(tip().dataset.open).toBe('true');
+    fireEvent.click(link);
+    expect(onGo).toHaveBeenCalledOnce();
+    expect(tip().dataset.open).toBeUndefined();
+  });
+
+  it('does not count its own link as a control to avoid when placing', () => {
+    const { wrapper } = setupInteractive();
+    const rect = (left: number, top: number, w: number, h: number) =>
+      ({
+        x: left,
+        y: top,
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+        width: w,
+        height: h,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(rect(100, 100, 40, 30));
+    vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 30));
+    // The link inside the bubble always lies where the bubble would go below the control.
+    vi.spyOn(screen.getByText('Live'), 'getBoundingClientRect').mockReturnValue(
+      rect(100, 138, 40, 14),
+    );
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 720);
+    fireEvent.pointerEnter(wrapper);
+    expect(tip().dataset['side']).toBe('below');
   });
 });

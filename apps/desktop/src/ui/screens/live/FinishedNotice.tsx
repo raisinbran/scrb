@@ -1,20 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { MeetingId, MeetingStatus } from '@scrb/contracts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
+import { ScreenLink } from '../../lib/navigation.tsx';
 import { useRemembered } from '../../lib/tab-memory.ts';
 import styles from '../LiveScreen.module.css';
 
-function noticeOf(status: MeetingStatus | null): string | null {
+const recordings = <ScreenLink to="recordings">Recordings</ScreenLink>;
+
+function noticeOf(status: MeetingStatus | null): ReactNode {
   switch (status) {
     case 'ready':
       return null;
     case 'finalPassRunning':
-      return 'Recording stopped. The final pass is running; find this meeting in Recordings.';
+      return <>Recording stopped. The final pass is running; find this meeting in {recordings}.</>;
     case 'transcriptionFailed':
-      return 'Recording stopped. The transcript could not be finished; the audio is saved in Recordings.';
+      return (
+        <>
+          Recording stopped. The transcript could not be finished; the audio is saved in{' '}
+          {recordings}.
+        </>
+      );
     default:
-      return 'Recording stopped. Find this meeting in Recordings.';
+      return <>Recording stopped. Find this meeting in {recordings}.</>;
   }
 }
 

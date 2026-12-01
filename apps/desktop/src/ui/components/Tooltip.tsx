@@ -21,6 +21,9 @@ interface Placed {
   arrow: number;
 }
 
+/** How long an interactive bubble stays open after the pointer leaves, to cross the gap to it. */
+const INTERACTIVE_GRACE_MS = 250;
+
 const CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role="menuitem"]';
 
 /**
@@ -32,10 +35,13 @@ const CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role=
 export function Tooltip({
   label,
   placement,
+  interactive,
   children,
 }: {
   label: ReactNode;
   placement?: Side;
+  /** The bubble holds a link: it can be hovered and clicked, and closes a moment after the pointer leaves. */
+  interactive?: boolean;
   children: ReactElement<{ 'aria-describedby'?: string }>;
 }) {
   const id = useId();
@@ -45,8 +51,37 @@ export function Tooltip({
   const wrapper = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
 
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hide = useCallback(() => setOpen(false), []);
+  // The pointer crosses the gap between control and bubble; a short grace keeps the link reachable.
+  const leave = useCallback(
+    (event?: { relatedTarget: EventTarget | null }) => {
+      // Moving from the control onto its own bubble is not leaving.
+      const into = event?.relatedTarget;
+      if (interactive && into instanceof Node && tip.current?.contains(into)) return;
+      clearTimeout(leaveTimer.current);
+      if (interactive) leaveTimer.current = setTimeout(hide, INTERACTIVE_GRACE_MS);
+      else hide();
+    },
+    [interactive, hide],
+  );
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  // The bubble is portaled out of the wrapper, so its own pointer events are watched natively:
+  // being on the bubble keeps it open, leaving it starts the grace period.
+  useEffect(() => {
+    const bubble = tip.current;
+    if (!interactive || !bubble) return;
+    const stay = () => clearTimeout(leaveTimer.current);
+    bubble.addEventListener('pointerenter', stay);
+    const away = (event: PointerEvent) => leave(event);
+    bubble.addEventListener('pointerleave', away);
+    return () => {
+      bubble.removeEventListener('pointerenter', stay);
+      bubble.removeEventListener('pointerleave', away);
+    };
+  }, [interactive, leave]);
   const show = useCallback(() => {
+    clearTimeout(leaveTimer.current);
     const box = wrapper.current?.getBoundingClientRect();
     const tipBox = tip.current?.getBoundingClientRect();
     if (!box || !tipBox || !label) return;
@@ -77,7 +112,10 @@ export function Tooltip({
       p.x + width <= window.innerWidth - edge + 0.5 &&
       p.y + height <= window.innerHeight - edge + 0.5;
     const others = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter(
-      (el) => !wrapper.current?.contains(el) && !el.contains(wrapper.current),
+      (el) =>
+        !wrapper.current?.contains(el) &&
+        !el.contains(wrapper.current) &&
+        !tip.current?.contains(el),
     );
     const covers = (p: Placed) =>
       others.some((el) => {
@@ -134,8 +172,10 @@ export function Tooltip({
       ref={wrapper}
       className={styles.wrapper}
       onPointerEnter={show}
-      onPointerLeave={hide}
-      onPointerDown={() => {
+      onPointerLeave={leave}
+      onPointerDown={(event) => {
+        // A press inside the bubble is a click on its link, which must still land.
+        if (tip.current?.contains(event.target as Node)) return;
         pressed.current = true;
         hide();
       }}
@@ -143,7 +183,10 @@ export function Tooltip({
         pressed.current = false;
       }}
       onFocus={onFocus}
-      onBlur={hide}
+      onBlur={(event) => {
+        if (tip.current?.contains(event.relatedTarget as Node | null)) return;
+        hide();
+      }}
     >
       {cloneElement(children, open ? { 'aria-describedby': activeDescription } : {})}
       {createPortal(
@@ -154,6 +197,8 @@ export function Tooltip({
           className={styles.tip}
           aria-hidden={!open}
           data-open={open || undefined}
+          data-interactive={interactive || undefined}
+          onClick={interactive ? hide : undefined}
           data-side={point?.side}
           style={
             point
