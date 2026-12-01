@@ -33,7 +33,7 @@ export type CaptureCommand =
   | OpenCommand
   | { name: 'start' | 'pause' | 'resume' | 'stop' | 'checkPermission' }
   | { name: 'selectMic'; mic: string }
-  | { name: 'selectSource'; source: number[] | 'wholeComputer' }
+  | { name: 'selectSource'; source: number[] | 'wholeComputer'; followApp?: string }
   /** Starts/stops a separate mic-only process; this helper mode cannot create recording files. */
   | { name: 'beginMicCheck'; mic: string }
   | { name: 'endMicCheck' }

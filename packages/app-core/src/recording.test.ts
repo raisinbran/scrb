@@ -127,10 +127,20 @@ describe('RecordingSession', () => {
 
   it('reopens a restarted worker with the switched meeting app', async () => {
     await session.start(OPEN);
-    await session.switchSource({ source: [42] });
+    await session.switchSource({ source: [42], followApp: 'ms-teams.exe' });
+    expect(latest().commands.at(-1)).toEqual({
+      name: 'selectSource',
+      source: [42],
+      followApp: 'ms-teams.exe',
+    });
     latest().crash();
     await vi.advanceTimersByTimeAsync(0);
-    expect(latest().commands[0]).toMatchObject({ name: 'open', source: [42], mic: 'default' });
+    expect(latest().commands[0]).toMatchObject({
+      name: 'open',
+      source: [42],
+      followApp: 'ms-teams.exe',
+      mic: 'default',
+    });
   });
 
   it('refuses to switch when not recording', async () => {
