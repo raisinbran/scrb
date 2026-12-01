@@ -51,20 +51,22 @@ export function ProcessingBanner({ meetingId }: { meetingId: string }) {
         noteOptionalDismiss();
       }}
     >
-      <p role="status">
-        Processing final transcript. Text may change.
-        {!STAGE_IN_BAR && <span className={styles.muted}> {stageLabel}</span>}
-      </p>
-      <div className={styles.processingRow}>
-        <div className={styles.processingBar}>
-          <Progress
-            label="Final transcript processing"
-            fraction={progress?.fraction ?? 0}
-            text={STAGE_IN_BAR ? stageLabel : undefined}
-          />
+      <div className={styles.processingContent}>
+        <p role="status">
+          Processing final transcript. Text may change.
+          {!STAGE_IN_BAR && <span className={styles.muted}> {stageLabel}</span>}
+        </p>
+        <div className={styles.processingRow}>
+          <div className={styles.processingBar}>
+            <Progress
+              label="Final transcript processing"
+              fraction={progress?.fraction ?? 0}
+              text={STAGE_IN_BAR ? stageLabel : undefined}
+            />
+          </div>
+          <span className={styles.processingPercent}>{formatPercent(progress?.fraction ?? 0)}</span>
+          <span className={styles.processingEta}>{etaText}</span>
         </div>
-        <span className={styles.processingPercent}>{formatPercent(progress?.fraction ?? 0)}</span>
-        <span className={styles.processingEta}>{etaText}</span>
       </div>
     </PopupBanner>
   );

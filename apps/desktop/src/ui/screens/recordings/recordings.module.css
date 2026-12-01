@@ -9,6 +9,20 @@
   font-size: var(--text-sm);
 }
 
+/* The text and the row stack in one box, so the banner is as wide as the wider of the two rather
+   than both side by side. */
+.processingContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.processingContent > p {
+  margin: 0;
+}
+
 /* One row: the bar, then the percent and the time left. Percent and time have fixed widths and
    tabular numbers, and the row has a fixed height, so updates move nothing. */
 .processingRow {
@@ -21,8 +35,9 @@
 }
 
 .processingBar {
-  flex: 1;
-  min-width: 120px;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 136px;
 }
 
 .processingPercent {
@@ -34,7 +49,7 @@
 
 .processingEta {
   flex: none;
-  min-width: 15ch;
+  min-width: 13ch;
   color: var(--color-text-muted);
   text-align: start;
 }
