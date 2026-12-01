@@ -153,7 +153,12 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return undefined;
-    const update = () => setViewport({ width: element.clientWidth, height: element.clientHeight });
+    const update = () => {
+      // A hidden or minimized window reports a zero size. Adopting it would throw away every
+      // measured row height and re-estimate the whole transcript when the window comes back.
+      if (!element.clientWidth || !element.clientHeight) return;
+      setViewport({ width: element.clientWidth, height: element.clientHeight });
+    };
     update();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(update);
@@ -251,7 +256,17 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     const element = scrollRef.current;
     if (!element || !following || jumpingToLive.current || pendingRestore.current) return;
     const bottom = Math.max(totalHeight - element.clientHeight, 0);
-    if (Math.abs(element.scrollTop - bottom) >= 1) {
+    const gap = Math.abs(element.scrollTop - bottom);
+    if (gap >= 1 && element.clientHeight > 0 && gap >= element.clientHeight) {
+      // Far from the bottom means the layout changed (resize, density, text size), not that a
+      // line arrived. Stay on the live edge instead of sweeping down from wherever we were.
+      followCancel.current?.();
+      followCancel.current = null;
+      animatedScrollTop.current = null;
+      reachedBottomByCode.current = true;
+      element.scrollTop = bottom;
+      setScrollTop(element.scrollTop);
+    } else if (gap >= 1) {
       followCancel.current?.();
       reachedBottomByCode.current = true;
       animatedScrollTop.current = element.scrollTop;
