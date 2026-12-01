@@ -6,9 +6,11 @@ interface ProgressProps {
   fraction?: number | undefined;
   /** Short text centred inside a taller bar. It reads on both the empty and the filled part. */
   text?: string | undefined;
+  /** What assistive tech hears instead of the drawn text, when that text is only a symbol. */
+  spokenText?: string | undefined;
 }
 
-export function Progress({ label, fraction, text }: ProgressProps) {
+export function Progress({ label, fraction, text, spokenText }: ProgressProps) {
   const known = fraction !== undefined && Number.isFinite(fraction);
   const percent = known ? Math.floor(Math.min(1, Math.max(0, fraction)) * 100 + 1e-9) : null;
   return (
@@ -20,7 +22,8 @@ export function Progress({ label, fraction, text }: ProgressProps) {
       {...(percent === null ? {} : { 'aria-valuenow': percent })}
       {...(text
         ? {
-            'aria-valuetext': percent === null || text.includes('%') ? text : `${text} ${percent}%`,
+            'aria-valuetext':
+              spokenText ?? (percent === null || text.includes('%') ? text : `${text} ${percent}%`),
           }
         : {})}
       className={text ? `${styles.track} ${styles.withText}` : styles.track}

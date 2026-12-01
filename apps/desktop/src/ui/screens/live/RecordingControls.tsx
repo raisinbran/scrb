@@ -123,7 +123,11 @@ export function RecordingControls(props: RecordingControlsProps) {
         </Tooltip>
       )}
       {active && catchingUpSeconds !== null && (
-        <span className={styles.lagNote} role="status">
+        <span
+          className={styles.lagNote}
+          role="status"
+          title={`Transcript is catching up. ~${catchingUpSeconds} seconds behind.`}
+        >
           Transcript is catching up. ~{catchingUpSeconds} seconds behind.
         </span>
       )}

@@ -290,6 +290,29 @@ describe('LiveScreen', () => {
       expect(screen.queryByText(/^Switched the meeting app/)).toBeNull();
     });
 
+    it('keeps a notice that offers an action, and the start-up fallback warning, until closed', async () => {
+      await startMeeting();
+      await trigger('device-changed');
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'microphone',
+              message:
+                'The chosen microphone is not connected, so the system default is recording.',
+              atMs: 0,
+            },
+          ],
+        }),
+      );
+      await advance(20_000);
+      expect(screen.getByRole('button', { name: 'Use USB Conference Headset' })).toBeTruthy();
+      expect(screen.getByText(/chosen microphone is not connected/)).toBeTruthy();
+    });
+
     it('says which device took over from a removed one', async () => {
       await startMeeting();
       await trigger('mic-removed');

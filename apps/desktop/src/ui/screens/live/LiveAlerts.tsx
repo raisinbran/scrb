@@ -41,6 +41,11 @@ const TRACK_NAMES: Record<TrackKind, string> = {
   meeting: 'the meeting audio',
 };
 
+/** The recorder's note that a source switch worked. The same kind at start-up means the chosen mic is missing, which stays until the person acts. */
+function isSwitchAck(warning: RecordingWarning): boolean {
+  return warning.kind === 'deviceChanged' && warning.message.startsWith('Switched ');
+}
+
 function WarningBanner({ warning, failed }: { warning: RecordingWarning; failed: boolean }) {
   return (
     <div className={styles.banner} data-level={failed ? 'failed' : 'warning'} role="alert">
@@ -67,6 +72,7 @@ export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
   // Source-switch notices the person closed or that faded by themselves; the health report keeps them.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  if (!active && hidden.size > 0) setHidden(new Set());
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -79,7 +85,7 @@ export function LiveAlerts(props: LiveAlertsProps) {
         health?.warnings.map((warning) => {
           const key = `${warning.kind}-${warning.atMs}`;
           if (hidden.has(key)) return null;
-          return warning.kind === 'deviceChanged' ? (
+          return isSwitchAck(warning) ? (
             <FadingNotice key={key} onDismiss={() => setHidden((all) => new Set(all).add(key))}>
               {warning.message}
             </FadingNotice>
@@ -116,18 +122,28 @@ function deviceKey(device: DeviceChange): string {
 }
 
 /** A short, closable notice that removes itself after DEVICE_NOTICE_MS, fading over its last half second. */
-function FadingNotice({ onDismiss, children }: { onDismiss(): void; children: ReactNode }) {
+function FadingNotice({
+  onDismiss,
+  stays = false,
+  children,
+}: {
+  onDismiss(): void;
+  /** A notice that offers an action never times out; only the X closes it. */
+  stays?: boolean;
+  children: ReactNode;
+}) {
   // The timer starts once; later renders hand it the newest callback instead of restarting it.
   const latest = useRef(onDismiss);
   useEffect(() => {
     latest.current = onDismiss;
   });
   useEffect(() => {
+    if (stays) return undefined;
     const timer = setTimeout(() => latest.current(), DEVICE_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [stays]);
   return (
-    <div className={styles.deviceNotice} data-level="info" role="status">
+    <div className={stays ? styles.banner : styles.deviceNotice} data-level="info" role="status">
       {children}
       <span className={styles.dismissSlot}>
         <DismissButton label="Dismiss" onClick={onDismiss} />
@@ -150,7 +166,7 @@ function DeviceNotice({
         ? `Default mic is now ${name}.`
         : `${name} connected.`;
   return (
-    <FadingNotice onDismiss={onDismissDevice}>
+    <FadingNotice onDismiss={onDismissDevice} stays={device.suggestSwitch === true}>
       {text}
       {device.suggestSwitch && (
         <button

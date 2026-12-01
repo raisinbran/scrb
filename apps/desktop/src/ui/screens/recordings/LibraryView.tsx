@@ -51,6 +51,7 @@ function RowProgress({
         label={`Final transcript processing: ${title}`}
         fraction={progress?.fraction ?? 0}
         text={progress && progress.stage !== 'queued' ? formatPercent(progress.fraction) : '—'}
+        {...(progress && progress.stage !== 'queued' ? {} : { spokenText: 'Waiting to start' })}
       />
     </div>
   );
