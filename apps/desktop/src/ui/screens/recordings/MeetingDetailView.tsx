@@ -702,9 +702,13 @@ function LoadedDetail(props: LoadedDetailProps) {
           {canReprocess && (
             <Tooltip
               interactive
+              placement="above"
               label={
                 <>
-                  Re-run using the <ScreenLink to="settings">Settings</ScreenLink> model.
+                  Re-process transcription. Recommended if the model in{' '}
+                  <ScreenLink to="settings">Settings</ScreenLink> was upgraded from before. Edits
+                  and speaker names are kept where the words still match. The summary may become
+                  outdated.
                 </>
               }
             >
