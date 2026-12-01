@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptSegment } from '@scrb/contracts';
-import { PrivacyBanner } from '../components/PrivacyBanner.tsx';
 import { forgetSources } from '../lib/sources-cache.ts';
 import { BackendProvider } from '../lib/backend-context.tsx';
 import { createHybridBackend } from '../lib/hybrid-backend.ts';
 import { MockBackend } from '../mocks/index.ts';
 import { DEV_TRIGGERS } from '../mocks/dev-triggers.ts';
 import { LiveScreen } from './LiveScreen.tsx';
+import { resetTranscriptDensity } from '../lib/transcript-density.ts';
+import { clearTranscriptViews } from './live/transcript-view-memory.ts';
 
 let backend: MockBackend;
 
@@ -26,7 +27,6 @@ const selected = () => [...document.querySelectorAll('[data-selected]')].map((w)
 async function renderLive() {
   render(
     <BackendProvider backend={backend}>
-      <PrivacyBanner />
       <LiveScreen />
     </BackendProvider>,
   );
@@ -45,9 +45,9 @@ function clickWord(word: HTMLElement) {
 }
 
 function dragAcross(from: HTMLElement, to: HTMLElement) {
-  fireEvent.mouseDown(from);
-  fireEvent.mouseMove(to);
-  fireEvent.mouseUp(to);
+  fireEvent.mouseDown(from, { clientX: 0, clientY: 0 });
+  fireEvent.mouseMove(to, { clientX: 40, clientY: 0 });
+  fireEvent.mouseUp(to, { clientX: 40, clientY: 0 });
 }
 
 describe('LiveScreen', () => {
@@ -60,8 +60,60 @@ describe('LiveScreen', () => {
   afterEach(() => {
     cleanup();
     backend.dispose();
+    clearTranscriptViews();
+    window.localStorage.removeItem('scribe.transcriptDensity');
+    resetTranscriptDensity();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe('card spacing', () => {
+    it('keeps the notice slots inside the body, so they add no card gap to the page', async () => {
+      await startMeeting();
+      const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
+      expect(slot.parentElement?.className).toContain('body');
+    });
+
+    it('needs no negative margin overrides to hold the standard card gap', () => {
+      const css = readFileSync(join(__dirname, 'LiveScreen.module.css'), 'utf8');
+      expect(css).not.toMatch(/margin-block-(start|end):\s*calc\(-1/);
+    });
+  });
+
+  describe('transcript density', () => {
+    const canvas = () => document.querySelector('[data-density]') as HTMLElement;
+
+    it('starts Default and switches to Compact and back with one button', async () => {
+      await startMeeting();
+      expect(canvas().dataset['density']).toBe('default');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('compact');
+      expect(button('Transcript density').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(button('Transcript density'));
+      expect(canvas().dataset['density']).toBe('default');
+    });
+
+    it('remembers Compact for the next transcript view', async () => {
+      await startMeeting();
+      fireEvent.click(button('Transcript density'));
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(canvas().dataset['density']).toBe('compact');
+    });
+  });
+
+  describe('source pickers while recording', () => {
+    it.each(['darwin', 'win32'])('stay usable while recording on %s', async (platform) => {
+      document.documentElement.dataset['platform'] = platform;
+      try {
+        await startMeeting();
+        expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(false);
+        expect((screen.getByLabelText('Meeting app') as HTMLSelectElement).disabled).toBe(false);
+      } finally {
+        delete document.documentElement.dataset['platform'];
+      }
+    });
   });
 
   describe('recording controls', () => {
@@ -214,7 +266,7 @@ describe('LiveScreen', () => {
       fireEvent.click(button('Stop'));
       await advance(0);
       expect(notice()).toContain('final pass is running');
-      fireEvent.click(button('Dismiss notice'));
+      fireEvent.click(button('Dismiss'));
       expect(screen.queryByText(/^Recording stopped\./)).toBeNull();
     });
 
@@ -440,7 +492,20 @@ describe('LiveScreen', () => {
       await trigger('lagging');
       expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
       act(() => backend.emit('transcriptionLag', { status: 'lagging', lagMs: 9_000 }));
+      // A dip below the line does not blink the notice off; it goes after the hold time.
+      expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
+      await advance(7_000);
       expect(screen.queryByText(/Transcript is catching up/)).toBeNull();
+    });
+
+    it('does not flicker when the delay hovers around 10 seconds', async () => {
+      await startMeeting();
+      await trigger('lagging');
+      for (const lagMs of [9_000, 11_000, 8_000, 12_000]) {
+        act(() => backend.emit('transcriptionLag', { status: 'lagging', lagMs }));
+        await advance(1_000);
+        expect(screen.getByText(/Transcript is catching up/)).toBeTruthy();
+      }
     });
 
     it('shows the privacy banner until dismissed, and again at the next recording', async () => {
@@ -583,6 +648,95 @@ describe('LiveScreen', () => {
       expect(selected()).toEqual([]);
     });
 
+    it('clears the selection when the editor is cancelled or applied', async () => {
+      await startMeeting();
+      fireEvent.doubleClick(words()[0] as HTMLElement);
+      expect(selected()).toHaveLength(1);
+      fireEvent.click(button('Cancel'));
+      expect(selected()).toEqual([]);
+      fireEvent.doubleClick(words()[0] as HTMLElement);
+      const form = screen.getByRole('form', { name: 'Correct transcript' });
+      fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Zebra' } });
+      fireEvent.click(button('Save'));
+      await advance(0);
+      expect(selected()).toEqual([]);
+    });
+
+    it('clears the selection on an outside click and when focus leaves the transcript', async () => {
+      await startMeeting();
+      fireEvent.doubleClick(words()[0] as HTMLElement);
+      expect(selected()).toHaveLength(1);
+      fireEvent.pointerDown(document.body);
+      expect(selected()).toEqual([]);
+      expect(screen.queryByRole('form', { name: 'Correct transcript' })).toBeNull();
+      fireEvent.doubleClick(words()[0] as HTMLElement);
+      fireEvent.focusIn(document.body);
+      expect(selected()).toEqual([]);
+    });
+
+    it('right-click offers Copy and Correct text for the word under the pointer', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      await startMeeting();
+      const word = words()[1] as HTMLElement;
+      fireEvent.contextMenu(word);
+      expect(selected()).toEqual([word.textContent]);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
+      expect(writeText).toHaveBeenCalledWith(word.textContent);
+      fireEvent.contextMenu(word);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Correct text' }));
+      expect(screen.getByRole('form', { name: 'Correct transcript' })).toBeTruthy();
+      expect(selected()).toEqual([word.textContent]);
+    });
+
+    it('keeps following after a click on a word or on blank space', async () => {
+      await startMeeting();
+      clickWord(words()[0] as HTMLElement);
+      fireEvent.pointerDown(transcript());
+      fireEvent.mouseDown(transcript());
+      fireEvent.mouseUp(transcript());
+      expect(transcript().dataset['following']).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
+    });
+
+    it('treats a tiny movement across words as a click, not a selection', async () => {
+      await startMeeting();
+      const [first, second] = words() as [HTMLElement, HTMLElement];
+      fireEvent.mouseDown(first, { clientX: 10, clientY: 10, detail: 1 });
+      fireEvent.mouseMove(second, { clientX: 12, clientY: 11 });
+      fireEvent.mouseUp(second, { clientX: 12, clientY: 11, detail: 1 });
+      expect(selected()).toEqual([]);
+      expect(transcript().dataset['following']).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
+    });
+
+    it('comes back to the same place after the page is left and reopened', async () => {
+      await startMeeting();
+      fireEvent.wheel(transcript());
+      expect(transcript().dataset['following']).toBe('false');
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(transcript().dataset['following']).toBe('false');
+      expect(button('Jump to Live')).toBeTruthy();
+    });
+
+    it('comes back following the live text when it was following', async () => {
+      await startMeeting();
+      cleanup();
+      await renderLive();
+      await advance(100);
+      expect(transcript().dataset['following']).toBe('true');
+      expect(screen.queryByRole('button', { name: 'Jump to Live' })).toBeNull();
+    });
+
+    it('stops following on a wheel scroll', async () => {
+      await startMeeting();
+      fireEvent.wheel(transcript());
+      expect(transcript().dataset['following']).toBe('false');
+      expect(button('Jump to Live')).toBeTruthy();
+    });
+
     it('keeps a selection and its draft through 60 seconds of incoming text', async () => {
       await startMeeting();
       const [first, second] = words() as [HTMLElement, HTMLElement];
@@ -619,17 +773,17 @@ describe('LiveScreen', () => {
         target: { value: 'Halden Depot' },
       });
       fireEvent.click(screen.getByRole('checkbox', { name: 'Remember correction' }));
-      fireEvent.click(button('Apply'));
+      fireEvent.click(button('Save'));
       await advance(0);
 
       expect(words()[0]?.textContent).toBe('Halden');
       expect(words()[0]?.dataset['state']).toBe('corrected');
       expect((await backend.call('listTerms')).at(-1)?.term).toBe('Halden Depot');
 
-      fireEvent.click(button('Undo'));
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
       await advance(0);
       expect(words()[0]?.dataset['state']).not.toBe('corrected');
-      expect(button('Undo')).toHaveProperty('disabled', true);
 
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true, shiftKey: true });
       await advance(0);
@@ -642,7 +796,7 @@ describe('LiveScreen', () => {
       const call = backend.call;
       backend.call = vi.fn().mockRejectedValue(new Error('That text is frozen.'));
       fireEvent.change(screen.getByLabelText('Correct text'), { target: { value: 'x' } });
-      fireEvent.click(button('Apply'));
+      fireEvent.click(button('Save'));
       await advance(0);
       backend.call = call;
       expect(screen.getByRole('alert').textContent).toBe('That text is frozen.');
@@ -662,7 +816,7 @@ describe('LiveScreen', () => {
       fireEvent.keyDown(input, { key: 'Escape' });
       expect(screen.queryByRole('form', { name: 'Correct transcript' })).toBeNull();
       expect(document.activeElement).toBe(transcript());
-      expect(selected().length).toBe(2);
+      expect(selected()).toEqual([]);
     });
 
     it('plays from the cursor with Space', async () => {
@@ -713,7 +867,8 @@ describe('LiveScreen', () => {
       );
       await advance(0);
 
-      expect(screenTop()).toBeCloseTo(before, 0);
+      // Keep the same displayed pixel; jsdom 31 can retain a half-pixel scroll coordinate.
+      expect(Math.round(screenTop())).toBe(Math.round(before));
       expect(element.dataset['following']).toBe('false');
     });
 
@@ -800,6 +955,22 @@ describe('Live text styles help', () => {
     expect(tip.textContent).toContain('Provisional: text just heard');
     expect(tip.textContent).toContain('Final: text that has settled');
     expect(tip.textContent).toContain('Corrected: words you edited');
+    // Each line is set in the style of the transcript text it describes.
+    expect(
+      within(tip)
+        .getByText(/^Provisional:/)
+        .getAttribute('data-state'),
+    ).toBe('provisional');
+    expect(
+      within(tip)
+        .getByText(/^Final:/)
+        .getAttribute('data-state'),
+    ).toBe('final');
+    expect(
+      within(tip)
+        .getByText(/^Corrected:/)
+        .getAttribute('data-state'),
+    ).toBe('corrected');
     cleanup();
   });
 });
