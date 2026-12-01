@@ -12,6 +12,7 @@ import type {
   AppInfo,
   PauseSpansChanged,
   AppSettings,
+  PerformanceCheckSummary,
   AudioCheckStatus,
   DeleteResult,
   DeviceChange,
@@ -242,6 +243,12 @@ export interface BackendCalls {
   updateSettings: { request: SettingsPatch; response: AppSettings };
   /** @addition */
   pickStorageLocation: { request: void; response: AppSettings };
+  /** @addition The last computer benchmark result for this PC, or null when none is current. */
+  getPerformanceCheck: { request: void; response: PerformanceCheckSummary | null };
+  /** @addition Times this PC and saves the result. Refused with `conflict` while recording, processing or importing. */
+  runPerformanceCheck: { request: void; response: PerformanceCheckSummary };
+  /** @addition Stops a running benchmark; saves nothing. */
+  cancelPerformanceCheck: { request: void; response: void };
   checkModelUpdates: { request: void; response: ModelUpdate[] };
   /** @addition */
   installModelUpdate: { request: { role: ModelRole }; response: void };
@@ -433,6 +440,9 @@ const CALL_TABLE: Record<CallName, true> = {
   getSettings: true,
   updateSettings: true,
   pickStorageLocation: true,
+  getPerformanceCheck: true,
+  runPerformanceCheck: true,
+  cancelPerformanceCheck: true,
   checkModelUpdates: true,
   installModelUpdate: true,
   revertModel: true,

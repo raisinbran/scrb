@@ -31,6 +31,26 @@ describe('MockBackend', () => {
     expect(Object.keys(handlers).sort()).toEqual([...CALL_NAMES].sort());
   });
 
+  it('fakes the computer check: none yet, then a fast PC, then a slow PC when armed', async () => {
+    expect(await backend.call('getPerformanceCheck')).toBeNull();
+    const run = backend.call('runPerformanceCheck');
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await run).toMatchObject({
+      outcome: 'ready',
+      recommendedQuality: 'balanced',
+      liveText: true,
+    });
+    expect(await backend.call('getPerformanceCheck')).toMatchObject({ outcome: 'ready' });
+    backend.arm('slowPc');
+    const slow = backend.call('runPerformanceCheck');
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await slow).toMatchObject({
+      outcome: 'slow',
+      recommendedQuality: 'fast',
+      liveText: false,
+    });
+  });
+
   it('updates a meeting title and start time, and refuses an empty title or a bad date', async () => {
     const id = (await backend.call('listMeetings', {}))[0]?.id as string;
     const updated = await backend.call('updateMeeting', {
