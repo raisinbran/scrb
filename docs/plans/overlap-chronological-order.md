@@ -1,6 +1,6 @@
 # Order overlapped speech chronologically (revision 2)
 
-**Status:** draft for owner approval, independent review pending. Plan only; no code changed. Revision 2 replaces the first plan (merged in #179) after the owner's answers of 2026-11-14.
+**Status:** Slices 1 and 4 built; slice 2 AMI replay and export results are in [the 2026-11-30 report](../research/overlap-cut-replay-20261130.md). Independent review pending.
 
 ## In plain words
 
