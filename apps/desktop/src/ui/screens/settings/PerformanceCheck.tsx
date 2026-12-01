@@ -21,6 +21,7 @@ export function usePerformanceCheck() {
   const [error, setError] = useState<string | null>(null);
   const [stopped, setStopped] = useState(false);
   const stopping = useRef(false);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     let current = true;
@@ -30,10 +31,14 @@ export function usePerformanceCheck() {
     );
     return () => {
       current = false;
+      // Leaving Settings ends a run in progress, so coming back never meets a hidden one.
+      if (inFlight.current) void backend.call('cancelPerformanceCheck').catch(() => undefined);
     };
   }, [backend]);
 
   const run = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setRunning(true);
     setError(null);
     setStopped(false);
@@ -44,6 +49,7 @@ export function usePerformanceCheck() {
       if (stopping.current) setStopped(true);
       else setError(errorMessage(failure));
     } finally {
+      inFlight.current = false;
       setRunning(false);
     }
   }, [backend]);
@@ -74,38 +80,31 @@ export function describeCheck(summary: PerformanceCheckSummary): string {
 
 export function PerformanceCheckRow({ check }: { check: ReturnType<typeof usePerformanceCheck> }) {
   const { summary, running, error, stopped, run, cancel } = check;
-  // Every state shows in the one status slot beside the button, so nothing below ever moves.
+  // One button element for every state, so keyboard focus stays on it. Every state shows in the
+  // one status slot beside it, so nothing below ever moves.
   return (
     <div className={styles.benchmark}>
-      {running ? (
-        <Button className={styles.benchmarkButton} onClick={cancel}>
-          Cancel
+      <Tooltip label="Times this computer and recommends the best processing settings for it.">
+        <Button className={styles.benchmarkButton} onClick={running ? cancel : () => void run()}>
+          {running ? 'Cancel' : summary ? 'Re-run computer benchmark' : 'Run computer benchmark'}
         </Button>
-      ) : (
-        <Tooltip label="Times this computer and picks the best processing settings for it.">
-          <Button className={styles.benchmarkButton} onClick={() => void run()}>
-            {summary ? 'Re-run computer benchmark' : 'Run computer benchmark'}
-          </Button>
-        </Tooltip>
-      )}
-      <div className={styles.benchmarkStatus}>
+      </Tooltip>
+      <div className={styles.benchmarkStatus} aria-live="polite">
         {running ? (
-          <div role="status" className={styles.benchmarkBar}>
+          <div className={styles.benchmarkBar}>
             <Progress label="Computer benchmark" text="Checking this computer…" />
           </div>
         ) : error ? (
-          <p role="alert" className={styles.error}>
+          <p role="alert" className={styles.benchmarkMessage}>
             {error}
           </p>
-        ) : stopped ? (
-          <span role="status" className={styles.help}>
-            Stopped. Nothing was changed.
+        ) : (
+          <span className={styles.help}>
+            {stopped ? 'Stopped. Nothing was changed.' : ''}
+            {stopped && summary ? ' ' : ''}
+            {summary ? describeCheck(summary) : ''}
           </span>
-        ) : summary ? (
-          <span role="status" className={styles.help}>
-            {describeCheck(summary)}
-          </span>
-        ) : null}
+        )}
       </div>
     </div>
   );

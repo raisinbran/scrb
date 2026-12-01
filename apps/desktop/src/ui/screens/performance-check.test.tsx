@@ -75,6 +75,42 @@ describe('computer benchmark in Settings', () => {
     );
   });
 
+  it('keeps focus on the same button through run and cancel, and says Stopped', async () => {
+    renderSettings(backend);
+    const button = await screen.findByRole('button', { name: 'Run computer benchmark' });
+    button.focus();
+    fireEvent.click(button);
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(cancel).toBe(button);
+    fireEvent.click(cancel);
+    expect(await screen.findByText(/Stopped\. Nothing was changed\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run computer benchmark' })).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps the earlier result beside Stopped after cancelling a re-run', async () => {
+    renderSettings(backend);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run computer benchmark' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-run computer benchmark' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(/Stopped\. Nothing was changed\. Checked/)).toBeTruthy();
+  });
+
+  it('shows Re-run on first load when a result is saved', async () => {
+    await backend.call('runPerformanceCheck');
+    renderSettings(backend);
+    expect(await screen.findByRole('button', { name: 'Re-run computer benchmark' })).toBeTruthy();
+  });
+
+  it('cancels a running check when Settings is left', async () => {
+    const view = renderSettings(backend);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run computer benchmark' }));
+    await screen.findByRole('button', { name: 'Cancel' });
+    const spy = vi.spyOn(backend, 'call');
+    view.unmount();
+    expect(spy).toHaveBeenCalledWith('cancelPerformanceCheck');
+  });
+
   it('describes a result in one plain sentence', () => {
     expect(
       describeCheck({

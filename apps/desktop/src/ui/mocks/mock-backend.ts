@@ -282,6 +282,7 @@ export class MockBackend implements Backend {
   private readonly listeners = new Map<EventName, Set<Listener>>();
   private readonly armed = new Set<ArmedFault>();
   private performanceCheck: PerformanceCheckSummary | null = null;
+  private stopCheck: (() => void) | null = null;
   private readonly savedExports = new Set<string>();
   /** Running summaries, with the state to restore if one is cancelled. */
   private readonly summaryRuns = new Map<
@@ -1883,7 +1884,16 @@ export class MockBackend implements Backend {
     getPerformanceCheck: () => this.performanceCheck,
     runPerformanceCheck: async () => {
       // A fake PC: fast by default, slow when `slowPc` is armed. The real run takes up to 90 s.
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 600);
+        this.stopCheck = () => {
+          clearTimeout(timer);
+          reject(
+            new ContractError({ code: 'conflict', message: 'The computer check was stopped.' }),
+          );
+        };
+      });
+      this.stopCheck = null;
       const slow = this.armed.has('slowPc');
       this.performanceCheck = {
         checkedAt: new Date().toISOString(),
@@ -1895,7 +1905,7 @@ export class MockBackend implements Backend {
       };
       return this.performanceCheck;
     },
-    cancelPerformanceCheck: () => undefined,
+    cancelPerformanceCheck: () => this.stopCheck?.(),
     getAppInfo: () => (this.armed.has('noModelInfo') ? { ...APP_INFO, models: [] } : APP_INFO),
     getLicenses: () => LICENSES,
     openLogsFolder: () => undefined,

@@ -105,9 +105,8 @@ export function HelpScreen() {
                 or under 4 cores, otherwise Balanced. Best quality is never picked for you, because
                 it uses the most power. You can change it in Settings at any time, and Scribe never
                 changes a choice you have made. In Settings, "Run computer benchmark" times this
-                computer for about a minute and recommends a Performance setting, how many processor
-                threads to use, and whether to use the graphics card. Each kind of model currently
-                comes in one version.
+                computer for about a minute and recommends a Performance setting and whether live
+                text can run on it. Each kind of model currently comes in one version.
               </p>
             </section>
             <section className={styles.topic} aria-labelledby="help-about">
