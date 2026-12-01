@@ -251,6 +251,45 @@ describe('LiveScreen', () => {
       expect(screen.queryByText(/Using Built-in Microphone/)).toBeNull();
     });
 
+    it('shows the recorder\u2019s source-switch warning as a short closable notice that fades', async () => {
+      await startMeeting();
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'microphone',
+              message: 'Switched the microphone. About a second of audio may be missing.',
+              atMs: 5_000,
+            },
+          ],
+        }),
+      );
+      const notice = screen.getByText(/^Switched the microphone/);
+      expect(notice.textContent).not.toMatch(/Device changed|This affects|Check which/);
+      fireEvent.click(button('Dismiss'));
+      expect(screen.queryByText(/^Switched the microphone/)).toBeNull();
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'deviceChanged',
+              track: 'meeting',
+              message: 'Switched the meeting app. About a second of audio may be missing.',
+              atMs: 9_000,
+            },
+          ],
+        }),
+      );
+      expect(screen.getByText(/^Switched the meeting app/)).toBeTruthy();
+      await advance(8_100);
+      expect(screen.queryByText(/^Switched the meeting app/)).toBeNull();
+    });
+
     it('says which device took over from a removed one', async () => {
       await startMeeting();
       await trigger('mic-removed');

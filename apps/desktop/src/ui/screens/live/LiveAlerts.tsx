@@ -7,7 +7,7 @@ import type {
   TrackKind,
   TranscriptionLag,
 } from '@scrb/contracts';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatElapsed } from '../../lib/format.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
@@ -65,6 +65,8 @@ interface LiveAlertsProps {
 
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
+  // Source-switch notices the person closed or that faded by themselves; the health report keeps them.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -74,13 +76,17 @@ export function LiveAlerts(props: LiveAlertsProps) {
         </div>
       )}
       {active &&
-        health?.warnings.map((warning) => (
-          <WarningBanner
-            key={`${warning.kind}-${warning.atMs}`}
-            warning={warning}
-            failed={health.level === 'failed'}
-          />
-        ))}
+        health?.warnings.map((warning) => {
+          const key = `${warning.kind}-${warning.atMs}`;
+          if (hidden.has(key)) return null;
+          return warning.kind === 'deviceChanged' ? (
+            <FadingNotice key={key} onDismiss={() => setHidden((all) => new Set(all).add(key))}>
+              {warning.message}
+            </FadingNotice>
+          ) : (
+            <WarningBanner key={key} warning={warning} failed={health.level === 'failed'} />
+          );
+        })}
       {active && health?.level === 'failed' && health.warnings.length === 0 && (
         <div className={styles.banner} data-level="failed" role="alert">
           Recording has failed. Audio saved so far is kept.
@@ -109,15 +115,32 @@ function deviceKey(device: DeviceChange): string {
   return `${device.kind}-${device.device.id}-${device.fallbackDevice?.id ?? ''}`;
 }
 
+/** A short, closable notice that removes itself after DEVICE_NOTICE_MS, fading over its last half second. */
+function FadingNotice({ onDismiss, children }: { onDismiss(): void; children: ReactNode }) {
+  // The timer starts once; later renders hand it the newest callback instead of restarting it.
+  const latest = useRef(onDismiss);
+  useEffect(() => {
+    latest.current = onDismiss;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => latest.current(), DEVICE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div className={styles.deviceNotice} data-level="info" role="status">
+      {children}
+      <span className={styles.dismissSlot}>
+        <DismissButton label="Dismiss" onClick={onDismiss} />
+      </span>
+    </div>
+  );
+}
+
 function DeviceNotice({
   device,
   onUseDevice,
   onDismissDevice,
 }: Pick<LiveAlertsProps, 'onUseDevice' | 'onDismissDevice'> & { device: DeviceChange }) {
-  useEffect(() => {
-    const timer = setTimeout(onDismissDevice, DEVICE_NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [onDismissDevice]);
   const name = device.device.name;
   const text = device.fallbackDevice
     ? `${name} is gone. Using ${device.fallbackDevice.name}.`
@@ -127,7 +150,7 @@ function DeviceNotice({
         ? `Default mic is now ${name}.`
         : `${name} connected.`;
   return (
-    <div className={styles.deviceNotice} data-level="info" role="status">
+    <FadingNotice onDismiss={onDismissDevice}>
       {text}
       {device.suggestSwitch && (
         <button
@@ -139,9 +162,6 @@ function DeviceNotice({
           Use it
         </button>
       )}
-      <span className={styles.dismissSlot}>
-        <DismissButton label="Dismiss" onClick={onDismissDevice} />
-      </span>
-    </div>
+    </FadingNotice>
   );
 }
