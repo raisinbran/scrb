@@ -104,18 +104,12 @@ describe('LiveScreen', () => {
   });
 
   describe('source pickers while recording', () => {
-    it('stay usable where the recorder can switch', async () => {
-      await startMeeting();
-      expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(false);
-    });
-
-    it('are locked, with a reason, where it cannot (Windows)', async () => {
-      document.documentElement.dataset['platform'] = 'win32';
+    it.each(['darwin', 'win32'])('stay usable while recording on %s', async (platform) => {
+      document.documentElement.dataset['platform'] = platform;
       try {
         await startMeeting();
-        expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(true);
-        expect((screen.getByLabelText('Meeting app') as HTMLSelectElement).disabled).toBe(true);
-        expect(screen.getByText('Stop recording to change the microphone.')).toBeTruthy();
+        expect((screen.getByLabelText('Microphone') as HTMLSelectElement).disabled).toBe(false);
+        expect((screen.getByLabelText('Meeting app') as HTMLSelectElement).disabled).toBe(false);
       } finally {
         delete document.documentElement.dataset['platform'];
       }
