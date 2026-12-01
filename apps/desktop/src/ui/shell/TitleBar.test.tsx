@@ -78,6 +78,71 @@ describe('TitleBar mini window control', () => {
   });
 });
 
+describe('TitleBar passing texts', () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+  const recording = {
+    status: 'recording',
+    meetingId: 'm',
+    elapsedMs: 1000,
+    pauseReason: null,
+    privacyBannerRequired: false,
+  };
+  function open() {
+    vi.useFakeTimers();
+    const events: Record<string, (payload: unknown) => void> = {};
+    const fake = {
+      call: () => new Promise(() => undefined),
+      on: (name: string, listener: (payload: unknown) => void) => {
+        events[name] = listener;
+        return () => undefined;
+      },
+    } as unknown as Backend;
+    render(
+      <BackendProvider backend={fake}>
+        <MockModeProvider mock={false}>
+          <TitleBar />
+        </MockModeProvider>
+      </BackendProvider>,
+    );
+    act(() => events['recordingStateChanged']?.(recording));
+    return events;
+  }
+  const health = (level: 'warning' | 'failed') => ({
+    level,
+    diskFreeBytes: 1e11,
+    warnings: [{ kind: 'micSilent', message: 'Mic silent.', atMs: 0 }],
+  });
+
+  it('fades a warning after the shared time but never the recording indicator', () => {
+    const events = open();
+    act(() => events['recordingHealth']?.(health('warning')));
+    expect(screen.getByText('Mic silent.')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(8_100));
+    expect(screen.queryByText('Mic silent.')).toBeNull();
+    expect(screen.getByTestId('recording-indicator')).toBeTruthy();
+  });
+
+  it('keeps a failed recording and a stopped transcription until they clear', () => {
+    const events = open();
+    act(() => events['recordingHealth']?.(health('failed')));
+    act(() => events['transcriptionLag']?.({ status: 'failed', lagMs: 0 }));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.getByText('Mic silent.')).toBeTruthy();
+    expect(screen.getByTestId('transcription-status').textContent).toBe('Transcription stopped');
+  });
+
+  it('fades "Transcription live" like any passing text', () => {
+    const events = open();
+    act(() => events['transcriptionLag']?.({ status: 'ok', lagMs: 100 }));
+    expect(screen.getByTestId('transcription-status')).toBeTruthy();
+    act(() => vi.advanceTimersByTime(8_100));
+    expect(screen.queryByTestId('transcription-status')).toBeNull();
+  });
+});
+
 const processingMeeting = (id: string, status: MeetingListItem['status']): MeetingListItem => ({
   id,
   title: 'Invented meeting',
