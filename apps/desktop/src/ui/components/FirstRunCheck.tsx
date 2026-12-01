@@ -53,10 +53,7 @@ export function FirstRunCheck() {
   // A check that cannot run fails at once; the bar waits so it never flashes on those launches.
   const [barShown, setBarShown] = useState(false);
   useEffect(() => {
-    if (!running) {
-      setBarShown(false);
-      return undefined;
-    }
+    if (!running) return undefined;
     const timer = setTimeout(() => setBarShown(true), BAR_DELAY_MS);
     return () => clearTimeout(timer);
   }, [running]);
