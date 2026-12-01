@@ -19,8 +19,11 @@
   min-width: 0;
 }
 
+/* Left aligned, so the title and the bar below share one left edge. */
 .processingContent > p {
   margin: 0;
+  text-align: start;
+  text-wrap: wrap;
 }
 
 /* One row: the bar, then the percent and the time left. Percent and time have fixed widths and
