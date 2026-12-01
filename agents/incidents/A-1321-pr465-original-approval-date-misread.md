@@ -1,5 +1,7 @@
-### A-1131 — 2026-11-24 — PR #465 contract-approval chronology misread
+### A-1321 — 2026-11-24 — PR #465 contract-approval chronology misread
 
+- **Agent:** ChatGPT (cloud chat)
+- **Renumbering:** Originally allocated A-1131 in this unmerged branch. Main now uses that number for a distinct incident; the original historical ID-check note below is retained.
 - **What failed:** A formal independent review at [#6035861035](https://github.com/raisinbran/scrb/pull/465#pullrequestreview-6035861035) incorrectly identified 2026-11-24 as the original approval date for the two void-input contract calls `getSharedLibraryNotice` and `dismissSharedLibraryNotice`. It consequently described a false discrepancy with the correct 2026-11-23 `packages/contracts/APPROVALS.md` register and suggested an unnecessary append-only clarification.
 - **Attribution and impact:** Self-induced review/provenance interpretation error, not a contract implementation defect or missing owner approval. It created an inaccurate GitHub review statement and an inaccurate proposed accounting row in draft PR #469. No application data, workflow, release, owner device, CI result, or recording was affected; no merge was authorized.
 - **Source evidence:** The owner explicitly clarified in the follow-up conversation that the **actual original decision was November 23, 2026**; the November 24 conversation reconfirmed it. The existing register and contract README are correct.
