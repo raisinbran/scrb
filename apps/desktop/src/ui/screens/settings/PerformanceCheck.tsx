@@ -84,7 +84,7 @@ export function PerformanceCheckRow({ check }: { check: ReturnType<typeof usePer
   // one status slot beside it, so nothing below ever moves.
   return (
     <div className={styles.benchmark}>
-      <Tooltip label="Times this computer and recommends the best processing settings for it.">
+      <Tooltip label="Times this computer and recommends the best way to process recordings on it.">
         <Button className={styles.benchmarkButton} onClick={running ? cancel : () => void run()}>
           {running ? 'Cancel' : summary ? 'Re-run computer benchmark' : 'Run computer benchmark'}
         </Button>
