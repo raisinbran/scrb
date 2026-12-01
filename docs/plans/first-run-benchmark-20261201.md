@@ -74,6 +74,7 @@ Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed agai
 | Bad result picks a worse setting | Recommend-only unless the user is on the default; show the numbers; one-click re-run; fixed rule as fallback |
 | GPU path crashes a real run | The GPU is used only after a passing test run; a failed real run retries once on CPU and logs it |
 | Antivirus or SmartScreen slows or blocks a child process | Treat a blocked or failed run as "no result" and fall back to the fixed rule; never elevate priority |
+| Benchmark and `LargeModelGate` compete for memory | The benchmark takes the same gate as other heavy jobs and waits or skips (fixed rule) when it is held |
 | Clip licence | Needs owner choice (below). Never the owner's recordings |
 | Stale result after an update | Result carries a tool and model fingerprint; mismatch means re-check |
 
