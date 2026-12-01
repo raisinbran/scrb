@@ -1,0 +1,1 @@
+| 2026-12-01 | Claude Code / Sonnet 5.5 / cloud | First-run benchmark: repo spec search and plan document (docs only) | unavailable | unavailable | unavailable | unavailable | unavailable | Planning / Sonnet 5.5 / Medium | none | Review pending | allowance not read in cloud; other sessions run. |
