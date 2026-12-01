@@ -1017,19 +1017,28 @@ describe('search', () => {
   // no cold start, no UI. 12 matching meetings have 18,001 words, the other 108 have 9,000.
   it('searches 120 meetings of 9,000 or more words within a generous limit', async () => {
     const library = await Library.open({ root: await tempDir() });
-    const filler = Array.from({ length: 9000 }, (_, i) => `word${i % 400}`).join(' ');
-    for (let i = 0; i < 120; i += 1) {
-      const text = i % 10 === 0 ? `${filler} needlephrase ${filler}` : filler;
-      await seeded(library, `Meeting ${i}`, text, '2026-03-01');
+    try {
+      // Creating the 120 on-disk fixtures is not part of the measured search latency.
+      const setupStarted = performance.now();
+      const filler = Array.from({ length: 9000 }, (_, i) => `word${i % 400}`).join(' ');
+      for (let i = 0; i < 120; i += 1) {
+        const text = i % 10 === 0 ? `${filler} needlephrase ${filler}` : filler;
+        await seeded(library, `Meeting ${i}`, text, '2026-03-01');
+        if (performance.now() - setupStarted > 60_000) {
+          throw new Error(`Large-library fixture setup exceeded 60 seconds at meeting ${i + 1}`);
+        }
+      }
+      console.log(`120 meeting fixtures prepared in ${Math.round(performance.now() - setupStarted)} ms`);
+      const started = performance.now();
+      const found = await library.search('needlephrase', { hitsPerMeeting: 5 });
+      const elapsedMs = performance.now() - started;
+      console.log(`library.search over 120 seeded meetings: ${Math.round(elapsedMs)} ms`);
+      expect(found.results).toHaveLength(12);
+      expect(elapsedMs).toBeLessThan(10_000);
+    } finally {
+      await library.close();
     }
-    const started = performance.now();
-    const found = await library.search('needlephrase', { hitsPerMeeting: 5 });
-    const elapsedMs = performance.now() - started;
-    console.log(`library.search over 120 seeded meetings: ${Math.round(elapsedMs)} ms`);
-    expect(found.results).toHaveLength(12);
-    expect(elapsedMs).toBeLessThan(10_000);
-    await library.close();
-  });
+  }, 90_000);
 
   it('stops when cancelled, and leaves unfinished imports out', async () => {
     const library = await Library.open({ root: await tempDir() });
