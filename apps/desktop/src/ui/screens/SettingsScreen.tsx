@@ -85,7 +85,12 @@ const GROUPS: SettingsGroup[] = [
 
 type Draft = Pick<
   AppSettings,
-  'audio' | 'transcriptionQuality' | 'summaryDefaultLength' | 'autoDelete' | 'location'
+  | 'audio'
+  | 'transcriptionQuality'
+  | 'summaryDefaultLength'
+  | 'autoDelete'
+  | 'location'
+  | 'voiceProfiles'
 >;
 
 const draftOf = ({
@@ -94,12 +99,14 @@ const draftOf = ({
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 }: AppSettings): Draft => ({
   audio,
   transcriptionQuality,
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 });
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
@@ -270,6 +277,20 @@ function SettingsForm({
           Fast turns live text off: the text appears after Stop. A change applies to the next
           recording. The final transcript is not affected by live text.
         </p>
+        <label className={`${styles.check} ${styles.afterHelp}`}>
+          <input
+            type="checkbox"
+            checked={draft.voiceProfiles}
+            onChange={(event) => change({ voiceProfiles: event.target.checked })}
+          />
+          <span>
+            Recognize speakers across meetings
+            <span className={styles.help}>
+              Learns each voice from new recordings so the Speakers page can name them. Turning it
+              off keeps the voices already learned.
+            </span>
+          </span>
+        </label>
       </section>
 
       <ModelsSection />
