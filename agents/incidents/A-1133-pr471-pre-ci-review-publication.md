@@ -1,5 +1,6 @@
-# A-1133 — 2026-11-24 — PR #471 premature source-review publication
+### A-1133 — 2026-11-24 — PR #471 premature source-review publication
 
+- **Agent:** ChatGPT (cloud chat)
 - **Failure:** A cloud independent reviewer posted GitHub [comment #7138866099](https://github.com/raisinbran/scrb/pull/471#issuecomment-7138866099) at PR #471 head `aefc40ffc96ad2cbe1e10d42605a6cafbc7d3b1f` before its three exact-head CI jobs had completed. The original message prematurely assigned P1 severity and a negative source disposition even though the owner explicitly requested review **after** CI success.
 - **Actual impact:** Misleading review sequencing and premature source-severity claims, and an inaccurate summary of those claims in draft accounting PR #472. No formal GitHub review of the current head was submitted, no source files or owner Macs were changed, and no install, acceptance test, merge or workflow dispatch was performed.
 - **Observed CI:** [Run #45445540026](https://github.com/raisinbran/scrb/actions/runs/45445540026) finished macOS application PASS, Windows native capture PASS and **Windows application FAIL**. The new `scripts/b0-mac-swap.test.mjs:96` failed during suite setup with `TypeError: Cannot read properties of null (reading '1')`; the script's child-process error was not independently printed, so the specific underlying fault remains UNKNOWN.
