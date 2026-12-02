@@ -30,6 +30,8 @@ export interface RefFact {
   owner?: string;
   /** 1-based transcript line holding the evidence, when the fixture knows it (invented meetings). */
   line?: number;
+  /** Transcript lines touched by a public AMI manual word-pointer annotation. */
+  evidenceLines?: number[];
 }
 
 export interface GenFact {

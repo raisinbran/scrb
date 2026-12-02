@@ -205,7 +205,8 @@ async function main(): Promise<void> {
     const g =
       mode === 'twopass' ? await generateTwoPass(m, backend) : await generateFacts(m, backend);
     const tp = mode === 'twopass' ? (g as TwoPassResult) : null;
-    const diag = tp && m.facts[0]?.line ? diagnose(m, tp) : null;
+    const hasEvidence = m.facts.some((fact) => fact.line || fact.evidenceLines?.length);
+    const diag = tp && hasEvidence ? diagnose(m, tp) : null;
     const secG = (Date.now() - t) / 1000;
     const aVerdicts = a.facts.map((f) => verify(f, items, m.lines));
     const meta = { seed, lines: m.lines.length, words, refFacts: m.facts.length };
@@ -214,7 +215,7 @@ async function main(): Promise<void> {
     const gStrict = await scoreAgenda(m, g.facts, g.verdicts, embed, opt);
     const gLoose = await scoreAgenda(m, g.facts, g.verdicts, embed, { ...opt, kindStrict: false });
     const decDiag =
-      tp && m.facts[0]?.line
+      tp && hasEvidence
         ? await decisionDiag(m, tp, g.verdicts, gStrict.pair, embed, tau, {
             withText: textAllowedFor(textFlag, seed),
           })
@@ -263,6 +264,7 @@ async function main(): Promise<void> {
         decDiag,
         nCandidates: tp?.candidates.length,
         dropped: tp?.dropped,
+        groundingDropped: tp?.groundingDropped,
         other: tp?.other,
         unanswered: tp?.unanswered,
         errors: tp?.errors.length,

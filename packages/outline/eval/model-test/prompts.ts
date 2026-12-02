@@ -121,6 +121,22 @@ export function promptCandidates(transcript: string): string {
 export const CLASSIFY_SYSTEM =
   'You turn candidate meeting statements into notes. Reply with one JSON object only.';
 
+export const GROUNDING_SYSTEM =
+  'You verify whether each claim is fully supported by its cited transcript lines. Reply with one JSON object only.';
+
+export function promptGrounding(
+  facts: readonly { id: number; claim: string; evidence: string }[],
+): string {
+  return [
+    'For every claim, decide whether the cited evidence entails the full claim.',
+    'Allow faithful paraphrases. Return false if any detail is missing, contradicted, uncertain, or inferred from outside the evidence.',
+    'Do not use general knowledge. Check names, numbers, dates, decisions, actions, and negation.',
+    'Reply as {"checks":[{"id":1,"supported":true}]}, with one result for each id and no extra ids.',
+    '',
+    JSON.stringify(facts),
+  ].join('\n');
+}
+
 /** Pass 2: classify each candidate, assign an agenda topic, rewrite as one claim. */
 export function promptClassify(
   items: readonly OutlineItem[],
@@ -146,6 +162,8 @@ export function twoPassPromptHash(): string {
     promptCandidates('T'),
     CLASSIFY_SYSTEM,
     promptClassify([item], [{ label: 'L1', text: 'T' }]),
+    GROUNDING_SYSTEM,
+    promptGrounding([{ id: 0, claim: 'T', evidence: 'L1: T' }]),
     String(CHUNK_WORDS),
     JSON.stringify(DECODING),
   ].join('\u0000');

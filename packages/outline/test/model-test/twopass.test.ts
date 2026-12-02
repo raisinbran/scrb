@@ -6,13 +6,18 @@ import {
   checkTextOptIn,
   decisionDiag,
   diagnose,
+  groundFacts,
   generateTwoPass,
   parseSpans,
   textAllowedFor,
 } from '../../eval/model-test/agenda-twopass.js';
 import { synthMeeting } from '../../eval/model-test/agenda-synth.js';
 import type { Backend } from '../../eval/model-test/backend.js';
-import { CANDIDATE_SYSTEM, twoPassPromptHash } from '../../eval/model-test/prompts.js';
+import {
+  CANDIDATE_SYSTEM,
+  GROUNDING_SYSTEM,
+  twoPassPromptHash,
+} from '../../eval/model-test/prompts.js';
 
 const M: AgendaMeeting = {
   agenda: '1. Budget\n2. Hiring',
@@ -37,16 +42,79 @@ const scripted = (spans: string[], facts: unknown[]): Backend => ({
     JSON.stringify(
       req.system === CANDIDATE_SYSTEM
         ? { spans: spans.map((lines) => ({ lines })) }
-        : {
-            facts: (facts as { id: number }[]).map(({ id, ...f }) => ({
-              ...f,
-              span: spans[id - 1],
-            })),
-          },
+        : req.system === GROUNDING_SYSTEM
+          ? {
+              checks: JSON.parse(req.user.slice(req.user.lastIndexOf('\n') + 1)).map(
+                ({ id }: { id: number }) => ({ id, supported: true }),
+              ),
+            }
+          : {
+              facts: (facts as { id: number }[]).map(({ id, ...f }) => ({
+                ...f,
+                span: spans[id - 1],
+              })),
+            },
     ),
 });
 
 describe('two-pass pipeline', () => {
+  it('keeps only claims confirmed by their cited lines', async () => {
+    const facts = [
+      {
+        topic: 'o1',
+        kind: 'decision' as const,
+        text: 'The launch is delayed',
+        cite: { from: 2, to: 2 },
+      },
+      {
+        topic: 'o1',
+        kind: 'decision' as const,
+        text: 'The launch is cancelled',
+        cite: { from: 3, to: 3 },
+      },
+    ];
+    const backend: Backend = {
+      id: 'grounding',
+      complete: async (req) =>
+        JSON.stringify(
+          req.system === GROUNDING_SYSTEM
+            ? {
+                checks: [
+                  { id: 1, supported: false },
+                  { id: 0, supported: true },
+                ],
+              }
+            : {},
+        ),
+    };
+    const result = await groundFacts(
+      facts,
+      [
+        { text: 'Unused' },
+        { text: 'The launch will be delayed.' },
+        { text: 'The launch is still planned.' },
+      ],
+      backend,
+    );
+    expect(result.facts).toEqual([facts[0]]);
+    expect(result.dropped).toBe(1);
+  });
+
+  it('fails closed when the verifier omits an item or its citation is invalid', async () => {
+    const facts = [
+      { topic: 'o1', kind: 'decision' as const, text: 'A claim', cite: { from: 1, to: 1 } },
+      { topic: 'o1', kind: 'info' as const, text: 'No citation', cite: null },
+    ];
+    const backend: Backend = {
+      id: 'grounding',
+      complete: async () => JSON.stringify({ checks: [] }),
+    };
+    await expect(groundFacts(facts, [{ text: 'Evidence' }], backend)).resolves.toEqual({
+      facts: [],
+      dropped: 2,
+    });
+  });
+
   it('moves a span to the line that holds the quote, and drops it when none does', () => {
     const lines = M.lines;
     const chunk = { from: 0, to: 3 };
@@ -136,6 +204,12 @@ describe('two-pass pipeline', () => {
     const b: Backend = {
       id: 'w',
       complete: async (req) => {
+        if (req.system === GROUNDING_SYSTEM) {
+          const input = JSON.parse(req.user.slice(req.user.lastIndexOf('\n') + 1)) as {
+            id: number;
+          }[];
+          return JSON.stringify({ checks: input.map(({ id }) => ({ id, supported: true })) });
+        }
         if (req.system === CANDIDATE_SYSTEM) {
           p1 += 1;
           const first = Number(/\[L(\d+)\]/.exec(req.user)![1]);
