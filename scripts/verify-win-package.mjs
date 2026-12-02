@@ -21,6 +21,16 @@ const TOOLS_BY_SLICE = {
     'ffprobe.exe',
     'scrb-capture.exe',
   ],
+  4: [
+    'whisper-cli.exe',
+    'whisper-server.exe',
+    'whisper-vad-speech-segments.exe',
+    'scrb-sherpa.exe',
+    'ffmpeg.exe',
+    'ffprobe.exe',
+    'scrb-capture.exe',
+    'scrb-apm-filter.exe',
+  ],
 };
 
 function sha256(file) {
@@ -100,6 +110,26 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
       !capture.runtimePolicy?.includes('/MD')
     ) {
       throw new Error('capture helper provenance is missing source, libopus, or runtime identity');
+    }
+  }
+  if (slice === 4) {
+    const helper = provenance.sources?.apmFilter;
+    if (
+      !helper || helper.architecture !== 'x64' ||
+      !/^[a-f0-9]{40}$/i.test(helper.repositoryHeadAtBuild ?? '') ||
+      !/^[a-f0-9]{40}$/i.test(helper.sourceFileCommit ?? '') ||
+      !/^[a-f0-9]{64}$/i.test(helper.sourceSha256 ?? '') ||
+      !/^[a-f0-9]{64}$/i.test(helper.mesonBuildSha256 ?? '') ||
+      !/^[a-f0-9]{64}$/i.test(helper.buildScriptSha256 ?? '') ||
+      !/^[a-f0-9]{64}$/i.test(helper.binarySha256 ?? '') ||
+      !/^[a-f0-9]{40}$/i.test(helper.webrtcSourceCommit ?? '') ||
+      !helper.runtimePolicy?.includes('/MD')
+    ) {
+      throw new Error('echo helper provenance is missing source, binary, WebRTC, or runtime identity');
+    }
+    const helperEntry = provenance.stagedFiles?.find((entry) => entry.name === 'scrb-apm-filter.exe');
+    if (!helperEntry || helperEntry.sha256 !== helper.binarySha256) {
+      throw new Error('echo helper binary hash does not match its source provenance');
     }
   }
   const audit = JSON.parse(
@@ -222,7 +252,7 @@ function main() {
   const options = parseArguments(process.argv.slice(2));
   if (!options.staging || !options.packaged || !options.slice) {
     throw new Error(
-      'usage: verify-win-package.mjs --staging <bin> --packaged <resources/bin> --slice 2|3',
+      'usage: verify-win-package.mjs --staging <bin> --packaged <resources/bin> --slice 2|3|4',
     );
   }
   const result = verifyWindowsPackage({

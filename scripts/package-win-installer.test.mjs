@@ -26,9 +26,11 @@ describe('per-user Windows installer configuration', () => {
     );
   });
 
-  it('verifies the seven-tool input before packaging and never launches the installer', () => {
+  it('verifies the selected slice before packaging and never launches the installer', () => {
     expect(script).toContain('verify-win-package.mjs');
-    expect(script).toContain('--slice 3');
+    expect(script).toContain("[ValidateSet('3', '4')]");
+    expect(script).toContain("[string]$Slice = '3'");
+    expect(script).toContain('--slice $Slice');
     expect(script).toContain('--prepackaged $prepackaged');
     expect(script).toContain('--publish never');
     expect(script).toContain('Get-FileHash -LiteralPath $installer -Algorithm SHA256');

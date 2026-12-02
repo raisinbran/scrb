@@ -1,11 +1,5 @@
 # Windows 0.3.0 local installer build
 
-## Current result
+On Regiurn, put portable Node 22 and the Meson virtual environment on `PATH`, then run `native\apm-filter\build.cmd`. Stage the pinned Windows tools together with `native\windows-capture\build\bin\scrb-capture.exe` and `native\apm-filter\build\scrb-apm-filter.exe` using `scripts\stage-win-tools.mjs` and both `--capture-bin` and `--apm-filter-bin`. Build and verify with `scripts\package-win.ps1 -Slice 4`, then create the per-user installer with `scripts\package-win-installer.ps1 -Slice 4 -StagingDirectory apps\desktop\build\win-stage\bin -PrepackagedDirectory apps\desktop\release\win-unpacked`. The installer script uses `--publish never`; do not install the output.
 
-No installer was produced on Regiurn. The checkout is version `0.3.0` at `6ce21464fb51c1f7b544958477b602f010b59911`. Visual Studio Build Tools 2022 and its x64 compiler are installed. Python and Meson are unavailable; `native/apm-filter/build.cmd` therefore cannot run. Install Python 3.12 x64 and Meson (`python -m pip install meson`) before building the helper. Do not install the app as part of this build.
-
-## Packaging route and remaining integration
-
-Use portable Node 22 (`C:\Users\brand\tools\node22\node-v22.23.4-win-x64`) on `PATH`, build the helper with `native\apm-filter\build.cmd`, then use `scripts\package-win.ps1 -Slice 3` and `scripts\package-win-installer.ps1` with the verified staging directory and `apps\desktop\release\win-unpacked`. The installer script uses `--publish never`; its output is a local `Scribe Setup 0.3.0.exe` under a unique `apps\desktop\release-installer-build-*` directory.
-
-The current slice 3 staging and verification set contains `scrb-capture.exe` and the six existing runtime tools, but not `scrb-apm-filter.exe`. Do not copy the echo helper into `resources\bin` manually: the package verifier requires the executable set and provenance to match staging. Add the echo helper through the in-flight packaging integration, then repeat the local build and record the resulting installer path, size, and exact source commit here.
+The local build completed on 2026-12-01. Installer: `apps\desktop\release-installer-build-89933caae3be433b94a9ca8c5968f4c0\Scribe Setup 0.3.0.exe` (132,012,074 bytes; SHA-256 `34cf16c75844c0eaf6159dc51c4ebd3e5c3e5dc2303d4e4a02e4bfc8197012cf`), version `0.3.0`, source commit `72c4c683eb7d33255a4d1911ab4d4c8423b71a0c`. The unpacked package verified eight executables, eight DLLs, and nine license/notice files. The existing Slice 3 stage and unpacked output were kept as local preserved folders.

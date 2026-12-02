@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   CAPTURE_TOOL,
+  APM_FILTER_TOOL,
   createCaptureBuildManifest,
   parseDumpbinArchitecture,
   parseDumpbinDependencies,
@@ -249,6 +250,45 @@ describe('stage-win-tools', () => {
     expect(() => stageWindowsTools({ ...config, includeCapture: true })).toThrow(
       /capture source provenance is required/,
     );
+  });
+
+  it('stages the echo helper only with its attested slice-3 tools and audits its runtime closure', () => {
+    const config = fixture();
+    const capturePath = path.join(config.root, CAPTURE_TOOL);
+    const apmFilterPath = path.join(config.root, APM_FILTER_TOOL);
+    writeFileSync(capturePath, 'capture helper fixture');
+    writeFileSync(apmFilterPath, 'echo helper fixture');
+    config.toolSources[CAPTURE_TOOL] = capturePath;
+    config.toolSources[APM_FILTER_TOOL] = apmFilterPath;
+    config.sourceDirectories.push(config.root);
+    config.inspectDependencies = (file) =>
+      path.basename(file) === APM_FILTER_TOOL ? ['MSVCP140.dll', 'kernel32.dll'] : [];
+    const audit = stageWindowsTools({
+      ...config,
+      includeCapture: true,
+      captureProvenance: { source: 'capture fixture' },
+      includeApmFilter: true,
+      apmFilterProvenance: { architecture: 'x64', binarySha256: 'a'.repeat(64) },
+      verifyTools: (directory) => expect(existsSync(path.join(directory, APM_FILTER_TOOL))).toBe(true),
+    });
+
+    expect(audit.files.filter((file) => file.name.endsWith('.exe'))).toHaveLength(8);
+    expect(audit.dependencyEdges).toContainEqual(
+      expect.objectContaining({ from: APM_FILTER_TOOL, dependency: 'MSVCP140.dll', resolution: 'bundle' }),
+    );
+    expect(JSON.parse(readFileSync(path.join(config.outputDir, 'PROVENANCE.json'), 'utf8')).sources.apmFilter)
+      .toEqual({ architecture: 'x64', binarySha256: 'a'.repeat(64) });
+  });
+
+  it('requires the capture slice and helper provenance when staging the echo helper', () => {
+    const config = fixture();
+    expect(() => stageWindowsTools({ ...config, includeApmFilter: true })).toThrow(/requires the complete slice-3/);
+    expect(() => stageWindowsTools({
+      ...config,
+      includeCapture: true,
+      captureProvenance: {},
+      includeApmFilter: true,
+    })).toThrow(/echo helper source provenance is required/);
   });
 
   it('fails when a required tool is missing', () => {

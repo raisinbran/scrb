@@ -25,6 +25,7 @@ export const REQUIRED_TOOLS = [
   'ffprobe.exe',
 ];
 export const CAPTURE_TOOL = 'scrb-capture.exe';
+export const APM_FILTER_TOOL = 'scrb-apm-filter.exe';
 
 export const PINNED_INPUT_HASHES = {
   'ffmpeg.exe': 'e41cab268e561618eacd9b9190134464f87eded52327bdb0d2a4576b220ec030',
@@ -125,6 +126,8 @@ export function stageWindowsTools({
   toolSources,
   includeCapture = false,
   captureProvenance,
+  includeApmFilter = false,
+  apmFilterProvenance,
   sourceDirectories,
   system32Path,
   inspectDependencies,
@@ -135,9 +138,19 @@ export function stageWindowsTools({
   noticesPath,
   licensesDirectory,
 }) {
-  const requiredTools = includeCapture ? [...REQUIRED_TOOLS, CAPTURE_TOOL] : REQUIRED_TOOLS;
+  if (includeApmFilter && !includeCapture) {
+    throw new Error('scrb-apm-filter.exe requires the complete slice-3 capture tool set');
+  }
+  const requiredTools = [
+    ...REQUIRED_TOOLS,
+    ...(includeCapture ? [CAPTURE_TOOL] : []),
+    ...(includeApmFilter ? [APM_FILTER_TOOL] : []),
+  ];
   if (includeCapture && !captureProvenance) {
     throw new Error('capture source provenance is required when staging scrb-capture.exe');
+  }
+  if (includeApmFilter && !apmFilterProvenance) {
+    throw new Error('echo helper source provenance is required when staging scrb-apm-filter.exe');
   }
   for (const name of requiredTools) {
     const source = toolSources[name];
@@ -290,6 +303,7 @@ export function stageWindowsTools({
     systemDependencies: audit.systemDependencies,
   };
   if (includeCapture) manifest.sources.capture = captureProvenance;
+  if (includeApmFilter) manifest.sources.apmFilter = apmFilterProvenance;
   writeFileSync(path.join(out, 'PROVENANCE.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   verifyTools(out, system32Path);
   return audit;
@@ -492,10 +506,22 @@ function main() {
   const dumpbin = requiredPath(options, 'dumpbin');
   const captureBin = options['capture-bin'] ? requiredPath(options, 'capture-bin') : undefined;
   const includeCapture = Boolean(captureBin);
+  const apmFilterBin = options['apm-filter-bin']
+    ? requiredPath(options, 'apm-filter-bin')
+    : undefined;
+  const includeApmFilter = Boolean(apmFilterBin);
+  if (includeApmFilter && !includeCapture) {
+    throw new Error('--apm-filter-bin requires --capture-bin for the complete slice-3 tool set');
+  }
   const captureSource = path.join(repo, 'native', 'windows-capture');
   const expectedCaptureBin = path.join(captureSource, 'build', 'bin', CAPTURE_TOOL);
   if (includeCapture && path.resolve(captureBin) !== path.resolve(expectedCaptureBin)) {
     throw new Error(`capture helper must be built by this checkout at ${expectedCaptureBin}`);
+  }
+  const apmFilterSource = path.join(repo, 'native', 'apm-filter');
+  const expectedApmFilterBin = path.join(apmFilterSource, 'build', APM_FILTER_TOOL);
+  if (includeApmFilter && path.resolve(apmFilterBin) !== path.resolve(expectedApmFilterBin)) {
+    throw new Error(`echo helper must be built by this checkout at ${expectedApmFilterBin}`);
   }
   const runtimeDirs = options.runtimeDirs ?? [];
   if (runtimeDirs.length === 0 || runtimeDirs.some((directory) => !existsSync(directory))) {
@@ -536,6 +562,7 @@ function main() {
     ]),
   );
   if (includeCapture) toolSources[CAPTURE_TOOL] = captureBin;
+  if (includeApmFilter) toolSources[APM_FILTER_TOOL] = apmFilterBin;
   const sherpaSource = path.join(repo, 'packages', 'transcription', 'native', 'scrb-sherpa.cpp');
   const provenance = {
     operatingSystemBuild: os.release(),
@@ -627,12 +654,44 @@ function main() {
       runtimePolicy: 'MSVC /MD; required runtime DLLs are staged only by pinned SHA-256',
     };
   }
+  let apmFilterProvenance;
+  if (includeApmFilter) {
+    const helperHeaders = execFileSync(dumpbin, ['/nologo', '/headers', apmFilterBin], {
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const architecture = parseDumpbinArchitecture(helperHeaders);
+    const webrtcSource = path.join(apmFilterSource, 'subprojects', 'webrtc-audio-processing');
+    const webrtcCommit = gitHead(webrtcSource);
+    const wrap = readFileSync(path.join(apmFilterSource, 'subprojects', 'webrtc-audio-processing.wrap'), 'utf8');
+    const pinnedWebrtcCommit = wrap.match(/^revision\s*=\s*([a-f0-9]{40})$/im)?.[1];
+    if (architecture !== 'x64' || !pinnedWebrtcCommit || webrtcCommit !== pinnedWebrtcCommit) {
+      throw new Error('echo helper must be x64 and built from the pinned WebRTC source revision');
+    }
+    apmFilterProvenance = {
+      architecture,
+      repositoryHeadAtBuild: gitHead(repo),
+      sourceFileCommit: execFileSync('git', [
+        '-C', repo, 'log', '-1', '--format=%H', '--', 'native/apm-filter/apm_filter.cpp',
+      ], { encoding: 'utf8' }).trim(),
+      sourceSha256: digest(path.join(apmFilterSource, 'apm_filter.cpp')),
+      mesonBuildSha256: digest(path.join(apmFilterSource, 'meson.build')),
+      buildScriptSha256: digest(path.join(apmFilterSource, 'build.cmd')),
+      binarySha256: digest(apmFilterBin),
+      webrtcSourceCommit: webrtcCommit,
+      runtimePolicy: 'Static WebRTC and Abseil; MSVC /MD runtime DLLs staged by pinned SHA-256',
+      license: 'BSD-3-Clause',
+    };
+  }
 
   const audit = stageWindowsTools({
     outputDir: out,
     toolSources,
     includeCapture,
     captureProvenance,
+    includeApmFilter,
+    apmFilterProvenance,
     sourceDirectories: [
       ...runtimeDirs,
       sherpaLib,
@@ -640,6 +699,7 @@ function main() {
       ffmpegBin,
       sherpaBin,
       ...(includeCapture ? [path.dirname(captureBin)] : []),
+      ...(includeApmFilter ? [path.dirname(apmFilterBin)] : []),
     ],
     system32Path,
     inspectDependencies: dumpbinInspector(dumpbin),
@@ -651,7 +711,7 @@ function main() {
     licensesDirectory: path.join(repo, 'packages', 'transcription', 'licenses', 'windows'),
   });
   process.stdout.write(
-    `Staged ${REQUIRED_TOOLS.length + Number(includeCapture)} tools and ${audit.files.length - REQUIRED_TOOLS.length - Number(includeCapture)} DLLs in ${out}; six known-tool smoke checks passed with PATH limited to ${system32Path}${includeCapture ? '; capture helper dependencies were audited without executing the helper' : ''}.\n`,
+    `Staged ${REQUIRED_TOOLS.length + Number(includeCapture) + Number(includeApmFilter)} tools and ${audit.files.length - REQUIRED_TOOLS.length - Number(includeCapture) - Number(includeApmFilter)} DLLs in ${out}; six known-tool smoke checks passed with PATH limited to ${system32Path}${includeCapture ? '; capture helper dependencies were audited without executing the helper' : ''}${includeApmFilter ? ' and echo helper dependencies were audited without executing the helper' : ''}.\n`,
   );
 }
 
