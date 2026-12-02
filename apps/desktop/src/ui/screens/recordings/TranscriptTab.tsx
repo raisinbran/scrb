@@ -32,6 +32,8 @@ const DEFAULT_VIEWPORT_PX = 600;
 /** Room kept above the current row when following, so the line before it stays visible. */
 const FOLLOW_MARGIN_PX = 24;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+const SHORT_WHOLE_COMPUTER_SILENCE_MS = 30_000;
+const STRONG_WHOLE_COMPUTER_SILENCE_MS = 5 * 60_000;
 
 const TRACK_NAMES: Record<TimelineGap['track'], string> = {
   microphone: 'Microphone audio',
@@ -46,10 +48,24 @@ function gapName(gap: TimelineGap): string {
     case 'computerAsleep':
       return 'Computer asleep';
     case 'possiblyMissing':
+      if (gap.track === 'meeting') {
+        const durationMs = gap.endMs - gap.startMs;
+        if (durationMs >= STRONG_WHOLE_COMPUTER_SILENCE_MS) return 'Meeting audio may be missing';
+        if (durationMs >= SHORT_WHOLE_COMPUTER_SILENCE_MS) return 'No meeting sound';
+      }
       return `${TRACK_NAMES[gap.track]} may be missing`;
     case 'audioMissing':
       return `${TRACK_NAMES[gap.track]} missing`;
   }
+}
+
+export function visibleTimelineGaps(gaps: TimelineGap[]): TimelineGap[] {
+  return gaps.filter(
+    (gap) =>
+      gap.kind !== 'possiblyMissing' ||
+      gap.track !== 'meeting' ||
+      gap.endMs - gap.startMs >= SHORT_WHOLE_COMPUTER_SILENCE_MS,
+  );
 }
 
 function isTextEntry(target: EventTarget | null): boolean {
@@ -412,6 +428,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
     onFollowChange,
   } = props;
   const { segments, speakers, totalSegments, loading, error } = transcript;
+  const visibleGaps = useMemo(() => visibleTimelineGaps(gaps), [gaps]);
   const [density] = useTranscriptDensity();
   const scroller = useRef<HTMLDivElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
@@ -421,7 +438,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
   const [viewportPx, setViewportPx] = useState(DEFAULT_VIEWPORT_PX);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
 
-  const rows = useMemo(() => buildRows(segments, gaps), [segments, gaps]);
+  const rows = useMemo(() => buildRows(segments, visibleGaps), [segments, visibleGaps]);
   const labels = useMemo(
     () => new Map(speakers.map((speaker: Speaker) => [speaker.id, speaker.label])),
     [speakers],

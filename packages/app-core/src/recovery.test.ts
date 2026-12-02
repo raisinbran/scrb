@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunk } from './chunk-fixture.ts';
-import { lateStartNsFor, readPages, sealAudio, type TrackName } from './recovery.ts';
+import {
+  lateStartNsFor,
+  readPages,
+  readSealedGaps,
+  sealAudio,
+  type TrackName,
+} from './recovery.ts';
 
 const dead = async () => false;
 const SECOND = 1_000_000_000;
@@ -462,10 +468,12 @@ describe('sealAudio', () => {
       return sealAudio(audio, dead);
     };
 
-    it('marks nothing when the source opened and the stop was clean', async () => {
-      const { outcome, gaps } = await run([open, opened, stopEvent(2 * SECOND)]);
+    it('keeps a short silence in the sealed data for display filtering', async () => {
+      const { outcome, gaps, tracks } = await run([open, opened, stopEvent(2 * SECOND)]);
       expect(outcome).toBe('ready');
-      expect(gaps).toEqual([]);
+      expect(gaps).toEqual(possibly);
+      expect(tracks.meeting?.gaps).toEqual(possibly);
+      expect(readSealedGaps(audio, 2 * SECOND)).toEqual(possibly);
     });
 
     it('still warns when the log has no proof the source opened (older helper, or failed open)', async () => {

@@ -19,6 +19,7 @@ import {
   EDITOR_MARK,
   TranscriptTab,
   gapLabel,
+  visibleTimelineGaps,
   type JumpTarget,
   type TranscriptEditing,
 } from './TranscriptTab.tsx';
@@ -188,6 +189,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
 
 function AudioTab({ meeting, onOpenAudio }: { meeting: MeetingDetail; onOpenAudio(): void }) {
   const { gaps, durationMs, origin } = meeting;
+  const visibleGaps = visibleTimelineGaps(gaps);
   return (
     <div className={styles.audio}>
       <section className={styles.summarySection}>
@@ -207,7 +209,7 @@ function AudioTab({ meeting, onOpenAudio }: { meeting: MeetingDetail; onOpenAudi
       <section className={styles.summarySection}>
         <h3 className={styles.sectionTitle}>Timeline</h3>
         <div className={styles.timeline} aria-hidden="true">
-          {gaps.map((gap) => (
+          {visibleGaps.map((gap) => (
             <span
               key={gap.startMs}
               className={styles.timelineGap}
@@ -220,11 +222,11 @@ function AudioTab({ meeting, onOpenAudio }: { meeting: MeetingDetail; onOpenAudi
         </div>
         {!meeting.hasAudio ? (
           <p className={styles.muted}>No saved audio is available for playback.</p>
-        ) : gaps.length === 0 ? (
+        ) : visibleGaps.length === 0 ? (
           <p className={styles.muted}>No gaps are recorded in the audio timeline.</p>
         ) : (
           <ul className={styles.plainList}>
-            {gaps.map((gap) => (
+            {visibleGaps.map((gap) => (
               <li key={gap.startMs}>{gapLabel(gap)}</li>
             ))}
           </ul>

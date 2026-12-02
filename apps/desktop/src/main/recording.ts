@@ -36,8 +36,12 @@ const IDLE: RecordingState = {
   privacyBannerRequired: false,
 };
 
-const trackMissingMessage = (track: Track): string => `The ${track} track is not recording.`;
-const streamDeadMessage = (track: Track): string => `The ${track} track stopped. Reconnecting.`;
+const trackMissingMessage = (track: Track): string =>
+  track === 'microphone'
+    ? 'No microphone audio is being captured.'
+    : 'No meeting audio is being captured.';
+const streamDeadMessage = (track: Track): string =>
+  `${track === 'microphone' ? 'Microphone' : 'Meeting'} audio stopped. Reconnecting.`;
 
 function lockHeld(helper: string, lock: string): boolean {
   return spawnSync(helper, ['check-lock', lock]).status === 3;
@@ -181,8 +185,8 @@ export class RecordingController {
         track,
         message:
           track === 'microphone'
-            ? 'The microphone is sending no sound. Check that it is not muted and that microphone access is on in System Settings.'
-            : 'Meeting audio access is off. Turn it back on in System Settings.',
+            ? "Microphone access was lost. Check your operating system's microphone privacy settings."
+            : "Meeting audio access was lost. Check your operating system's audio capture permissions.",
       },
       'warning',
     );
@@ -320,7 +324,7 @@ export class RecordingController {
                 kind: 'audioMissing',
                 track: 'meeting',
                 message:
-                  'The meeting app is playing sound but the meeting track is silent. Stop, then pick Whole computer audio.',
+                  'The meeting app is playing sound, but no meeting audio is reaching the track. Stop and select Whole computer audio to reconnect.',
               },
               'warning',
             );
@@ -455,7 +459,7 @@ export class RecordingController {
         {
           kind: 'deviceChanged',
           track: micChanged ? 'microphone' : 'meeting',
-          message: `Switched the ${what}. About a second of audio may be missing.`,
+          message: `Switched the ${what}. Up to a second of audio may be missing.`,
         },
         this.health?.level ?? 'ok',
       );

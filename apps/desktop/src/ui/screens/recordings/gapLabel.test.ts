@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineGap } from '@scrb/contracts';
-import { gapLabel } from './TranscriptTab.tsx';
+import { gapLabel, visibleTimelineGaps } from './TranscriptTab.tsx';
 
 const gap = (
   kind: TimelineGap['kind'],
@@ -26,6 +26,22 @@ describe('gapLabel', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 20_000))).toBe(
       'Meeting audio may be missing, 00:10 to 00:20',
     );
+  });
+
+  it('uses a plain note for a medium whole-computer silence and stronger wording at five minutes', () => {
+    expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 50_000))).toBe(
+      'No meeting sound, 00:10 to 00:50',
+    );
+    expect(gapLabel(gap('possiblyMissing', 'meeting', 50_000, 350_000))).toBe(
+      'Meeting audio may be missing, 00:50 to 05:50',
+    );
+  });
+
+  it('hides only short low-confidence meeting gaps', () => {
+    const short = gap('possiblyMissing', 'meeting', 0, 29_999);
+    const mild = gap('possiblyMissing', 'meeting', 0, 30_000);
+    const confirmed = gap('audioMissing', 'meeting', 0, 10_000);
+    expect(visibleTimelineGaps([short, mild, confirmed])).toEqual([mild, confirmed]);
   });
 
   it('never shows a zero-length range', () => {
