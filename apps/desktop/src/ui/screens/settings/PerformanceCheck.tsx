@@ -4,6 +4,8 @@ import { Button } from '../../components/Button.tsx';
 import { Progress } from '../../components/Progress.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
+import { formatPercent } from '../../lib/progress-format.ts';
+import { useCheckFraction } from '../../lib/use-check-fraction.ts';
 import { errorMessage } from '../../lib/use-action.ts';
 import styles from '../SettingsScreen.module.css';
 
@@ -80,6 +82,7 @@ export function describeCheck(summary: PerformanceCheckSummary): string {
 
 export function PerformanceCheckRow({ check }: { check: ReturnType<typeof usePerformanceCheck> }) {
   const { summary, running, error, stopped, run, cancel } = check;
+  const fraction = useCheckFraction(running);
   // One button element for every state, so keyboard focus stays on it. Every state shows in the
   // one status slot beside it, so nothing below ever moves.
   return (
@@ -91,8 +94,15 @@ export function PerformanceCheckRow({ check }: { check: ReturnType<typeof usePer
       </Tooltip>
       <div className={styles.benchmarkStatus} aria-live="polite">
         {running ? (
-          <div className={styles.benchmarkBar}>
-            <Progress label="Computer benchmark" text="Checking this computer…" />
+          <div className={styles.benchmarkRow}>
+            <div className={styles.benchmarkBar}>
+              <Progress
+                label="Computer benchmark"
+                fraction={fraction}
+                text="Checking this computer…"
+              />
+            </div>
+            <span className={styles.benchmarkPercent}>{formatPercent(fraction)}</span>
           </div>
         ) : error ? (
           <p role="alert" className={styles.benchmarkMessage}>

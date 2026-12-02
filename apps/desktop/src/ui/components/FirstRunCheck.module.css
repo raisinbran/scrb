@@ -7,3 +7,12 @@
   width: 16rem;
   max-width: 100%;
 }
+
+/* Same percent column as the Recordings processing banner. */
+.percent {
+  flex: none;
+  min-width: 6ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}

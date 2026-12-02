@@ -307,6 +307,9 @@ export async function resolvePackagedSetup(options: {
 
   const finalPassConfig = path.join(configDir, 'final-pass.json');
   const liveConfig = path.join(configDir, 'live.json');
+  // Optional: only builds that ship the echo canceller helper (docs/plans/windows-mic-echo-aec-detector-20261130.md).
+  const apmFilterFile = path.join(bin, toolFileName('scrb-apm-filter', platform));
+  const apmFilter = existsSync(apmFilterFile) ? apmFilterFile : undefined;
   const large = paths['ggml-large-v3-turbo-q5_0.bin'];
   const vad = paths['ggml-silero-v6.2.0.bin'];
   // Without the clip the computer check reports "nothing to time yet" and the fixed rule stays.
@@ -319,6 +322,7 @@ export async function resolvePackagedSetup(options: {
         ffprobe: tools.ffprobe,
         whisperCli: tools['whisper-cli'],
         sherpaSidecar: tools['scrb-sherpa'],
+        ...(apmFilter ? { apmFilter } : {}),
       },
       models: {
         speechFinal: large,

@@ -79,6 +79,16 @@ describe('resolvePackagedSetup', () => {
     expect(setup.models.every((m) => m.installed)).toBe(true);
   });
 
+  it('adds the echo canceller helper to the final-pass config only when the build ships it', async () => {
+    const without = JSON.parse(readFileSync((await resolve()).finalPassConfig!, 'utf8'));
+    expect(without.tools.apmFilter).toBeUndefined();
+    writeFileSync(join(resources, 'bin', 'scrb-apm-filter'), '#!/bin/sh\n');
+    const setup = await resolve();
+    expect(setup.missing).toEqual([]);
+    const final = JSON.parse(readFileSync(setup.finalPassConfig!, 'utf8'));
+    expect(final.tools.apmFilter).toBe(join(resources, 'bin', 'scrb-apm-filter'));
+  });
+
   it('lists a missing tool and offers no helper, so the app cannot use the mock silently', async () => {
     rmSync(join(resources, 'bin', 'ffmpeg'));
     const setup = await resolve();

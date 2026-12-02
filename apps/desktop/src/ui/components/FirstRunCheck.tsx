@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { PerformanceCheckSummary } from '@scrb/contracts';
 import { useBackend } from '../lib/backend-context.tsx';
 import { useModelsNeeded } from '../lib/models-missing.tsx';
+import { formatPercent } from '../lib/progress-format.ts';
 import { readStored, writeStored } from '../lib/stored-value.ts';
+import { useCheckFraction } from '../lib/use-check-fraction.ts';
 import { useTransientText } from '../lib/transient.ts';
 import { describeCheck } from '../screens/settings/PerformanceCheck.tsx';
 import { Button } from './Button.tsx';
@@ -50,6 +52,7 @@ export function FirstRunCheck() {
     })();
   }, [backend, ready]);
 
+  const fraction = useCheckFraction(running);
   // A check that cannot run fails at once; the bar waits so it never flashes on those launches.
   const [barShown, setBarShown] = useState(false);
   useEffect(() => {
@@ -64,8 +67,9 @@ export function FirstRunCheck() {
     return (
       <div className={styles.banner} role="status" aria-label="Computer check">
         <div className={styles.bar}>
-          <Progress label="Computer check" text="Checking this computer…" />
+          <Progress label="Computer check" fraction={fraction} text="Checking this computer…" />
         </div>
+        <span className={styles.percent}>{formatPercent(fraction)}</span>
         <Button
           onClick={() => {
             skipped.current = true;
