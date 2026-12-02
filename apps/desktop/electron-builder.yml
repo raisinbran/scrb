@@ -18,6 +18,8 @@ mac:
       to: bin
     - from: assets/benchmark/clip.wav
       to: benchmark/clip.wav
+    - from: assets/benchmark/CREDITS.md
+      to: benchmark/CREDITS.md
   target:
     - target: dir
       arch: arm64
@@ -39,6 +41,8 @@ win:
       to: bin
     - from: assets/benchmark/clip.wav
       to: benchmark/clip.wav
+    - from: assets/benchmark/CREDITS.md
+      to: benchmark/CREDITS.md
 nsis:
   oneClick: true
   perMachine: false

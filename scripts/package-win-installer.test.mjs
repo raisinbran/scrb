@@ -8,9 +8,9 @@ const config = readFileSync(path.join(root, 'apps/desktop/electron-builder.yml')
 const script = readFileSync(path.join(root, 'scripts/package-win-installer.ps1'), 'utf8');
 
 describe('per-user Windows installer configuration', () => {
-  it('ships the benchmark clip under resources/benchmark on Mac and Windows', () => {
+  it('ships the benchmark clip and its credit under resources/benchmark on Mac and Windows', () => {
     expect(config).toMatch(
-      /mac:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav[\s\S]*?win:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav/,
+      /mac:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav[\s\S]*?from: assets\/benchmark\/CREDITS\.md\s+to: benchmark\/CREDITS\.md[\s\S]*?win:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav[\s\S]*?from: assets\/benchmark\/CREDITS\.md\s+to: benchmark\/CREDITS\.md/,
     );
   });
 
