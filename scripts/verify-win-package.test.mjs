@@ -19,7 +19,7 @@ afterEach(() => {
   for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-function fixture(slice = 2) {
+function fixture(slice = 2, withEchoHelper = false) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'scrb-verify-win-package-'));
   temporary.push(root);
   const stagingDir = path.join(root, 'stage');
@@ -28,7 +28,9 @@ function fixture(slice = 2) {
   mkdirSync(licensesDir, { recursive: true });
   mkdirSync(packagedDir, { recursive: true });
 
-  const packageTools = slice === 3 ? [...tools, 'scrb-capture.exe'] : tools;
+  const packageTools = slice === 3
+    ? [...tools, 'scrb-capture.exe', ...(withEchoHelper ? ['scrb-apm-filter.exe'] : [])]
+    : tools;
   const entries = [...packageTools, 'msvcp140.dll'].map((name) => {
     const bytes = `fixture:${name}`;
     writeFileSync(path.join(stagingDir, name), bytes);
@@ -115,6 +117,15 @@ describe('verify-win-package', () => {
     const config = fixture(3);
     expect(verifyWindowsPackage({ ...config, slice: 3 })).toEqual({
       executableCount: 7,
+      dllCount: 1,
+      licenseFileCount: 2,
+    });
+  });
+
+  it('accepts the optional echo helper only as a manifest-matched Slice 3 executable', () => {
+    const config = fixture(3, true);
+    expect(verifyWindowsPackage({ ...config, slice: 3 })).toEqual({
+      executableCount: 8,
       dllCount: 1,
       licenseFileCount: 2,
     });

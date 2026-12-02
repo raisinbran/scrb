@@ -54,6 +54,12 @@ if (-not (Test-Path -LiteralPath $prepackaged -PathType Container)) {
 if (-not (Test-Path -LiteralPath (Join-Path $prepackaged 'Scribe.exe') -PathType Leaf)) {
     throw 'Prepackaged directory does not contain Scribe.exe'
 }
+$benchmarkDir = Join-Path $prepackaged 'resources\benchmark'
+foreach ($file in @('clip.wav', 'SOURCE.txt')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $benchmarkDir $file) -PathType Leaf)) {
+        throw "Prepackaged Windows app is missing benchmark resource: $file. Rebuild it with scripts\package-win.ps1 -Slice 3."
+    }
+}
 if ($prepackaged.StartsWith($output + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Prepackaged input must be outside release-installer output'
 }

@@ -83,7 +83,7 @@ Stack: primary branch `feature/first-run-benchmark`; each slice is reviewed agai
 Answered by the owner on 2026-12-01:
 
 1. Plan and slice order: pending the owner's approval of this PR. Slice B1's contract fields get their own `APPROVALS.md` row.
-2. Benchmark clip: a short AMI excerpt with credit. **Decided.**
+2. Benchmark clip: a 30-second synthetic clip generated locally from built-in Windows speech voices during Windows packaging; generated audio stays out of Git. **Decided by owner on 2026-12-02.**
 3. First launch: benchmark automatically after the model download, with a Skip button. **Decided.**
 4. Model choice: the owner asked whether bigger models help and how hard switching is. Section 8 answers it; the plan's recommendation is below and still needs the owner's yes.
 
