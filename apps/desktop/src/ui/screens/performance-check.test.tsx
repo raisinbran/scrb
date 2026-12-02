@@ -38,6 +38,7 @@ describe('computer benchmark in Settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run computer benchmark' }));
     expect(await screen.findByRole('progressbar', { name: 'Computer benchmark' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(screen.getByText('0.0%')).toBeTruthy();
     expect(
       await screen.findByText(/Balanced recommended, live text on, graphics card used/, undefined, {
         timeout: 3000,
