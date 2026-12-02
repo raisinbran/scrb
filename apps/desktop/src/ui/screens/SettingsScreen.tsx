@@ -29,6 +29,7 @@ import { useTheme } from '../theme/ThemeProvider.tsx';
 import { DataView } from './Screen.tsx';
 import { AudioSection } from './settings/AudioSection.tsx';
 import { ModelsSection } from './settings/ModelsSection.tsx';
+import { PerformanceCheckRow, usePerformanceCheck } from './settings/PerformanceCheck.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import { SettingsNav, type SettingsGroup } from './settings/SettingsNav.tsx';
 import styles from './SettingsScreen.module.css';
@@ -85,7 +86,12 @@ const GROUPS: SettingsGroup[] = [
 
 type Draft = Pick<
   AppSettings,
-  'audio' | 'transcriptionQuality' | 'summaryDefaultLength' | 'autoDelete' | 'location'
+  | 'audio'
+  | 'transcriptionQuality'
+  | 'summaryDefaultLength'
+  | 'autoDelete'
+  | 'location'
+  | 'voiceProfiles'
 >;
 
 const draftOf = ({
@@ -94,12 +100,14 @@ const draftOf = ({
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 }: AppSettings): Draft => ({
   audio,
   transcriptionQuality,
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 });
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
@@ -193,6 +201,7 @@ function SettingsForm({
   const [draft, setDraft] = useState(() => readStored<Draft>(DRAFT_KEY) ?? draftOf(initial));
   const [confirming, setConfirming] = useState(false);
   const { busy, error, run } = useAction();
+  const check = usePerformanceCheck();
   const dirty = !sameDraft(draft, saved);
 
   const change = (patch: Partial<Draft>) => {
@@ -256,7 +265,11 @@ function SettingsForm({
           <Select
             label="Performance"
             value={draft.transcriptionQuality}
-            options={QUALITY_OPTIONS}
+            options={QUALITY_OPTIONS.map((option) =>
+              check.summary?.recommendedQuality === option.value
+                ? { ...option, label: `${option.label} (Recommended for this PC)` }
+                : option,
+            )}
             onChange={(transcriptionQuality) => change({ transcriptionQuality })}
           />
           <Select
@@ -270,6 +283,21 @@ function SettingsForm({
           Fast turns live text off: the text appears after Stop. A change applies to the next
           recording. The final transcript is not affected by live text.
         </p>
+        <PerformanceCheckRow check={check} />
+        <label className={`${styles.check} ${styles.afterHelp}`}>
+          <input
+            type="checkbox"
+            checked={draft.voiceProfiles}
+            onChange={(event) => change({ voiceProfiles: event.target.checked })}
+          />
+          <span>
+            Recognize speakers across meetings
+            <span className={styles.help}>
+              Learns each voice from new recordings so the Speakers page can name them. Turning it
+              off keeps the voices already learned.
+            </span>
+          </span>
+        </label>
       </section>
 
       <ModelsSection />

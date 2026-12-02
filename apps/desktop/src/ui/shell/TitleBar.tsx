@@ -1,6 +1,7 @@
 import { Tooltip } from '../components/Tooltip.tsx';
 import { useEffect, useState } from 'react';
 import type { RecordingHealth, TranscriptionLag } from '@scrb/contracts';
+import { useTransientText } from '../lib/transient.ts';
 import { useLagNotice } from '../lib/use-lag-notice.ts';
 import { formatElapsed } from '../lib/format.ts';
 import { useMockMode, useSetupBlocked } from '../lib/mock-mode.tsx';
@@ -52,6 +53,12 @@ export function TitleBar() {
           : lag.status === 'lagging'
             ? undefined
             : LAG_TEXT[lag.status];
+  // Passing texts fade after a few seconds; a stopped transcription or a failed recording stays, since
+  // nothing else on screen says so on every page. Recording state and background processing never fade.
+  const fadingLag = useTransientText(lagText);
+  const fadingWarning = useTransientText(warning);
+  const shownLag = lag?.status === 'failed' ? lagText : fadingLag;
+  const shownWarning = health?.level === 'failed' ? warning : fadingWarning;
   const processingTotal = finalPass + importing;
   const processingText =
     mockMode || processingTotal === 0
@@ -90,18 +97,18 @@ export function TitleBar() {
             {processingText}
           </span>
         )}
-        {lagText && (
+        {shownLag && (
           <span
             className={styles.lag}
             data-testid="transcription-status"
             data-level={lag?.status === 'failed' || lag?.status === 'restarting' ? 'warning' : 'ok'}
           >
-            {lagText}
+            {shownLag}
           </span>
         )}
-        {warning && (
+        {shownWarning && (
           <span className={styles.warning} role="status">
-            {warning}
+            {shownWarning}
           </span>
         )}
         {active && (

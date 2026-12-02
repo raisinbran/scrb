@@ -27,6 +27,7 @@ import type { CallHandlers } from './dispatch.ts';
 import { createMeetingHandlers, publishEdit, readSummaryState } from './meetings.ts';
 import { PlaybackMedia } from './playback-media.ts';
 import { RecordingController, recoverInterrupted } from './recording.ts';
+import { PerformanceCheckService } from './performance-check.ts';
 import { loadCheckChoice } from './performance-profile.ts';
 import { applyLivePerformance, readLiveSetup, readWhisperOverride } from './live-feed.ts';
 import { ImportCoordinator } from './imports.ts';
@@ -218,6 +219,14 @@ export async function openBackend(
     let checkChoice: CheckChoice | null = null;
     const plan = () =>
       resolvePerformance(settings.getSettings().transcriptionQuality, hardware, checkChoice);
+    const performanceCheck = new PerformanceCheckService({
+      userData,
+      configPath: () => finalPassConfig,
+      busy: () => !isIdle({ recording, finalPasses, imports }),
+      applied: (choice) => {
+        checkChoice = choice;
+      },
+    });
     const modelGate = new LargeModelGate();
     // Recording always wins: a recording that starts stops any running summary.
     const engine: SummaryEngine = {
@@ -676,6 +685,16 @@ export async function openBackend(
           ...summaries.handlers,
           ...exportHandlers,
           ...recording?.handlers,
+          ...performanceCheck.handlers,
+          // A recording that starts ends a running computer check first.
+          ...(recording?.handlers['startRecording']
+            ? {
+                startRecording: async (request: unknown) => {
+                  performanceCheck.cancel();
+                  return recording?.handlers['startRecording']?.(request);
+                },
+              }
+            : {}),
           ...(packaged && packaged.models.some((m) => !m.installed) && modelDownloader
             ? {
                 startModelDownload: async () => modelDownloader.start(),

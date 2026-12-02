@@ -601,6 +601,21 @@ export type ThemeSetting = 'light' | 'dark' | 'system';
 export type AudioPreset = 'voiceIsolation' | 'studio' | 'custom';
 export type NoiseSuppression = 'off' | 'standard' | 'strong';
 export type TranscriptionQuality = 'fast' | 'balanced' | 'accurate';
+
+/** What the computer benchmark found. Read-only; the app applies the measured settings itself. */
+export interface PerformanceCheckSummary {
+  /** ISO date and time of the run. */
+  checkedAt: string;
+  /** A slow PC is only recommended Fast with live text off. */
+  outcome: 'ready' | 'slow';
+  recommendedQuality: TranscriptionQuality;
+  /** Whether the PC can keep up with live text on both tracks. */
+  liveText: boolean;
+  /** Whether the GPU was clearly faster; null when it was not measured. */
+  gpu: boolean | null;
+  /** Threads chosen for the final pass; null when not measured. */
+  finalThreads: number | null;
+}
 export type AutoDeletePeriod = '15d' | '30d' | '60d' | '90d' | '180d' | '1y' | 'never';
 export type AutoDeleteScope = 'audioOnly' | 'wholeMeeting';
 
@@ -627,6 +642,8 @@ export interface AppSettings {
   location: { country: string | null; usState: string | null };
   theme: ThemeSetting;
   transcriptFontPx: number;
+  /** Learn each speaker's voice from new recordings so the Speakers page can recognize them. */
+  voiceProfiles: boolean;
 }
 
 /** Top-level keys are shallow-merged; `audio`, `autoDelete` and `location` merge one level down. */

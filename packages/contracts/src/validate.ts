@@ -229,6 +229,7 @@ const settingsPatch = shape(
     location: shape({}, { country: orNull(filled(2)), usState: orNull(filled(2)) }),
     theme: oneOf('light', 'dark', 'system'),
     transcriptFontPx: int(8, 72),
+    voiceProfiles: flag,
   },
 );
 
@@ -275,6 +276,9 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
     limit: int(1, MAX_TRANSCRIPT_PAGE),
   }),
   getUndoState: meeting,
+  getPerformanceCheck: nothing,
+  runPerformanceCheck: nothing,
+  cancelPerformanceCheck: nothing,
   applyCorrection: shape({ meetingId: id, range: wordRange, text: text(MAX_TEXT), remember: flag }),
   reassignSpeaker: shape({ meetingId: id, range: wordRange, speakerId: id }),
   undo: meeting,

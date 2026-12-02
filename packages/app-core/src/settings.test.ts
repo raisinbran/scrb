@@ -45,6 +45,13 @@ describe('settings handlers', () => {
     expect(reopened.transcriptFontPx).toBe(18);
   });
 
+  it('turns voice profiles on by default and keeps an off choice', () => {
+    const store = memoryStore();
+    expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(true);
+    createSettingsHandlers(store, '/lib').updateSettings({ voiceProfiles: false });
+    expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(false);
+  });
+
   it('merges nested groups without losing their other values', () => {
     const { updateSettings } = createSettingsHandlers(memoryStore(), '/lib');
     updateSettings({ audio: { echoCancellation: false } });
