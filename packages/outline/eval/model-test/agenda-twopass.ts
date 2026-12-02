@@ -114,6 +114,29 @@ const WINDOW = 50;
 const OVERLAP = 5;
 const BATCH = 12;
 
+/** Split inclusive, zero-based chunk bounds into overlapping candidate windows. */
+export function candidateWindows(
+  from: number,
+  to: number,
+  width = WINDOW,
+  overlap = OVERLAP,
+): Span[] {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from)
+    throw new RangeError('Invalid chunk bounds');
+  if (
+    !Number.isInteger(width) ||
+    width < 1 ||
+    !Number.isInteger(overlap) ||
+    overlap < 0 ||
+    overlap >= width
+  )
+    throw new RangeError('Invalid window width or overlap');
+  const out: Span[] = [];
+  for (let start = from; start <= to; start += width - overlap)
+    out.push({ from: start, to: Math.min(to, start + width - 1) });
+  return out;
+}
+
 export async function generateTwoPass(
   m: AgendaMeeting,
   backend: Backend,
@@ -133,11 +156,10 @@ export async function generateTwoPass(
   const errors: string[] = [];
   const label = (sp: Span): string => (sp.from === sp.to ? `L${sp.from}` : `L${sp.from}-L${sp.to}`);
   for (const c of p.chunks) {
-    // Pass 1 runs on short windows: a 7B model finds more in 50 lines than in 200.
+    // Short windows keep pass 1 focused; overlap preserves boundary coverage.
     const spans: Span[] = [];
     const have = new Set<string>();
-    for (let a = c.from; a <= c.to; a += WINDOW - OVERLAP) {
-      const w = { from: a, to: Math.min(c.to, a + WINDOW - 1) };
+    for (const w of candidateWindows(c.from, c.to)) {
       const transcript = m.lines
         .slice(w.from, w.to + 1)
         .map((l, k) => `[L${w.from + k + 1}] ${l.speaker}: ${l.text}`)
@@ -156,7 +178,6 @@ export async function generateTwoPass(
         failedPass1 += 1;
         errors.push(`p1:${e instanceof Error ? e.message : 'x'}`);
       }
-      if (w.to >= c.to) break;
     }
     spans.sort((x, y) => x.from - y.from || x.to - y.to);
     candidates.push(...spans);

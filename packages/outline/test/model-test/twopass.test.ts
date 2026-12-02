@@ -3,6 +3,7 @@ import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  candidateWindows,
   checkTextOptIn,
   decisionDiag,
   diagnose,
@@ -46,6 +47,16 @@ const scripted = (spans: string[], facts: unknown[]): Backend => ({
     ),
 });
 
+describe('candidate windowing', () => {
+  it('covers the chunk with the configured overlap and validates inputs', () => {
+    expect(candidateWindows(0, 49, 25, 5)).toEqual([
+      { from: 0, to: 24 },
+      { from: 20, to: 44 },
+      { from: 40, to: 49 },
+    ]);
+    expect(() => candidateWindows(0, 3, 4, 4)).toThrow(RangeError);
+  });
+});
 describe('two-pass pipeline', () => {
   it('moves a span to the line that holds the quote, and drops it when none does', () => {
     const lines = M.lines;
