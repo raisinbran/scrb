@@ -312,6 +312,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     run: (b) => b.arm('permissionDenied'),
   },
   {
+    id: 'slow-pc',
+    group: 'Settings',
+    label: 'Computer benchmark finds a slow PC',
+    run: (b) => b.arm('slowPc'),
+  },
+  {
     id: 'no-model-info',
     group: 'Help',
     label: 'Model info unavailable',

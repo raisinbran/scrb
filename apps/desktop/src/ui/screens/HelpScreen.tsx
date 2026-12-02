@@ -104,8 +104,9 @@ export function HelpScreen() {
                 and picks a Performance setting for you: Fast on computers with under 8 GB of memory
                 or under 4 cores, otherwise Balanced. Best quality is never picked for you, because
                 it uses the most power. You can change it in Settings at any time, and Scribe never
-                changes a choice you have made. Scribe does not yet time your computer to pick
-                models, and each kind of model currently comes in one version.
+                changes a choice you have made. In Settings, "Run computer benchmark" times this
+                computer for about a minute and recommends a Performance setting and whether live
+                text can run on it. Each kind of model currently comes in one version.
               </p>
             </section>
             <section className={styles.topic} aria-labelledby="help-about">
