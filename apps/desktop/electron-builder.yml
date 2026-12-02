@@ -16,6 +16,8 @@ mac:
   extraResources:
     - from: build/mac-stage/bin
       to: bin
+    - from: assets/benchmark/clip.wav
+      to: benchmark/clip.wav
   target:
     - target: dir
       arch: arm64
@@ -35,6 +37,8 @@ win:
   extraResources:
     - from: build/win-stage/bin
       to: bin
+    - from: assets/benchmark/clip.wav
+      to: benchmark/clip.wav
 nsis:
   oneClick: true
   perMachine: false

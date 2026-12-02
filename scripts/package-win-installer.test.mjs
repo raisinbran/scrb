@@ -8,6 +8,12 @@ const config = readFileSync(path.join(root, 'apps/desktop/electron-builder.yml')
 const script = readFileSync(path.join(root, 'scripts/package-win-installer.ps1'), 'utf8');
 
 describe('per-user Windows installer configuration', () => {
+  it('ships the benchmark clip under resources/benchmark on Mac and Windows', () => {
+    expect(config).toMatch(
+      /mac:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav[\s\S]*?win:[\s\S]*?from: assets\/benchmark\/clip\.wav\s+to: benchmark\/clip\.wav/,
+    );
+  });
+
   it('adds only the x64 NSIS target and keeps Windows resources mapped to resources/bin', () => {
     expect(config).toMatch(
       /win:\r?\n\x20{2}icon: assets\/icons\/icon\.ico\r?\n\x20{2}target:\r?\n\x20{4}- target: dir\r?\n\x20{6}arch: x64\r?\n\x20{4}- target: nsis\r?\n\x20{6}arch: x64\r?\n\x20{2}extraResources:\r?\n\x20{4}- from: build\/win-stage\/bin\r?\n\x20{6}to: bin/,
