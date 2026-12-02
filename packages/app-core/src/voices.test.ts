@@ -104,6 +104,17 @@ describe('voices.json after a final pass', () => {
     expect(await library.readVoices(on)).toBeNull();
   });
 
+  it('keeps an existing voices file when profile building is turned off', async () => {
+    const id = await meeting(true);
+    await saveFinalVoices(library, id, transcript(), '/model.onnx', approved);
+    const before = JSON.stringify(await library.readVoices(id));
+    await library.updateMeeting(id, { buildVoiceProfiles: false });
+
+    await saveFinalVoices(library, id, transcript([0, 1, 0]), '/model.onnx', approved);
+
+    expect(JSON.stringify(await library.readVoices(id))).toBe(before);
+  });
+
   it('skips vectors that are empty, zero or not finite', async () => {
     const id = await meeting(true);
     for (const bad of [

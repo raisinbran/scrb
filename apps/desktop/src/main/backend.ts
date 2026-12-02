@@ -400,6 +400,7 @@ export async function openBackend(
               !audio.bypassSystemInputProcessing
             );
           },
+          () => settings.getSettings().voiceProfiles,
         )
       : null;
     imports = finalPassConfig
