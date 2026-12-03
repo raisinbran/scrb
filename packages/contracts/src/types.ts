@@ -584,6 +584,29 @@ export interface ExportRequest {
   summary: SummaryExportOptions;
 }
 
+/** Original audio saved as WAV files: one per chosen track, plus an optional mix of both. */
+export interface AudioExportRequest {
+  /** Fresh opaque id from the renderer, so progress and cancel work before the call returns. */
+  exportId: ExportId;
+  meetingId: MeetingId;
+  format: 'wav';
+  microphone: boolean;
+  meeting: boolean;
+  mixed: boolean;
+}
+
+/** `failed` carries a message fit to show the user. The main process picks the folder; requests never carry paths. */
+export type AudioExportResult =
+  | { status: 'saved'; fileNames: string[] }
+  | { status: 'cancelled' }
+  | { status: 'failed'; message: string };
+
+export interface AudioExportProgress {
+  exportId: ExportId;
+  /** 0 to 1. */
+  fraction: number;
+}
+
 export type ExportFinished =
   | { exportId: ExportId; meetingId: MeetingId; ok: true; fileName: string }
   | {
