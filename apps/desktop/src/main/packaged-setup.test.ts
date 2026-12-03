@@ -160,6 +160,8 @@ describe('resolvePackagedSetup', () => {
     expect(section('mac')).toContain('from: build/mac-stage/bin');
     expect(section('mac')).not.toContain('win-stage');
     expect(section('win')).toContain('from: build/win-stage/bin');
+    expect(section('win')).toContain('from: build/win-stage/benchmark');
+    expect(section('win')).toContain('to: benchmark');
     expect(section('win')).not.toContain('mac-stage');
   });
 

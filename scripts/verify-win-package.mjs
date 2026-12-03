@@ -138,7 +138,11 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
   const manifestExecutables = manifestEntries
     .filter((entry) => /\.exe$/i.test(entry.name))
     .map((entry) => entry.name);
-  equalSet(manifestExecutables, requiredTools, 'staging required executable set');
+  const optionalTools = slice === 3 && manifestByName.has('scrb-apm-filter.exe')
+    ? ['scrb-apm-filter.exe']
+    : [];
+  const expectedExecutables = [...requiredTools, ...optionalTools];
+  equalSet(manifestExecutables, expectedExecutables, 'staging required executable set');
   const auditEntries = [...audit.files].sort((a, b) => a.name.localeCompare(b.name));
   if (JSON.stringify(auditEntries) !== JSON.stringify(manifestEntries)) {
     throw new Error('dependency audit file hashes do not match staging provenance');
@@ -196,7 +200,7 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
     }
   }
 
-  const executableCount = requiredTools.length;
+  const executableCount = expectedExecutables.length;
   return {
     executableCount,
     dllCount: manifestEntries.length - executableCount,

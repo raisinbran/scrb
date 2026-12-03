@@ -11,11 +11,18 @@ $repo = Split-Path -Parent $PSScriptRoot
 Set-Location (Join-Path $repo 'apps\desktop')
 
 $stageBin = Join-Path $PWD 'build\win-stage\bin'
+$stageBenchmark = Join-Path $PWD 'build\win-stage\benchmark'
+New-Item -ItemType Directory -Force -Path $stageBenchmark | Out-Null
 if ($Slice -eq '1') {
     # Slice 1 intentionally builds the shell without runtime tools.
     New-Item -ItemType Directory -Force -Path $stageBin | Out-Null
 } elseif (-not (Test-Path -LiteralPath $stageBin -PathType Container)) {
     throw "Slice $Slice requires staged runtime tools at $stageBin. Run scripts\stage-win-tools.mjs first."
+}
+
+if ($Slice -eq '3') {
+    $stageClipScript = Join-Path $repo 'scripts\stage-benchmark-clip.ps1'
+    & $stageClipScript -OutputDirectory $stageBenchmark -FfmpegPath (Join-Path $stageBin 'ffmpeg.exe')
 }
 
 npm run build
@@ -34,5 +41,15 @@ if ($Slice -in @('2', '3')) {
     $packagedBin = Join-Path $PWD 'release\win-unpacked\resources\bin'
     node (Join-Path $repo 'scripts\verify-win-package.mjs') --staging $stageBin --packaged $packagedBin --slice $Slice
     if ($LASTEXITCODE -ne 0) { throw "Packaged slice $Slice runtime verification failed" }
+}
+if ($Slice -eq '3') {
+    $packagedBenchmark = Join-Path $PWD 'release\win-unpacked\resources\benchmark'
+    foreach ($file in @('clip.wav', 'SOURCE.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $packagedBenchmark $file) -PathType Leaf)) {
+            throw "Packaged benchmark resource is missing: $file"
+        }
+    }
+    & (Join-Path $stageBin 'ffprobe.exe') -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 (Join-Path $packagedBenchmark 'clip.wav') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged benchmark clip is not readable by ffprobe' }
 }
 Write-Host "Built: $exe"

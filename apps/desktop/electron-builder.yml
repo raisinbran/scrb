@@ -35,6 +35,8 @@ win:
   extraResources:
     - from: build/win-stage/bin
       to: bin
+    - from: build/win-stage/benchmark
+      to: benchmark
 nsis:
   oneClick: true
   perMachine: false
