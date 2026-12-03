@@ -82,6 +82,24 @@ export function LiveScreen() {
   const active = status === 'recording' || status === 'paused';
   const lagNotice = useLagNotice(lag, active);
   const lagging = lag?.status !== 'failed' && lag?.status !== 'restarting' && lagNotice.visible;
+  const switchCount =
+    health?.warnings.filter(
+      (warning) => warning.kind === 'deviceChanged' && warning.message.startsWith('Switched '),
+    ).length ?? 0;
+  const statusNotes = [
+    ...(switchCount > 0
+      ? [`Sources switched ${switchCount} ${switchCount === 1 ? 'time' : 'times'}.`]
+      : []),
+    ...(health?.warnings.some((warning) => warning.kind === 'micSilent')
+      ? ['Microphone is silent.']
+      : []),
+    ...(health?.warnings.some((warning) => warning.kind === 'audioMissing')
+      ? ['Meeting audio is missing.']
+      : []),
+    ...(lag?.status === 'restarting'
+      ? ['Live transcription is restarting. New text may be delayed.']
+      : []),
+  ];
   const start = useCallback(() => {
     run(() => backend.call('startRecording', {}));
   }, [backend, run]);
@@ -146,6 +164,7 @@ export function LiveScreen() {
             busy={busy}
             transcribing={isTranscribing(lag)}
             catchingUpSeconds={lagging ? lagNotice.seconds : null}
+            statusNotes={statusNotes}
             startBlocked={startBlocked}
             startBlockedReason={models.startBlockedReason ?? undefined}
             onStart={start}
@@ -174,6 +193,7 @@ export function LiveScreen() {
             health={health}
             lag={lag}
             active={active}
+            meetingId={recording.meetingId}
             device={device}
             error={error}
             onUseDevice={(chosen) => {

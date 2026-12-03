@@ -42,6 +42,11 @@ const TRACK_NAMES: Record<TrackKind, string> = {
   meeting: 'the meeting audio',
 };
 
+const SWITCH_TRACKS: Record<TrackKind, string> = {
+  microphone: 'microphone',
+  meeting: 'meeting app',
+};
+
 /** The recorder's note that a source switch worked. The same kind at start-up means the chosen mic is missing, which stays until the person acts. */
 function isSwitchAck(warning: RecordingWarning): boolean {
   return warning.kind === 'deviceChanged' && warning.message.startsWith('Switched ');
@@ -62,6 +67,7 @@ interface LiveAlertsProps {
   health: RecordingHealth | null;
   lag: TranscriptionLag | null;
   active: boolean;
+  meetingId: string | null;
   device: DeviceChange | null;
   error: string | null;
   onUseDevice(device: DeviceChange['device']): void;
@@ -72,8 +78,25 @@ interface LiveAlertsProps {
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
   // Source-switch notices the person closed or that faded by themselves; the health report keeps them.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  if (!active && hidden.size > 0) setHidden(new Set());
+  const [hiddenSwitchGroup, setHiddenSwitchGroup] = useState<string | null>(null);
+  const switchWarnings = (health?.warnings ?? []).filter(isSwitchAck);
+  const lastSwitch = switchWarnings.reduce<RecordingWarning | undefined>(
+    (latest, warning) => (!latest || warning.atMs > latest.atMs ? warning : latest),
+    undefined,
+  );
+  const groupWarnings = lastSwitch
+    ? switchWarnings.filter((warning) => warning.atMs >= lastSwitch.atMs - TRANSIENT_NOTICE_MS)
+    : [];
+  const switchGroupId = lastSwitch
+    ? `${props.meetingId ?? ''}-${lastSwitch.track ?? ''}-${lastSwitch.atMs}-${switchWarnings.length}`
+    : null;
+  const switchMessage = formatSwitchGroup(groupWarnings);
+  const frequentWarnings = (health?.warnings ?? []).filter(
+    (warning) => warning.kind === 'micSilent' || warning.kind === 'audioMissing',
+  );
+  const warningKeys = new Set(
+    frequentWarnings.map((warning) => `${warning.kind}-${warning.track ?? ''}`),
+  );
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -85,29 +108,36 @@ export function LiveAlerts(props: LiveAlertsProps) {
       {active &&
         health?.warnings.map((warning) => {
           const key = `${warning.kind}-${warning.atMs}`;
-          if (hidden.has(key)) return null;
-          return isSwitchAck(warning) ? (
-            <FadingNotice key={key} onDismiss={() => setHidden((all) => new Set(all).add(key))}>
-              {warning.message}
-            </FadingNotice>
-          ) : (
-            <WarningBanner key={key} warning={warning} failed={health.level === 'failed'} />
-          );
+          if (isSwitchAck(warning) || warningKeys.has(`${warning.kind}-${warning.track ?? ''}`)) {
+            return null;
+          }
+          return <WarningBanner key={key} warning={warning} failed={health.level === 'failed'} />;
         })}
-      {active && health?.level === 'failed' && health.warnings.length === 0 && (
-        <div className={styles.banner} data-level="failed" role="alert">
-          Recording has failed. Audio saved so far is kept.
-        </div>
+      {active && lastSwitch && switchGroupId !== null && switchGroupId !== hiddenSwitchGroup && (
+        <FadingNotice
+          key="switch-group"
+          resetKey={switchGroupId}
+          onDismiss={() => setHiddenSwitchGroup(switchGroupId)}
+        >
+          {switchMessage}
+        </FadingNotice>
       )}
+      {active &&
+        health?.level === 'failed' &&
+        !health.warnings.some(
+          (warning) =>
+            !isSwitchAck(warning) &&
+            warning.kind !== 'micSilent' &&
+            warning.kind !== 'audioMissing',
+        ) && (
+          <div className={styles.banner} data-level="failed" role="alert">
+            Recording has failed. Audio saved so far is kept.
+          </div>
+        )}
       {active && lag?.status === 'failed' && (
         <div className={styles.banner} data-level="warning" role="alert">
           <strong>Live transcription stopped.</strong> No new text will appear here until it starts
           again.
-        </div>
-      )}
-      {active && lag?.status === 'restarting' && (
-        <div className={styles.banner} data-level="warning" role="alert">
-          <strong>Live transcription is restarting.</strong> New text may be delayed.
         </div>
       )}
       {device && <DeviceNotice key={deviceKey(device)} {...props} device={device} />}
@@ -118,6 +148,25 @@ export function LiveAlerts(props: LiveAlertsProps) {
 /** How long the device notice stays before it fades itself; the fade is the last 0.5 s of this. */
 export const DEVICE_NOTICE_MS = TRANSIENT_NOTICE_MS;
 
+function formatSwitchGroup(warnings: RecordingWarning[]): string {
+  const counts = new Map<TrackKind, number>();
+  for (const warning of warnings) {
+    if (warning.track) counts.set(warning.track, (counts.get(warning.track) ?? 0) + 1);
+  }
+  if (counts.size === 2 && [...counts.values()].every((count) => count === 1)) {
+    return 'Switched the microphone and meeting app. Up to a second of audio may be missing.';
+  }
+  if (warnings.length > 1) {
+    return `Switched sources ${warnings.length} times. About a second of audio may be missing at each.`;
+  }
+  const tracks = [...counts.keys()];
+  const track = tracks[0];
+  if (track) {
+    return `Switched the ${SWITCH_TRACKS[track]}. About a second of audio may be missing.`;
+  }
+  return warnings[0]?.message ?? '';
+}
+
 function deviceKey(device: DeviceChange): string {
   return `${device.kind}-${device.device.id}-${device.fallbackDevice?.id ?? ''}`;
 }
@@ -126,11 +175,14 @@ function deviceKey(device: DeviceChange): string {
 function FadingNotice({
   onDismiss,
   stays = false,
+  resetKey,
   children,
 }: {
   onDismiss(): void;
   /** A notice that offers an action never times out; only the X closes it. */
   stays?: boolean;
+  /** Changes when fresh information arrives, restarting both the timer and fade. */
+  resetKey?: string;
   children: ReactNode;
 }) {
   // The timer starts once; later renders hand it the newest callback instead of restarting it.
@@ -142,9 +194,14 @@ function FadingNotice({
     if (stays) return undefined;
     const timer = setTimeout(() => latest.current(), DEVICE_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [stays]);
+  }, [stays, resetKey]);
   return (
-    <div className={stays ? styles.banner : styles.deviceNotice} data-level="info" role="status">
+    <div
+      key={resetKey}
+      className={stays ? styles.banner : styles.deviceNotice}
+      data-level="info"
+      role="status"
+    >
       {children}
       <span className={styles.dismissSlot}>
         <DismissButton label="Dismiss" onClick={onDismiss} />

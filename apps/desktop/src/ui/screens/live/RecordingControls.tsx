@@ -13,6 +13,8 @@ interface RecordingControlsProps {
   transcribing: boolean;
   /** Seconds the live transcript is behind while it is catching up, else null. Shown inline beside the timer. */
   catchingUpSeconds?: number | null;
+  /** Short health notes that can recur during a recording. */
+  statusNotes?: string[];
   /** True while the speech models are not downloaded: recording cannot start. */
   startBlocked?: boolean;
   /** Said to screen readers and in the tooltip while Start is disabled for setup. */
@@ -48,6 +50,7 @@ export function RecordingControls(props: RecordingControlsProps) {
     busy,
     transcribing,
     catchingUpSeconds = null,
+    statusNotes = [],
     startBlocked = false,
     startBlockedReason,
     onStart,
@@ -131,6 +134,12 @@ export function RecordingControls(props: RecordingControlsProps) {
           Transcript is catching up. ~{catchingUpSeconds} seconds behind.
         </span>
       )}
+      {active &&
+        statusNotes.map((note) => (
+          <span className={styles.inlineStatus} role="status" key={note}>
+            {note}
+          </span>
+        ))}
       {status === 'paused' && (
         <span className={styles.hint}>
           {pauseReason === 'meetingAppExited' ? 'The meeting app closed. ' : ''}

@@ -16,6 +16,24 @@ function warn(backend: MockBackend, kind: RecordingWarningKind, message: string)
   });
 }
 
+let switchTrigger = 0;
+
+function switchedWarning(backend: MockBackend): void {
+  switchTrigger += 1;
+  backend.emit('recordingHealth', {
+    level: 'warning',
+    diskFreeBytes: 180_000_000_000,
+    warnings: [
+      {
+        kind: 'deviceChanged',
+        track: 'microphone',
+        message: 'Switched the microphone. About a second of audio may be missing.',
+        atMs: 1000 + switchTrigger * 10_000,
+      },
+    ],
+  });
+}
+
 /** One entry for every error or special state in the UI Specification's Screens table. */
 export const DEV_TRIGGERS: DevTrigger[] = [
   {
@@ -114,8 +132,47 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     id: 'source-switched',
     group: 'Live',
     label: 'Source switched warning',
-    run: (b) =>
-      warn(b, 'deviceChanged', 'Switched the microphone. About a second of audio may be missing.'),
+    run: switchedWarning,
+  },
+  {
+    id: 'five-source-switches',
+    group: 'Live',
+    label: 'Five quick source switches',
+    run: (b) => {
+      switchTrigger += 1;
+      const atMs = 1000 + switchTrigger * 10_000;
+      b.emit('recordingHealth', {
+        level: 'warning',
+        diskFreeBytes: 180_000_000_000,
+        warnings: [
+          { kind: 'deviceChanged', track: 'microphone', message: 'Switched the microphone.', atMs },
+          {
+            kind: 'deviceChanged',
+            track: 'meeting',
+            message: 'Switched the meeting app.',
+            atMs: atMs + 100,
+          },
+          {
+            kind: 'deviceChanged',
+            track: 'microphone',
+            message: 'Switched the microphone.',
+            atMs: atMs + 200,
+          },
+          {
+            kind: 'deviceChanged',
+            track: 'meeting',
+            message: 'Switched the meeting app.',
+            atMs: atMs + 300,
+          },
+          {
+            kind: 'deviceChanged',
+            track: 'microphone',
+            message: 'Switched the microphone.',
+            atMs: atMs + 400,
+          },
+        ],
+      });
+    },
   },
   {
     id: 'mic-removed',
