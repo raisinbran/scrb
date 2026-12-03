@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Progress } from '../../components/Progress.tsx';
 import { Modal } from './Modal.tsx';
-import type { AudioExportRequest, DraftAudioExport } from './audio-export-draft.ts';
+import type { AudioExportRequest } from '@scrb/contracts';
+import type { AudioExportCommands } from './audio-export-draft.ts';
 import styles from './recordings.module.css';
 
 const choices = [
@@ -21,7 +22,7 @@ export function AudioExportDialog({
   onClose,
 }: {
   meetingId: string;
-  commands: DraftAudioExport;
+  commands: AudioExportCommands;
   onClose(): void;
 }) {
   const [options, setOptions] = useState<

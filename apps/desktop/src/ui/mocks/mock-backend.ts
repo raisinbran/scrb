@@ -1,4 +1,3 @@
-import type { DraftAudioExport } from '../screens/recordings/audio-export-draft.ts';
 import {
   ContractError,
   type PerformanceCheckSummary,
@@ -287,58 +286,6 @@ export class MockBackend implements Backend {
   private readonly savedExports = new Set<string>();
   private audioRun: { id: string; cancelled: boolean } | undefined;
   private readonly savedAudio = new Set<string>();
-  private readonly audioProgress = new Set<
-    Parameters<DraftAudioExport['onAudioExportProgress']>[0]
-  >();
-
-  readonly audioExportDraft: DraftAudioExport = {
-    exportAudio: async (request) => {
-      const meeting = this.library.find(({ id }) => id === request.meetingId);
-      if (!meeting || !['ready', 'recovered', 'transcriptionFailed'].includes(meeting.status)) {
-        return { status: 'failed', message: 'Wait for the recording and processing to finish.' };
-      }
-      const tracks = (['microphone', 'meeting', 'mixed'] as const).filter(
-        (track) => request[track],
-      );
-      if (request.format !== 'wav' || tracks.length === 0) {
-        return { status: 'failed', message: 'Choose at least one audio file to save.' };
-      }
-      if (this.audioRun || this.savedAudio.has(request.exportId)) {
-        return { status: 'failed', message: 'An audio export is already running.' };
-      }
-      const run = { id: request.exportId, cancelled: false };
-      this.audioRun = run;
-      try {
-        for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          if (run.cancelled) return { status: 'cancelled' };
-          for (const listener of this.audioProgress)
-            listener({ exportId: request.exportId, fraction });
-        }
-        this.savedAudio.add(request.exportId);
-        return {
-          status: 'saved',
-          fileNames: tracks.map(
-            (track) => `${meeting.startedAt.slice(0, 10)} ${meeting.title} - ${track}.wav`,
-          ),
-        };
-      } finally {
-        this.audioRun = undefined;
-      }
-    },
-    cancelAudioExport: async ({ exportId }) => {
-      if (this.audioRun?.id === exportId) this.audioRun.cancelled = true;
-    },
-    revealAudioExport: async ({ exportId }) => {
-      if (!this.savedAudio.has(exportId)) throw new Error('The saved audio could not be found.');
-    },
-    onAudioExportProgress: (listener) => {
-      this.audioProgress.add(listener);
-      return () => {
-        this.audioProgress.delete(listener);
-      };
-    },
-  };
   /** Running summaries, with the state to restore if one is cancelled. */
   private readonly summaryRuns = new Map<
     string,
@@ -1825,6 +1772,50 @@ export class MockBackend implements Backend {
         );
       }, 900);
       return { exportId };
+    },
+    exportAudio: async (request) => {
+      const meeting = this.findMeeting(request.meetingId);
+      if (!['ready', 'recovered', 'transcriptionFailed'].includes(meeting.status)) {
+        return { status: 'failed', message: 'Wait for the recording and processing to finish.' };
+      }
+      const tracks = (['microphone', 'meeting', 'mixed'] as const).filter(
+        (track) => request[track],
+      );
+      if (tracks.length === 0) {
+        return { status: 'failed', message: 'Choose at least one audio file to save.' };
+      }
+      if (this.audioRun || this.savedAudio.has(request.exportId)) {
+        return { status: 'failed', message: 'An audio export is already running.' };
+      }
+      const run = { id: request.exportId, cancelled: false };
+      this.audioRun = run;
+      try {
+        for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (run.cancelled) return { status: 'cancelled' };
+          this.emit('audioExportProgress', { exportId: request.exportId, fraction });
+        }
+        this.savedAudio.add(request.exportId);
+        return {
+          status: 'saved',
+          fileNames: tracks.map(
+            (track) => `${meeting.startedAt.slice(0, 10)} ${meeting.title} - ${track}.wav`,
+          ),
+        };
+      } finally {
+        this.audioRun = undefined;
+      }
+    },
+    cancelAudioExport: ({ exportId }) => {
+      if (this.audioRun?.id === exportId) this.audioRun.cancelled = true;
+    },
+    revealAudioExport: ({ exportId }) => {
+      if (!this.savedAudio.has(exportId)) {
+        throw new ContractError({
+          code: 'notFound',
+          message: 'The saved audio could not be found.',
+        });
+      }
     },
     revealExport: ({ exportId }) => {
       if (!this.savedExports.has(exportId)) {

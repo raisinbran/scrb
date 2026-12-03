@@ -335,6 +335,16 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   openMeetingFolder: shape({ meetingId: id, folder: oneOf('meeting', 'audio', 'exports') }),
   exportMeeting: exportRequest,
   revealExport: shape({ exportId: id }),
+  exportAudio: shape({
+    exportId: id,
+    meetingId: id,
+    format: oneOf('wav'),
+    microphone: flag,
+    meeting: flag,
+    mixed: flag,
+  }),
+  cancelAudioExport: shape({ exportId: id }),
+  revealAudioExport: shape({ exportId: id }),
 
   getPrivacyJurisdictions: nothing,
   getSharedLibraryNotice: nothing,

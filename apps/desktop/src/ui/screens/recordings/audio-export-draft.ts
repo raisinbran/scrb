@@ -1,18 +1,6 @@
-export interface AudioExportRequest {
-  exportId: string;
-  meetingId: string;
-  format: 'wav';
-  microphone: boolean;
-  meeting: boolean;
-  mixed: boolean;
-}
+import type { AudioExportRequest, AudioExportResult, Backend } from '@scrb/contracts';
 
-export type AudioExportResult =
-  | { status: 'saved'; fileNames: string[] }
-  | { status: 'cancelled' }
-  | { status: 'failed'; message: string };
-
-export interface DraftAudioExport {
+export interface AudioExportCommands {
   exportAudio(request: AudioExportRequest): Promise<AudioExportResult>;
   cancelAudioExport(request: { exportId: string }): Promise<void>;
   revealAudioExport(request: { exportId: string }): Promise<void>;
@@ -21,7 +9,11 @@ export interface DraftAudioExport {
   ): () => void;
 }
 
-export function draftAudioExport(backend: object): DraftAudioExport | undefined {
-  if ('audioExportDraft' in backend) return backend.audioExportDraft as DraftAudioExport;
-  return undefined;
+export function audioExportCommands(backend: Backend): AudioExportCommands {
+  return {
+    exportAudio: (request) => backend.call('exportAudio', request),
+    cancelAudioExport: (request) => backend.call('cancelAudioExport', request),
+    revealAudioExport: (request) => backend.call('revealAudioExport', request),
+    onAudioExportProgress: (listener) => backend.on('audioExportProgress', listener),
+  };
 }
