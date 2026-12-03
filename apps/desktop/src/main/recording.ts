@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   RecordingSession,
+  type DecodeRecoveryChunk,
   lateStartNsFor,
   sealAudio,
   type FinalPassQueue,
   type SessionEnd,
 } from '@scrb/app-core';
 import { ProcessAdapter, type Track } from '@scrb/capture';
+import { decodeChunk, toolsIn } from '@scrb/transcription';
 import {
   ContractError,
   type BackendEvents,
@@ -43,6 +46,11 @@ const trackMissingMessage = (track: Track): string =>
 const streamDeadMessage = (track: Track): string =>
   `${track === 'microphone' ? 'Microphone' : 'Meeting'} audio stopped. Reconnecting.`;
 
+function recoveryDecoder(helper: string): DecodeRecoveryChunk | undefined {
+  const ffmpeg = join(dirname(helper), process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  return existsSync(ffmpeg) ? (path) => decodeChunk(toolsIn(dirname(helper)), path) : undefined;
+}
+
 function lockHeld(helper: string, lock: string): boolean {
   return spawnSync(helper, ['check-lock', lock]).status === 3;
 }
@@ -62,6 +70,7 @@ export async function recoverInterrupted(
       audio,
       async () => lockHeld(helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
+      recoveryDecoder(helper),
     );
     if (sealed.outcome === 'writerAlive') continue;
     const transcribe = sealed.outcome === 'ready' && finalPasses !== null;
@@ -218,6 +227,7 @@ export class RecordingController {
       audio,
       async () => lockHeld(this.helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
+      recoveryDecoder(this.helper),
     );
     const clean = end === 'stopped' && sealed.outcome === 'ready';
     const transcribe = clean && this.finalPasses !== null;
@@ -398,6 +408,7 @@ export class RecordingController {
       audio,
       async () => lockHeld(this.helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
+      recoveryDecoder(this.helper),
     );
     // A worker still holding the lock leaves this row for recovery at the next launch.
     if (sealed.outcome === 'writerAlive') return;

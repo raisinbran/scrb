@@ -24,29 +24,29 @@ describe('gapLabel', () => {
 
   it('is calm about a low-confidence gap', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 20_000))).toBe(
-      'Meeting audio may be missing, 00:10 to 00:20',
+      'No meeting sound, 00:10 to 00:20',
     );
   });
 
-  it('uses a plain note for a medium whole-computer silence and stronger wording at five minutes', () => {
+  it('uses a plain note for whole-computer silence at every duration', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 50_000))).toBe(
       'No meeting sound, 00:10 to 00:50',
     );
     expect(gapLabel(gap('possiblyMissing', 'meeting', 50_000, 350_000))).toBe(
-      'Meeting audio may be missing, 00:50 to 05:50',
+      'No meeting sound, 00:50 to 05:50',
     );
   });
 
-  it('hides only short low-confidence meeting gaps', () => {
-    const short = gap('possiblyMissing', 'meeting', 0, 29_999);
-    const mild = gap('possiblyMissing', 'meeting', 0, 30_000);
+  it('hides possible meeting-silence gaps shorter than ten seconds', () => {
+    const short = gap('possiblyMissing', 'meeting', 0, 9_999);
+    const mild = gap('possiblyMissing', 'meeting', 0, 10_000);
     const confirmed = gap('audioMissing', 'meeting', 0, 10_000);
     expect(visibleTimelineGaps([short, mild, confirmed])).toEqual([mild, confirmed]);
   });
 
   it('never shows a zero-length range', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 150_106, 150_138))).toBe(
-      'Meeting audio may be missing, 02:30 to 02:31',
+      'No meeting sound, 02:30 to 02:31',
     );
     expect(gapLabel(gap('audioMissing', 'meeting', 150_000, 150_000))).toBe(
       'Meeting audio missing, at 02:30',

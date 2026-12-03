@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunk } from './chunk-fixture.ts';
 import {
@@ -48,6 +48,29 @@ describe('sealAudio', () => {
       lines.map((line) => JSON.stringify(line)).join('\n') + '\n',
     );
 
+  const sealSilence = async (
+    durationSeconds: number,
+    samplesFor: (count: number) => Int16Array,
+    track: TrackName = 'microphone',
+  ) => {
+    const sampleRate = 16_000;
+    let elapsed = 0;
+    const sampleChunks = new Map<string, Int16Array>();
+    let sequence = 0;
+    while (elapsed < durationSeconds) {
+      const seconds = Math.min(5, durationSeconds - elapsed);
+      const file = `${sequence.toString().padStart(6, '0')}.opus`;
+      put(track, file, chunk(sequence, elapsed * SECOND, seconds, sequence ? 'rollover' : 'start'));
+      sampleChunks.set(file, samplesFor(seconds * sampleRate));
+      elapsed += seconds;
+      sequence += 1;
+    }
+    const result = await sealAudio(audio, dead, undefined, async (path) =>
+      sampleChunks.get(basename(path))!,
+    );
+    return result.gaps.filter((gap) => gap.track === track);
+  };
+
   beforeEach(() => {
     audio = mkdtempSync(join(tmpdir(), 'scrb-recovery-'));
   });
@@ -57,6 +80,80 @@ describe('sealAudio', () => {
     const result = await sealAudio(audio, async () => true);
     expect(result.outcome).toBe('writerAlive');
     expect(existsSync(join(audio, 'meeting', '000000.opus.part'))).toBe(true);
+  });
+
+  it.each([3, 12, 60])(
+    'reports only %i seconds of digital silence when it meets the minimum',
+    async (seconds) => {
+      const gaps = await sealSilence(seconds, (count) => new Int16Array(count));
+      expect(gaps).toHaveLength(seconds < 10 ? 0 : 1);
+      if (seconds >= 10) expect(gaps[0]).toMatchObject({ startNs: 0, endNs: seconds * SECOND });
+    },
+  );
+
+  it.each([3, 12, 60])('does not report %i seconds of quiet nonzero samples', async (seconds) => {
+    const gaps = await sealSilence(seconds, (count) =>
+      Int16Array.from({ length: count }, (_, i) => (i % 2 ? 32 : -32)),
+    );
+    expect(gaps).toEqual([]);
+  });
+
+  it('treats one LSB as silence, rejects two LSBs, and marks meeting silence as low confidence', async () => {
+    const oneLsb = await sealSilence(10, (count) => new Int16Array(count).fill(1));
+    expect(oneLsb).toHaveLength(1);
+    const twoLsb = await sealSilence(10, (count) => new Int16Array(count).fill(2));
+    expect(twoLsb).toEqual([]);
+
+    events([{ event: 'open', wholeComputer: true, atNs: 0, seq: 1 }]);
+    const meeting = await sealSilence(12, (count) => new Int16Array(count), 'meeting');
+    expect(meeting).toEqual([
+      { kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 12 * SECOND },
+    ]);
+  });
+
+  it.each([3, 12, 60])(
+    'applies the silence threshold to the meeting track at %i seconds',
+    async (seconds) => {
+      events([{ event: 'open', wholeComputer: true, atNs: 0, seq: 1 }]);
+      const gaps = await sealSilence(seconds, (count) => new Int16Array(count), 'meeting');
+      expect(gaps).toHaveLength(seconds < 10 ? 0 : 1);
+      if (seconds >= 10) expect(gaps[0]).toMatchObject({ kind: 'possiblyMissing' });
+    },
+  );
+
+  it('does not report meeting room tone above the sample threshold', async () => {
+    events([{ event: 'open', wholeComputer: true, atNs: 0, seq: 1 }]);
+    const gaps = await sealSilence(
+      12,
+      (count) => Int16Array.from({ length: count }, (_, i) => (i % 2 ? 32 : -32)),
+      'meeting',
+    );
+    expect(gaps).toEqual([]);
+  });
+
+  it('finds a minimum-length zero run inside speech and includes runs at track edges', async () => {
+    const sampleRate = 16_000;
+    const file = '000000.opus';
+    put('microphone', file, chunk(0, 0, 15, 'start'));
+    const samples = new Int16Array(15 * sampleRate);
+    samples.fill(200, 0, 2 * sampleRate);
+    samples.fill(200, 14 * sampleRate);
+    const result = await sealAudio(audio, dead, undefined, async () => samples);
+    expect(result.gaps).toContainEqual({
+      kind: 'audioMissing',
+      track: 'microphone',
+      startNs: 2 * SECOND,
+      endNs: 14 * SECOND,
+    });
+
+    audio = mkdtempSync(join(tmpdir(), 'scrb-recovery-'));
+    const edgeGaps = await sealSilence(10, (count) => new Int16Array(count));
+    expect(edgeGaps).toContainEqual({
+      kind: 'audioMissing',
+      track: 'microphone',
+      startNs: 0,
+      endNs: 10 * SECOND,
+    });
   });
 
   it('repairs a part cut mid-page, keeping the good pages', async () => {
@@ -94,9 +191,23 @@ describe('sealAudio', () => {
     expect(tracks.meeting?.chunks.map(({ file }) => file)).toEqual(['000001.opus']);
   });
 
-  it('T2: marks a real 3 ms discontinuity, not just second-sized gaps', async () => {
+  it('marks a real 3 ms chunk discontinuity as missing audio', async () => {
     put('meeting', '000000.opus', chunk(0, 0, 2, 'start'));
     put('meeting', '000001.opus', chunk(1, 2 * SECOND + 3_000_000, 1, 'discontinuity'));
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps).toEqual([
+      {
+        kind: 'audioMissing',
+        track: 'meeting',
+        startNs: 2 * SECOND,
+        endNs: 2 * SECOND + 3_000_000,
+      },
+    ]);
+  });
+
+  it('keeps a short device-loss gap visible', async () => {
+    put('meeting', '000000.opus', chunk(0, 0, 2, 'start'));
+    put('meeting', '000001.opus', chunk(1, 2 * SECOND + 3_000_000, 1, 'device'));
     const { gaps } = await sealAudio(audio, dead);
     expect(gaps).toEqual([
       {
@@ -191,11 +302,14 @@ describe('sealAudio', () => {
     }
   });
 
-  it('marks a span with no pause record as missing, never paused', async () => {
+  it('marks a timestamp hole as missing audio, never paused', async () => {
     put('meeting', '000000.opus', chunk(0, 0, 2, 'start'));
     put('meeting', '000001.opus', chunk(1, 5 * SECOND, 2, 'discontinuity'));
-    const { gaps } = await sealAudio(audio, dead);
+    const { gaps, tracks } = await sealAudio(audio, dead);
     expect(gaps).toEqual([
+      { kind: 'audioMissing', track: 'meeting', startNs: 2 * SECOND, endNs: 5 * SECOND },
+    ]);
+    expect(tracks.meeting?.gaps).toEqual([
       { kind: 'audioMissing', track: 'meeting', startNs: 2 * SECOND, endNs: 5 * SECOND },
     ]);
   });
@@ -468,7 +582,7 @@ describe('sealAudio', () => {
       return sealAudio(audio, dead);
     };
 
-    it('keeps a short silence in the sealed data for display filtering', async () => {
+    it('keeps a short silence in saved data for timeline filtering', async () => {
       const { outcome, gaps, tracks } = await run([open, opened, stopEvent(2 * SECOND)]);
       expect(outcome).toBe('ready');
       expect(gaps).toEqual(possibly);
@@ -476,22 +590,31 @@ describe('sealAudio', () => {
       expect(readSealedGaps(audio, 2 * SECOND)).toEqual(possibly);
     });
 
-    it('still warns when the log has no proof the source opened (older helper, or failed open)', async () => {
-      expect((await run([open, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+    it('keeps short unconfirmed silence in saved data for timeline filtering', async () => {
+      const result = await run([open, stopEvent(2 * SECOND)]);
+      expect(result.gaps).toEqual(possibly);
+      expect(result.tracks.meeting?.gaps).toEqual(possibly);
+      expect(readSealedGaps(audio, 2 * SECOND)).toEqual(possibly);
     });
 
-    it('still warns when the source failed to open, e.g. permission denied', async () => {
+    it('keeps a known source-open failure visible', async () => {
       const failed = { event: 'meetingFailed', seq: 2 };
-      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual([
+        { ...possibly[0], kind: 'audioMissing' },
+      ]);
     });
 
-    it('still warns when the source died after opening', async () => {
+    it('keeps a known source failure after opening visible', async () => {
       const died = { event: 'meetingFailed', seq: 3 };
-      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual([
+        { ...possibly[0], kind: 'audioMissing' },
+      ]);
     });
 
-    it('still warns after a crash with no clean stop', async () => {
-      expect((await run([open, opened])).gaps).toEqual(possibly);
+    it('keeps short crash silence in saved data for timeline filtering', async () => {
+      const result = await run([open, opened]);
+      expect(result.gaps).toEqual(possibly);
+      expect(result.tracks.meeting?.gaps).toEqual(possibly);
     });
 
     it('still warns after a worker restart', async () => {

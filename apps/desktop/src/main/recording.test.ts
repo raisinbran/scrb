@@ -542,6 +542,7 @@ describe('Start while the previous recording is finishing', () => {
     send({ type: 'writeError', track: 'microphone', message: 'disk write failed' });
     send({ type: 'writeError', message: 'session.log write failed' });
     send({ type: 'meter', micDb: -20, meetingDb: -30 });
+    send({ type: 'meter', micDb: -120, meetingDb: -120 });
     send({ type: 'health', micDb: -19, meetingDb: -29 });
 
     const health = emit.mock.calls.filter(([name]) => name === 'recordingHealth');

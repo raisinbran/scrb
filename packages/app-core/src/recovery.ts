@@ -55,6 +55,8 @@ export interface RecoveredAudio {
   gaps: AudioSpan[];
 }
 
+export type DecodeRecoveryChunk = (path: string) => Promise<Int16Array>;
+
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
   let value = (index << 24) >>> 0;
   for (let bit = 0; bit < 8; bit += 1) {
@@ -264,6 +266,10 @@ function restartTimes(audioDir: string): number[] {
 }
 
 const MIN_GAP_NS = 2_000_000;
+// One 16-bit LSB is the largest sample treated as silence; ten seconds filters ordinary pauses.
+export const DIGITAL_SILENCE_MAX_SAMPLE = 1;
+export const DIGITAL_SILENCE_MIN_NS = 10_000_000_000;
+const RECOVERY_SAMPLE_RATE = 16_000;
 
 // A planned chunk rollover leaves a few tens of milliseconds between chunks: 32 ms, the only
 // figure measured (a real meeting), is inaudible. 50 ms leaves headroom without hiding a
@@ -341,6 +347,50 @@ function trackGaps(
     const asleep = chunks[i - 1]?.closeReason === 'sleep';
     gaps.push({ kind: asleep ? 'computerAsleep' : 'audioMissing', track, startNs, endNs });
   }
+  return gaps;
+}
+
+async function digitalSilenceGaps(
+  track: TrackName,
+  folder: string,
+  chunks: SealedChunk[],
+  decode: DecodeRecoveryChunk,
+): Promise<AudioSpan[]> {
+  const gaps: AudioSpan[] = [];
+  let runStartNs: number | null = null;
+  let previousSampleEndNs: number | null = null;
+  const keepRun = (endNs: number): void => {
+    if (runStartNs !== null && endNs - runStartNs >= DIGITAL_SILENCE_MIN_NS)
+      gaps.push({ kind: 'audioMissing', track, startNs: runStartNs, endNs });
+    runStartNs = null;
+  };
+  for (const chunk of chunks) {
+    let samples: Int16Array;
+    try {
+      samples = await decode(join(folder, chunk.file));
+    } catch {
+      keepRun(previousSampleEndNs ?? chunk.startNs);
+      previousSampleEndNs = null;
+      continue;
+    }
+    const chunkStartNs = chunk.startNs;
+    if (
+      previousSampleEndNs !== null &&
+      Math.abs(chunkStartNs - previousSampleEndNs) > ROLLOVER_JITTER_NS
+    )
+      keepRun(previousSampleEndNs);
+    for (let index = 0; index < samples.length; index += 1) {
+      const sampleNs = chunkStartNs + Math.round((index * 1e9) / RECOVERY_SAMPLE_RATE);
+      const value = samples[index] ?? 0;
+      if (Math.abs(value) <= DIGITAL_SILENCE_MAX_SAMPLE) {
+        runStartNs ??= sampleNs;
+      } else if (runStartNs !== null) {
+        keepRun(sampleNs);
+      }
+    }
+    previousSampleEndNs = chunkStartNs + Math.round((samples.length * 1e9) / RECOVERY_SAMPLE_RATE);
+  }
+  if (previousSampleEndNs !== null) keepRun(previousSampleEndNs);
   return gaps;
 }
 
@@ -446,6 +496,7 @@ export async function sealAudio(
   audioDir: string,
   isWriterAlive: () => Promise<boolean>,
   lateStartNs: number = WINDOWS_LATE_START_NS,
+  decodeChunk?: DecodeRecoveryChunk,
 ): Promise<RecoveredAudio> {
   if (await isWriterAlive()) return { outcome: 'writerAlive', endNs: 0, tracks: {}, gaps: [] };
 
@@ -476,8 +527,21 @@ export async function sealAudio(
   );
   const tracks: RecoveredAudio['tracks'] = {};
   const gaps: AudioSpan[] = paused.map((span) => ({ kind: 'paused', track: 'both', ...span }));
+  const meetingSourceFailed = sessionEvents.some(({ event }) => event === 'meetingFailed');
   for (const [track, value] of present) {
     const found = trackGaps(track, value.chunks, paused, restarts, lateStartNs);
+    if (decodeChunk) {
+      const silent = await digitalSilenceGaps(
+        track,
+        join(audioDir, track),
+        value.chunks,
+        decodeChunk,
+      );
+      for (const span of silent) {
+        if (!found.some((gap) => gap.startNs < span.endNs && span.startNs < gap.endNs))
+          found.push(span);
+      }
+    }
     const permissionLost = value.chunks.at(-1)?.closeReason === 'permission';
     if (
       value.chunks.length === 0 ||
@@ -494,7 +558,13 @@ export async function sealAudio(
         );
         const knownPermissionLoss =
           permissionLost && gap.startNs === value.endNs && gap.endNs === endNs;
-        if (gap.kind === 'audioMissing' && !workerDown && !streamFailed && !knownPermissionLoss) {
+        if (
+          gap.kind === 'audioMissing' &&
+          !workerDown &&
+          !streamFailed &&
+          !knownPermissionLoss &&
+          !meetingSourceFailed
+        ) {
           gap.kind = 'possiblyMissing';
         }
       }
