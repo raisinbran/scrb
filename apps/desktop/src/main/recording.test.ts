@@ -230,7 +230,7 @@ describe('recoverInterrupted in the Electron controller', () => {
 });
 
 describe('A meeting track that hears nothing', () => {
-  it('warns that the app is playing but the track is silent', async () => {
+  it('does not warn from an activity-only meeting-silence event', async () => {
     const emit = vi.fn();
     const controller = new RecordingController(
       libraryStub() as unknown as Library,
@@ -243,19 +243,7 @@ describe('A meeting track that hears nothing', () => {
 
     fake.workerEvents.at(-1)?.({ type: 'meetingSilent' });
 
-    expect(emit).toHaveBeenCalledWith(
-      'recordingHealth',
-      expect.objectContaining({
-        level: 'warning',
-        warnings: [
-          expect.objectContaining({
-            kind: 'audioMissing',
-            track: 'meeting',
-            message: expect.stringContaining('Whole computer audio'),
-          }),
-        ],
-      }),
-    );
+    expect(emit).not.toHaveBeenCalledWith('recordingHealth', expect.anything());
     await controller.shutdown();
   });
 });

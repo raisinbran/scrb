@@ -326,18 +326,9 @@ export class RecordingController {
           });
         }
         adapter.onEvent((event) => {
+          // The activity-only meetingSilent event has no samples to verify digital silence.
           if (event.type === 'meter') {
             this.emit('levelMeter', { micDb: event.micDb, meetingDb: event.meetingDb });
-          } else if (event.type === 'meetingSilent') {
-            this.warn(
-              {
-                kind: 'audioMissing',
-                track: 'meeting',
-                message:
-                  'The meeting app is playing sound, but no meeting audio is reaching the track. Stop and select Whole computer audio to reconnect.',
-              },
-              'warning',
-            );
           } else if (event.type === 'writeError') {
             this.writeError(event.track);
           } else if (event.type === 'streamDead' || event.type === 'serviceRestarted') {
