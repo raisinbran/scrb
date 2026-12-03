@@ -1,4 +1,4 @@
-### A-1185 — 2026-11-17 — Codex / MacBook Air M5 — isolated-profile preflight used Node before adding the configured path
+### A-1403 — 2026-11-17 — Codex / MacBook Air M5 — isolated-profile preflight used Node before adding the configured path
 - **Agent:** Codex (Mac)
 
 - **Status / attribution:** Confirmed agent setup error; no product defect.

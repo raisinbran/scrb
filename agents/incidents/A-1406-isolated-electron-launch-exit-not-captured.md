@@ -1,4 +1,4 @@
-### A-1188 — 2026-11-18 — Codex / MacBook Air M5 — direct Electron preflight did not capture child exit details
+### A-1406 — 2026-11-18 — Codex / MacBook Air M5 — direct Electron preflight did not capture child exit details
 - **Agent:** Codex (Mac)
 
 - **Status / attribution:** Confirmed agent diagnostic-wrapper error; product launch cause unknown.

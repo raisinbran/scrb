@@ -1,4 +1,4 @@
-### A-1184 — 2026-11-17 — Codex / MacBook Air M5 — invented-data Electron smoke could not launch inside shell sandbox
+### A-1402 — 2026-11-17 — Codex / MacBook Air M5 — invented-data Electron smoke could not launch inside shell sandbox
 - **Agent:** Codex (Mac)
 
 - **Status / attribution:** Confirmed execution-boundary failure; no application defect.

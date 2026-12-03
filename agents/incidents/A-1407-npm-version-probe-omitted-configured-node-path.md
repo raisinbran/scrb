@@ -1,4 +1,4 @@
-### A-1189 — 2026-11-18 — Codex / MacBook Air M5 — npm version probe omitted the configured Node path
+### A-1407 — 2026-11-18 — Codex / MacBook Air M5 — npm version probe omitted the configured Node path
 - **Agent:** Codex (Mac)
 
 - **Status / attribution:** Confirmed agent environment setup error; no application defect.

@@ -1,4 +1,4 @@
-### A-1183 — 2026-11-17 — Codex / Mac — fixture metadata command assumed ffprobe on PATH
+### A-1401 — 2026-11-17 — Codex / Mac — fixture metadata command assumed ffprobe on PATH
 - **Agent:** Codex (Mac)
 - **Status / attribution:** Confirmed agent error; no product defect.
 - **What failed:** The first committed-fixture metadata check invoked `ffprobe` from the shell PATH, where it was not installed.
