@@ -1,0 +1,7 @@
+### A-1325 — 2026-12-02 — Codex — Brief 14 analysis tool mismatches
+
+- **Agent:** Codex (GPT-6, Mac Codex desktop; effort unavailable from per-turn metadata).
+- **Status/attribution:** Confirmed setup mistakes during blocker resolution; audio capture data remained intact.
+- **What happened:** The first Swift LaunchServices attempt used the default compiler module cache under `/var/folders`, which the sandbox could not write (`Operation not permitted`); I moved the cache to the task's temp directory. A one-off Node diagnostic combined CommonJS `require` with top-level `await`, causing Node 22's ambiguous-module-format error; I reran it as an explicit ES module. The bundled FFmpeg did not include the `volumedetect` filter and did not recognize the concat demuxer's `-safe` option; I switched to decoding preserved chained Opus chunks to PCM and calculating RMS with Python's standard library.
+- **Impact:** Three exploratory commands failed before producing analysis output. No source audio or capture chunk was modified or deleted; A/B and noise-bed metrics were subsequently computed from preserved tracks.
+- **Correction / remaining risk:** Redirected compiler scratch to `/private/tmp`, used explicit ESM mode, and used the supported FFmpeg decode path plus direct PCM RMS. No remaining analysis-tool blocker. The Scribe GUI transcript path remains unavailable because LaunchServices reports `kLSNoExecutableErr` for the image app; duplicate “You” counts are therefore unmeasured.
