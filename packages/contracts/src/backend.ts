@@ -377,8 +377,7 @@ export interface Backend {
 
 /** What a call becomes on the wire between the preload script and the main process. */
 export type CallEnvelope<T = unknown> =
-  | { ok: true; value: T }
-  | { ok: false; error: ContractErrorInfo };
+  { ok: true; value: T } | { ok: false; error: ContractErrorInfo };
 
 /** The object the preload script exposes on `window.scribeBridge`. */
 export interface ScribeBridge {

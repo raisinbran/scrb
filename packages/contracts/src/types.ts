@@ -203,11 +203,7 @@ export interface ImportCancelled {
 }
 
 export type ImportFailureReason =
-  | 'unreadable'
-  | 'unsupportedFormat'
-  | 'recordingInProgress'
-  | 'diskFull'
-  | 'internal';
+  'unreadable' | 'unsupportedFormat' | 'recordingInProgress' | 'diskFull' | 'internal';
 
 export interface ImportFailed {
   importId: ImportId;
@@ -452,12 +448,7 @@ export interface ActionItem extends SummaryItemEvidence {
 export type DecisionStatus = 'decided' | 'proposed' | 'tentativelyAgreed' | 'unresolved';
 
 export type ImpactArea =
-  | 'scope'
-  | 'schedule'
-  | 'cost'
-  | 'risk'
-  | 'deliverables'
-  | 'technicalApproach';
+  'scope' | 'schedule' | 'cost' | 'risk' | 'deliverables' | 'technicalApproach';
 
 export interface DecisionItem extends SummaryItemEvidence {
   id: SummaryItemId;
@@ -719,12 +710,7 @@ export interface ModelDownloadProgress {
 }
 
 export type ModelDownloadFailure =
-  | 'offline'
-  | 'checksum'
-  | 'size'
-  | 'diskSpace'
-  | 'insecure'
-  | 'http';
+  'offline' | 'checksum' | 'size' | 'diskSpace' | 'insecure' | 'http';
 
 export type PermissionKind = 'microphone' | 'meetingAudio';
 /** `unknown`: the OS offers no way to read it, as with System Audio Recording on macOS. */
