@@ -19,7 +19,11 @@ import {
   isSameWindowsUser,
   looksLikeSyncFolder,
   recoverStorageMoveJournal,
+  storageMoveBlockedWarning,
+  useEarlierLibrary,
+  useEarlierLibraryConfirmation,
   STORAGE_MOVE_JOURNAL,
+  StorageMoveDestinationError,
   StorageMoveInterruption,
   type StorageMoveDependencies,
 } from './storage-move.ts';
@@ -307,5 +311,50 @@ describe('storage location migration handler', () => {
     f.confirm.mockResolvedValueOnce(false);
     await createStorageLocationHandler(f.deps)();
     expect(states).toEqual([true, false]);
+  });
+
+  it('names both folders in the blocked warning and the confirmation, and promises no deletion', () => {
+    const warning = storageMoveBlockedWarning('/old/library', '/new/library');
+    expect(warning).toContain('/old/library');
+    expect(warning).toContain('/new/library');
+    expect(warning).toContain('Nothing was deleted');
+    const ask = useEarlierLibraryConfirmation('/old/library', '/new/library');
+    expect(ask.detail).toContain('/old/library');
+    expect(ask.detail).toContain('/new/library');
+    expect(ask.detail).toContain('Nothing is deleted in either folder');
+    expect(ask.buttons).toEqual(['Switch back', 'Cancel']);
+  });
+
+  it('switches back to the earlier library, deletes nothing, and keeps the move record renamed', async () => {
+    const f = await fixture('go back');
+    f.deps.onStep = (step) => {
+      if (step === 'pointer-written') throw new StorageMoveInterruption(step);
+    };
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
+      StorageMoveInterruption,
+    );
+    await rm(f.destination, { recursive: true, force: true });
+    await expect(
+      recoverStorageMoveJournal(f.userData, f.destination, vi.fn()),
+    ).rejects.toBeInstanceOf(StorageMoveDestinationError);
+    await expect(useEarlierLibrary(f.userData)).resolves.toBe(f.source);
+    await expect(verifyExistingLibrary(f.source)).resolves.toMatchObject({ fileCount: 3 });
+    const names = await readdir(f.userData);
+    expect(names.some((name) => name.startsWith('storage-move-journal.json.undone-'))).toBe(true);
+    expect(names).not.toContain('storage-move-journal.json');
+    await expect(recoverStorageMoveJournal(f.userData, f.source, vi.fn())).resolves.toBeUndefined();
+  });
+
+  it('refuses to switch back when the earlier library no longer verifies', async () => {
+    const f = await fixture('go back refused');
+    f.deps.onStep = (step) => {
+      if (step === 'pointer-written') throw new StorageMoveInterruption(step);
+    };
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
+      StorageMoveInterruption,
+    );
+    await rm(f.source, { recursive: true, force: true });
+    await expect(useEarlierLibrary(f.userData)).rejects.toMatchObject({ code: 'conflict' });
+    expect((await readdir(f.userData)).includes('storage-move-journal.json')).toBe(true);
   });
 });
