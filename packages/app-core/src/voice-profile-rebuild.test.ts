@@ -276,9 +276,11 @@ describe('rebuild persistence guards', () => {
     expect((await library.getMeeting(id)).buildVoiceProfiles).toBe(false);
     expect(await library.readVoices(id)).toBeNull();
     expect(
-      (await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
-        fingerprint: approved,
-      })).rebuilt,
+      (
+        await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
+          fingerprint: approved,
+        })
+      ).rebuilt,
     ).toBe(1);
   });
 
@@ -321,20 +323,47 @@ describe('rebuild persistence guards', () => {
     expect(embed).not.toHaveBeenCalled();
   });
 
+  it('reports a missing meeting track without marking the meeting complete', async () => {
+    const id = await readyMeeting('Invented mic only');
+    const { audioMeeting, audioMicrophone } = library.meetingPaths(id);
+    mkdirSync(audioMicrophone, { recursive: true });
+    writeFileSync(join(audioMicrophone, '000001.opus'), 'invented microphone fixture');
+    writeFileSync(
+      join(audioMicrophone, 'chunks.json'),
+      JSON.stringify({
+        chunks: [{ file: '000001.opus', startNs: 0, endNs: 3_000 * MS }],
+        gaps: [],
+      }),
+    );
+    rmSync(audioMeeting, { recursive: true, force: true });
+    const embed = vi.fn(async () => computedSpeaker());
+    const result = await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
+      fingerprint: approved,
+    });
+    expect(result).toMatchObject({ noMeetingTrack: 1, rebuilt: 0 });
+    expect(embed).not.toHaveBeenCalled();
+    expect(await library.readVoices(id)).toBeNull();
+    expect((await library.getMeeting(id)).buildVoiceProfiles).toBe(false);
+  });
+
   it('reports corrupt and incompatible data separately from success', async () => {
     const id = await readyMeeting('Invented corrupt');
     const embed = vi.fn(async () => computedSpeaker());
     await library.saveVoices(id, { modelId: 'other-model', speakers: [] });
     expect(
-      (await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
-        fingerprint: approved,
-      })).incompatible,
+      (
+        await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
+          fingerprint: approved,
+        })
+      ).incompatible,
     ).toBe(1);
     writeFileSync(library.meetingPaths(id).voices, 'broken JSON');
     expect(
-      (await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
-        fingerprint: approved,
-      })).incompatible,
+      (
+        await rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, {
+          fingerprint: approved,
+        })
+      ).incompatible,
     ).toBe(1);
     expect(embed).not.toHaveBeenCalled();
     expect((await library.getMeeting(id)).buildVoiceProfiles).toBe(false);
