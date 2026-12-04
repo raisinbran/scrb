@@ -239,9 +239,16 @@
   max-width: 56px;
 }
 
+.emptyPanelWrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .emptyPanel {
   display: grid;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   place-items: center;
   background: var(--color-card);
   border-radius: var(--radius);
@@ -545,7 +552,6 @@
   margin-top: var(--space-1);
 }
 
-.bannerInfo,
 .bannerWarning,
 .bannerDanger {
   display: flex;
@@ -1245,13 +1251,6 @@ div.editHint button {
   stroke: currentColor;
   stroke-width: 2.4;
   stroke-linecap: round;
-}
-
-/* The X's box pulls into the banner's padding so its insets equal it. */
-.bannerDismissSlot {
-  display: flex;
-  flex: none;
-  margin-inline-end: calc(-1 * var(--space-1));
 }
 
 /* Narrow panels: the tabs become one dropdown button, level with the Transcript tools. */

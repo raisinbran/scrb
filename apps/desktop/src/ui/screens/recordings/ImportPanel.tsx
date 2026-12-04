@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { PickedAudioFile } from '@scrb/contracts';
 import { formatFileSize, formatMeetingDate } from '../../lib/format.ts';
 import { IMPORT_STAGE_LABELS } from './labels.ts';
 import { Modal } from './Modal.tsx';
 import { useImports, type ImportEntry } from './import-tracker.ts';
-import { DismissButton } from '../../components/DismissButton.tsx';
+import { PopupBanner } from '../../components/PopupBanner.tsx';
 import { Progress } from '../../components/Progress.tsx';
 import { formatPercent } from '../../lib/progress-format.ts';
 import styles from './recordings.module.css';
@@ -98,23 +98,6 @@ function ImportRow({ entry, onOpen }: { entry: ImportEntry; onOpen(id: string): 
     <li className={styles.importRow}>
       <div className={styles.importBody}>
         <span className={styles.fileName}>{entry.fileName}</span>
-        {entry.source?.privacyBannerRequired &&
-          !entry.privacyDismissed &&
-          entry.state !== 'failed' && (
-            <div className={styles.bannerInfo} role="status">
-              <span>
-                {entry.state === 'finished'
-                  ? 'Voice-profile building was enabled for this import.'
-                  : 'Voice-profile building is enabled for this import.'}
-              </span>
-              <span className={styles.bannerDismissSlot}>
-                <DismissButton
-                  label={`Dismiss voice-profile privacy reminder for ${entry.fileName}`}
-                  onClick={() => tracker.dismissPrivacy(entry.importId)}
-                />
-              </span>
-            </div>
-          )}
         {entry.state === 'running' && (
           <>
             <span className={styles.muted}>
@@ -186,5 +169,45 @@ export function ImportPanel({ onOpen }: { onOpen(id: string): void }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** How long the voice-profile reminder stays before it goes away on its own. */
+export const IMPORT_NOTICE_MS = 8000;
+
+/**
+ * The voice-profile reminder for imports, as one standard app banner in the panel's popup stack,
+ * not inside the import card. Several imports share one banner. It only exists where the location
+ * rule asks for it (`privacyBannerRequired`), goes away on its own, and stays dismissed.
+ */
+export function ImportNotices() {
+  const { entries, tracker } = useImports();
+  const due = entries.filter(
+    (entry) =>
+      entry.source?.privacyBannerRequired && !entry.privacyDismissed && entry.state !== 'failed',
+  );
+  const ids = due.map((entry) => entry.importId).join(',');
+  useEffect(() => {
+    if (!ids) return;
+    const hide = () => ids.split(',').forEach((id) => tracker.dismissPrivacy(id));
+    // Counts as seen only if the window was visible when it went away.
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') hide();
+    }, IMPORT_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [ids, tracker]);
+  if (due.length === 0) return null;
+  const many = due.length > 1;
+  const finished = due.every((entry) => entry.state === 'finished');
+  const subject = many ? 'these imports' : 'this import';
+  return (
+    <PopupBanner
+      dismissLabel="Dismiss voice-profile privacy reminder"
+      onDismiss={() => due.forEach((entry) => tracker.dismissPrivacy(entry.importId))}
+    >
+      <p>
+        Voice-profile building {finished ? 'was' : 'is'} enabled for {subject}.
+      </p>
+    </PopupBanner>
   );
 }

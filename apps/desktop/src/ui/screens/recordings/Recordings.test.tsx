@@ -523,7 +523,7 @@ describe('Recordings', () => {
       const reminder = /Voice-profile building (is|was) enabled for this import\./;
       expect(await screen.findByText(reminder)).toBeTruthy();
       fireEvent.click(
-        screen.getByRole('button', { name: /Dismiss voice-profile privacy reminder for/ }),
+        screen.getByRole('button', { name: 'Dismiss voice-profile privacy reminder' }),
       );
       expect(screen.queryByText(reminder)).toBeNull();
 
@@ -539,6 +539,17 @@ describe('Recordings', () => {
       await startImport(true);
       await screen.findByRole('button', { name: 'Open' }, SLOW);
       expect(screen.getByText('Voice-profile building was enabled for this import.')).toBeTruthy();
+    });
+
+    it('shows the import privacy reminder as an app banner, not inside the import card', async () => {
+      renderScreen();
+      await backend.call('updateSettings', { location: { country: 'US', usState: 'IL' } });
+      await startImport(true);
+      const reminder = await screen.findByText(
+        /Voice-profile building (is|was) enabled for this import\./,
+      );
+      expect(reminder.closest('li')).toBeNull();
+      expect(reminder.closest('[role="status"]')).not.toBeNull();
     });
 
     it('does not show the import privacy reminder when profiling is off', async () => {

@@ -19,6 +19,7 @@ import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
 import { AudioExportDialog } from './AudioExportDialog.tsx';
 import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { ImportNotices } from './ImportPanel.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
 import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
@@ -987,6 +988,7 @@ function LoadedDetail(props: LoadedDetailProps) {
         className={styles.panel}
       >
         <PopupLayer stackRef={setPopupSlot}>
+          <ImportNotices />
           {undoState.error && (
             <PopupBanner role="alert" level="danger">
               <p>{undoState.error}</p>
