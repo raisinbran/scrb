@@ -48,7 +48,15 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
 }
 
 /** A fixed-size icon button; the label is its accessible name and tooltip. */
-export function IconButton({ label, icon, tip, interactiveTip, danger, className, ...props }: IconButtonProps) {
+export function IconButton({
+  label,
+  icon,
+  tip,
+  interactiveTip,
+  danger,
+  className,
+  ...props
+}: IconButtonProps) {
   const classes = [
     styles.button,
     icon === 'info' && styles.info,
