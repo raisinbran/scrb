@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { FirstRunCheck } from '../components/FirstRunCheck.tsx';
 import { ModelsNotice } from '../components/ModelsNotice.tsx';
 import { PrivacyBanner } from '../components/PrivacyBanner.tsx';
 import { OpenNotificationSettings, TeachingToast } from '../components/TeachingToast.tsx';
@@ -105,6 +106,7 @@ export function AppShell({ screenId, onSelectScreen, children }: AppShellProps) 
             <SharedLibraryNotice />
             {screenId !== 'live' && <PrivacyBanner />}
             <ModelsNotice />
+            <FirstRunCheck />
             {screenId !== 'live' && screenId !== 'recordings' && <TeachingToast />}
           </div>
           <OpenNotificationSettings.Provider value={openNotificationSettings}>

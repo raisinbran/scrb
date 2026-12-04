@@ -1,0 +1,1 @@
+| 2026-12-02 | Claude Code / Sonnet 5.5 / cloud | First-run benchmark follow-up: Settings benchmark bar shortened to the first-launch banner bar width (one CSS value) | unavailable | unavailable | unavailable | unavailable | unavailable | Implementation / Sonnet 5.5 / Medium effort | none | Review pending | allowance not read in cloud; other sessions run. |

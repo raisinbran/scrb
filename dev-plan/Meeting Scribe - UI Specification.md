@@ -39,7 +39,7 @@ Every screen must handle each state listed; a state not designed is a bug.
 
 | Screen | Contents | States to design |
 | --- | --- | --- |
-| **First launch** | Model download with progress and size; US state of residence or main work state, with a warning under listed states; mic and meeting-app permission prompts | Downloading, failed download with retry, permission denied, complete |
+| **First launch** | Model download with progress and size; US state of residence or main work state, with a warning under listed states; mic and meeting-app permission prompts; a one-time computer check that starts by itself once the models are installed, with a compact bar and Skip (Settings can run it again) | Downloading, failed download with retry, permission denied, complete, computer check running, skipped, done |
 | **Live** | Start, pause, resume, stop; meeting-app picker with "Whole computer audio" fallback; mic picker; level meters; elapsed time; live transcript; privacy banner where applicable | Idle, recording, paused, transcription lagging, transcription failed (recording still running), mic silent, device changed, low disk |
 | **Recordings** | Searchable, filterable meeting list; Import audio file action (file picker, per-file "build voice profiles" choice, off by default); meeting detail with Transcript, Summary and Audio tabs; open-folder buttons; export; delete | Empty library, final pass running, summary generating, summary "May be outdated," recovered after crash, deleting |
 | **Summary tab** | Brief/Full toggle; narrative; action-item and decision tables with clickable timestamps; edit; regenerate | Not generated, generating, ready, edited, outdated |

@@ -10,6 +10,7 @@ import {
   toolFileName,
   listModelRows,
   listSummaryRow,
+  benchmarkClip,
   resolvePackagedSetup,
   resolveSummaryPaths,
   summaryPathsReader,
@@ -76,6 +77,16 @@ describe('resolvePackagedSetup', () => {
     const live = JSON.parse(readFileSync(setup.liveConfig!, 'utf8'));
     expect(live.models.speechLive).toBe(join(models, 'ggml-small.en-q5_1.bin'));
     expect(setup.models.every((m) => m.installed)).toBe(true);
+  });
+
+  it('adds the echo canceller helper to the final-pass config only when the build ships it', async () => {
+    const without = JSON.parse(readFileSync((await resolve()).finalPassConfig!, 'utf8'));
+    expect(without.tools.apmFilter).toBeUndefined();
+    writeFileSync(join(resources, 'bin', 'scrb-apm-filter'), '#!/bin/sh\n');
+    const setup = await resolve();
+    expect(setup.missing).toEqual([]);
+    const final = JSON.parse(readFileSync(setup.finalPassConfig!, 'utf8'));
+    expect(final.tools.apmFilter).toBe(join(resources, 'bin', 'scrb-apm-filter'));
   });
 
   it('lists a missing tool and offers no helper, so the app cannot use the mock silently', async () => {
@@ -425,5 +436,59 @@ describe('summaryPathsReader', () => {
       }),
     );
     expect((await reader(false, config)()).modelPath).toBe(join(dir, 'models', SUMMARY_FILE));
+  });
+});
+
+describe('benchmarkClip', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'scrb-clip-'));
+    mkdirSync(join(dir, 'benchmark'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** An invented 16 kHz mono 16-bit WAV of the given length. */
+  function wav(seconds: number): Buffer {
+    const data = Buffer.alloc(seconds * 32000);
+    const head = Buffer.alloc(44);
+    head.write('RIFF', 0, 'ascii');
+    head.writeUInt32LE(36 + data.length, 4);
+    head.write('WAVEfmt ', 8, 'ascii');
+    head.writeUInt32LE(16, 16);
+    head.writeUInt16LE(1, 20);
+    head.writeUInt16LE(1, 22);
+    head.writeUInt32LE(16000, 24);
+    head.writeUInt32LE(32000, 28);
+    head.writeUInt16LE(2, 32);
+    head.writeUInt16LE(16, 34);
+    head.write('data', 36, 'ascii');
+    head.writeUInt32LE(data.length, 40);
+    return Buffer.concat([head, data]);
+  }
+
+  it('reads the length from the WAV header', async () => {
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), wav(30));
+    expect(await benchmarkClip(dir)).toEqual({
+      clip: join(dir, 'benchmark', 'clip.wav'),
+      seconds: 30,
+    });
+  });
+
+  it('skips extra chunks and clips a data size that is longer than the file', async () => {
+    const plain = wav(10);
+    const list = Buffer.alloc(8 + 5 + 1);
+    list.write('LIST', 0, 'ascii');
+    list.writeUInt32LE(5, 4);
+    const withList = Buffer.concat([plain.subarray(0, 36), list, plain.subarray(36)]);
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), withList);
+    expect((await benchmarkClip(dir))?.seconds).toBe(10);
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), plain.subarray(0, 44 + 5 * 32000));
+    expect((await benchmarkClip(dir))?.seconds).toBe(5);
+  });
+
+  it('is null when there is no clip or it is not a WAV', async () => {
+    expect(await benchmarkClip(dir)).toBeNull();
+    writeFileSync(join(dir, 'benchmark', 'clip.wav'), 'not audio');
+    expect(await benchmarkClip(dir)).toBeNull();
   });
 });
