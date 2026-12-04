@@ -39,7 +39,7 @@ import type { Playback } from './use-playback.ts';
 import { useMeetingUndo } from './use-meeting-undo.ts';
 import { useTranscript } from './use-transcript.ts';
 import { SkipButton } from '../../components/SkipButton.tsx';
-import { IconButton } from '../../components/IconButton.tsx';
+import { ICONS, IconButton } from '../../components/IconButton.tsx';
 import { DENSITY_LABEL, densityTip, useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { Progress } from '../../components/Progress.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
@@ -118,8 +118,8 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
   }, [enabled, meeting.hasAudio]);
 }
 
-/** Room a full tab bar plus the Transcript tools needs: five buttons of --control-height and gaps. */
-const TOOLS_FALLBACK_PX = 5 * 30 + 4 * 4;
+/** The Transcript tools are at most this many buttons (undo, redo, smaller, larger, density). */
+const TOOL_COUNT = 5;
 
 /**
  * True when the tab buttons and the transcript tools no longer fit one row, so the tabs become one
@@ -133,15 +133,21 @@ function useCollapseTabs(
 ): boolean {
   const [collapsed, setCollapsed] = useState(false);
   const needed = useRef(0);
-  const toolsWidth = useRef(TOOLS_FALLBACK_PX);
+  const toolsWidth = useRef(0);
   useLayoutEffect(() => {
     const element = row.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
+      const style = getComputedStyle(element);
+      const gap = parseFloat(style.columnGap) || 0;
       if (tools.current) toolsWidth.current = tools.current.offsetWidth;
+      else if (toolsWidth.current === 0) {
+        // Not shown yet (another tab): assume a full set of square buttons, so every tab decides alike.
+        const side = parseFloat(style.getPropertyValue('--control-height')) || 0;
+        toolsWidth.current = TOOL_COUNT * side + (TOOL_COUNT - 1) * gap;
+      }
       const tabs = [...element.querySelectorAll<HTMLElement>('[role="tab"]')];
       if (tabs.length > 0) {
-        const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
         const tabsWidth = tabs.reduce((sum, tab) => sum + tab.offsetWidth, 0) + gap * tabs.length;
         needed.current = tabsWidth + toolsWidth.current;
       }
@@ -249,7 +255,13 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
   const compact = useNarrow(root, COMPACT_PLAYER_PX);
   const move = (target: number) => movePlayback(playback, durationMs, target);
   return (
-    <div ref={root} className={styles.player} role="group" aria-label="Audio player">
+    <div
+      ref={root}
+      className={styles.player}
+      role="group"
+      aria-label="Audio player"
+      data-compact={compact ? '' : undefined}
+    >
       <IconButton
         className={styles.transport}
         label={isPlaying ? 'Pause' : 'Play'}
@@ -1094,16 +1106,16 @@ function LoadedDetail(props: LoadedDetailProps) {
       {!live && (
         <div className={styles.playerRow}>
           <PlayerBar meeting={meeting} playback={playback} />
-          <Tooltip label="Show in transcript">
+          <Tooltip label="Jump to playback">
             <button
               type="button"
               className={`${styles.button} ${styles.showButton}`}
-              aria-label="Show in transcript"
+              aria-label="Jump to playback"
               aria-disabled={tab === 'Transcript' && transcriptFollowing ? true : undefined}
               onClick={tab === 'Transcript' && transcriptFollowing ? undefined : showInTranscript}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.showIcon}>
-                <path d="M4 6h16M4 12h16M4 18h10" />
+                <path d={ICONS.locate} />
               </svg>
             </button>
           </Tooltip>

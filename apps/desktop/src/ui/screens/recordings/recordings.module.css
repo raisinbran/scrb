@@ -999,26 +999,17 @@
 
 /*
  * The player is always one row, like any media player. The seek track takes whatever room is left and
- * shrinks (never below 48px); at narrow panel widths the transport buttons, gaps and volume track
- * tighten instead of anything wrapping or disappearing. The panel narrows with the sidebar and list
- * column, not just the window, so this keys off the player's own width.
+ * shrinks (never below 48px); when the player is compact (one threshold, in MeetingDetailView) the
+ * transport buttons and gaps tighten and volume moves into a popover, so nothing wraps or disappears.
  */
-.playerRow {
-  container-type: inline-size;
+.player[data-compact] {
+  --transport-size: 28px;
+
+  gap: var(--space-1);
 }
 
-@container (max-width: 560px) {
-  .player {
-    gap: var(--space-1);
-  }
-
-  .player {
-    --transport-size: 28px;
-  }
-
-  .playerTime {
-    min-width: 0;
-  }
+.player[data-compact] .playerTime {
+  min-width: 0;
 }
 
 .volumeWrap {
@@ -1069,13 +1060,14 @@
 }
 
 .rateButton {
+  /* The menu below it is exactly this wide, so the button's inline padding also covers the menu's own edge and item padding. */
+  --rate-pad: calc(var(--menu-edge-inset) + var(--menu-item-inset));
   flex: none;
   /* Sized to its widest label ("0.25x"), so "1x" and "2x" take the same room and nothing reflows. */
   box-sizing: border-box;
-  width: calc(4.6ch + 2 * (var(--space-2) + 1px) + 2px);
+  width: calc(4.6ch + 2 * var(--rate-pad) + 2px);
+  padding-inline: var(--rate-pad);
   font-size: var(--text-sm);
-  /* Room for the menu's own padding (menu edge, border, item padding) too, so the labels in its list never touch an edge. */
-  padding-inline: calc(var(--space-2) + 1px);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1263,20 +1255,16 @@ div.editHint button {
 }
 
 /* Narrow panels: the tabs become one dropdown button, level with the Transcript tools. */
-/* The same caret as every dropdown (tokens.css, select): two 6px triangles, one text-padding from the edge. */
+/* The same caret as every dropdown, from the shared tokens. */
 .tabMenu,
 :global([data-design='tonal']) .tabMenu {
   min-height: var(--control-height);
   padding-right: calc(var(--space-2) * 2 + 12px);
   text-align: start;
   background-repeat: no-repeat;
-  background-size: 6px 6px;
-  background-position:
-    right calc(var(--space-2) + 6px) center,
-    right var(--space-2) center;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
-    linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+  background-size: var(--caret-size) var(--caret-size);
+  background-position: var(--caret-position);
+  background-image: var(--caret-image);
 }
 
 /* The speaker count: icon and number share one centre line, whatever the text size. */

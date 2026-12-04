@@ -710,10 +710,10 @@ describe('Recordings', () => {
       expect(time()).toMatch(/00:15/);
     });
 
-    it('always shows Show in transcript as an icon, disabled only while the transcript already follows', async () => {
+    it('always shows Jump to playback as an icon, disabled only while the transcript already follows', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      const show = () => screen.getByRole('button', { name: 'Show in transcript' });
+      const show = () => screen.getByRole('button', { name: 'Jump to playback' });
       expect(show().textContent).toBe('');
       expect(show().getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));

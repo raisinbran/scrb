@@ -21,7 +21,7 @@
 }
 
 .compact {
-  padding-inline: var(--space-1);
+  padding-inline: var(--menu-item-inset);
   font-size: var(--text-sm);
   text-align: center;
 }
