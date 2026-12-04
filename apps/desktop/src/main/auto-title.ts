@@ -72,6 +72,10 @@ export class AutoTitleController {
     await this.running;
   }
 
+  isBusy(): boolean {
+    return this.running !== null || this.waiting.length > 0;
+  }
+
   recordingStarted(): void {
     this.abort.abort();
   }
