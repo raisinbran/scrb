@@ -1,6 +1,14 @@
 import { TeachingToast } from '../../components/TeachingToast.tsx';
 import { noteOptionalDismiss, useNotificationEnabled } from '../../lib/notification-prefs.ts';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import type { AppSettings, Backend, MeetingDetail } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatDuration, formatElapsed, formatMeetingWhen } from '../../lib/format.ts';
@@ -108,6 +116,43 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [enabled, meeting.hasAudio]);
+}
+
+/** Room a full tab bar plus the Transcript tools needs: five buttons of --control-height and gaps. */
+const TOOLS_FALLBACK_PX = 5 * 30 + 4 * 4;
+
+/**
+ * True when the tab buttons and the transcript tools no longer fit one row, so the tabs become one
+ * dropdown (never a second row). The width a full row needs is measured while it is shown and kept,
+ * and the tools' width is remembered so every tab makes the same choice: nothing shifts on a switch.
+ */
+function useCollapseTabs(
+  row: { current: HTMLElement | null },
+  tools: { current: HTMLElement | null },
+  tab: string,
+): boolean {
+  const [collapsed, setCollapsed] = useState(false);
+  const needed = useRef(0);
+  const toolsWidth = useRef(TOOLS_FALLBACK_PX);
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      if (tools.current) toolsWidth.current = tools.current.offsetWidth;
+      const tabs = [...element.querySelectorAll<HTMLElement>('[role="tab"]')];
+      if (tabs.length > 0) {
+        const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
+        const tabsWidth = tabs.reduce((sum, tab) => sum + tab.offsetWidth, 0) + gap * tabs.length;
+        needed.current = tabsWidth + toolsWidth.current;
+      }
+      if (needed.current > 0) setCollapsed(element.clientWidth < needed.current);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [row, tools, tab]);
+  return collapsed;
 }
 
 /** Below this player width the volume track moves into a popover so the seek track keeps its room. */
@@ -246,6 +291,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         disabled={!meeting.hasAudio}
         menuWidth="trigger"
         compact
+        tip="Speed"
         items={PLAYBACK_RATES.map((step) => ({
           label: rateLabel(step),
           checked: step === rate,
@@ -675,6 +721,9 @@ function LoadedDetail(props: LoadedDetailProps) {
   const live = meeting.status === 'recording' || meeting.status === 'paused';
   const canEdit = !live && meeting.status !== 'deleting';
   usePlayerKeys(meeting, playback, !live && dialog === null && !editorOpen);
+  const tabsRow = useRef<HTMLDivElement>(null);
+  const toolsBox = useRef<HTMLSpanElement>(null);
+  const collapseTabs = useCollapseTabs(tabsRow, toolsBox, tab);
   const { undo, redo } = undoState;
   useEffect(() => {
     if (!canEdit || tab !== 'Transcript' || dialog !== null) return;
@@ -842,24 +891,47 @@ function LoadedDetail(props: LoadedDetailProps) {
         </div>
       </header>
 
-      <div role="tablist" aria-label="Meeting" className={styles.tabs} onKeyDown={onTabKey}>
-        {TABS.map((name) => (
-          <button
-            key={name}
-            id={`meeting-tab-${name}`}
-            type="button"
-            role="tab"
-            aria-selected={name === tab}
-            aria-controls="meeting-panel"
-            tabIndex={name === tab ? 0 : -1}
-            className={name === tab ? styles.tabOn : styles.tab}
-            onClick={() => selectTab(name)}
+      <div
+        ref={tabsRow}
+        {...(collapseTabs ? {} : { role: 'tablist', 'aria-label': 'Meeting' })}
+        className={styles.tabs}
+        onKeyDown={collapseTabs ? undefined : onTabKey}
+      >
+        {collapseTabs ? (
+          <MenuButton
+            label={`Meeting section: ${tab}`}
+            className={`${styles.button} ${styles.tabMenu}`}
+            menuWidth="trigger"
+            items={TABS.map((name) => ({
+              label: name,
+              checked: name === tab,
+              onSelect: () => selectTab(name),
+            }))}
           >
-            {name}
-          </button>
-        ))}
+            {tab}
+            <span aria-hidden="true" className={styles.tabMenuCaret}>
+              ▾
+            </span>
+          </MenuButton>
+        ) : (
+          TABS.map((name) => (
+            <button
+              key={name}
+              id={`meeting-tab-${name}`}
+              type="button"
+              role="tab"
+              aria-selected={name === tab}
+              aria-controls="meeting-panel"
+              tabIndex={name === tab ? 0 : -1}
+              className={name === tab ? styles.tabOn : styles.tab}
+              onClick={() => selectTab(name)}
+            >
+              {name}
+            </button>
+          ))
+        )}
         {tab === 'Transcript' && (
-          <span className={styles.fontControls}>
+          <span ref={toolsBox} className={styles.fontControls}>
             {canEdit && (
               <>
                 <IconButton

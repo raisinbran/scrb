@@ -223,8 +223,8 @@
 
 .speakerIcon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -571,7 +571,7 @@
 .tabs {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-1);
   align-items: center;
   padding-inline: var(--space-6);
@@ -580,6 +580,8 @@
 
 .tab,
 .tabOn {
+  flex: none;
+  white-space: nowrap;
   padding: var(--space-2) var(--space-3);
   color: var(--color-text-muted);
   background: none;
@@ -599,14 +601,15 @@
 
 .fontControls {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
   gap: var(--space-1);
   margin-inline-start: auto;
 }
 
 .panel {
   flex: 1;
-  min-height: 200px;
+  min-height: 160px;
   overflow-y: auto;
 }
 
@@ -1068,8 +1071,8 @@
 .rateButton {
   flex: none;
   /* Sized to its widest label ("0.25x"), so "1x" and "2x" take the same room and nothing reflows. */
-  box-sizing: content-box;
-  width: 4.6ch;
+  box-sizing: border-box;
+  width: calc(4.6ch + 2 * (var(--space-2) + 1px) + 2px);
   font-size: var(--text-sm);
   /* Room for the menu's own padding (menu edge, border, item padding) too, so the labels in its list never touch an edge. */
   padding-inline: calc(var(--space-2) + 1px);
@@ -1257,4 +1260,28 @@ div.editHint button {
   display: flex;
   flex: none;
   margin-inline-end: calc(-1 * var(--space-1));
+}
+
+/* Narrow panels: the tabs become one dropdown button, level with the Transcript tools. */
+.tabMenu {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+}
+
+.tabMenuCaret {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+/* The speaker count: icon and number share one centre line, whatever the text size. */
+.speakerCount {
+  line-height: 1;
+}
+
+.speakerCount > [aria-hidden='true'] {
+  display: inline-block;
+  line-height: 1;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Tooltip } from './Tooltip.tsx';
 import styles from './Menu.module.css';
 
 export interface MenuItem {
@@ -25,6 +26,8 @@ interface MenuButtonProps {
   disabled?: boolean;
   /** Small, centred labels, for short labels in a menu as narrow as its button. */
   compact?: boolean;
+  /** A tooltip for the button itself (one word is usually enough). */
+  tip?: string;
 }
 
 type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
@@ -39,6 +42,7 @@ export function MenuButton({
   menuWidth,
   disabled,
   compact,
+  tip,
 }: MenuButtonProps) {
   const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -93,21 +97,25 @@ export function MenuButton({
     }
   };
 
+  const trigger = (
+    <button
+      ref={button}
+      type="button"
+      className={className}
+      aria-label={label}
+      disabled={disabled}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? menuId : undefined}
+      onClick={toggle}
+    >
+      {children}
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className={className}
-        aria-label={label}
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={toggle}
-      >
-        {children}
-      </button>
+      {tip ? <Tooltip label={tip}>{trigger}</Tooltip> : trigger}
       {position &&
         createPortal(
           <div
