@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppSettings } from '@scrb/contracts';
@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 async function fixture(destinationName = 'new library') {
-  const temp = await mkdtemp(path.join(os.tmpdir(), 'scribe-storage-move-'));
+  const temp = await mkdtemp(path.join(await realpath(os.tmpdir()), 'scribe-storage-move-'));
   roots.push(temp);
   const source = path.join(temp, 'old library');
   const destination = path.join(temp, destinationName);

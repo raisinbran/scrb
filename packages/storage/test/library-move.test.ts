@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const temp = await mkdtemp(path.join(os.tmpdir(), 'scribe-library-move-'));
+  const temp = await mkdtemp(path.join(await realpath(os.tmpdir()), 'scribe-library-move-'));
   roots.push(temp);
   const source = path.join(temp, 'original library');
   const destination = path.join(temp, 'new library');
