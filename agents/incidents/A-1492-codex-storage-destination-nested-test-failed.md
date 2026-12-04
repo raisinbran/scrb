@@ -1,4 +1,4 @@
-### A-1325 — 2026-12-01 — Codex — Nested non-existent destination test exposed validation order
+### A-1492 — 2026-12-01 — Codex — Nested non-existent destination test exposed validation order
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed implementation defect found by the new test; fixed.

@@ -1,4 +1,4 @@
-### A-1326 — 2026-12-01 — Codex — Staging-marker patch used stale formatted context
+### A-1493 — 2026-12-01 — Codex — Staging-marker patch used stale formatted context
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed patch-context error; the attempted patch made no changes.

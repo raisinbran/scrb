@@ -1,5 +1,14 @@
 // @vitest-environment node
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppSettings } from '@scrb/contracts';
@@ -261,5 +270,42 @@ describe('storage location migration handler', () => {
     expect(f.getPointer()).toBe(f.destination);
     await recoverStorageMoveJournal(f.userData, f.destination, vi.fn());
     await expect(verifyExistingLibrary(f.destination)).resolves.toMatchObject({ fileCount: 3 });
+  });
+
+  it('keeps the journal and blocks opening when the switched destination disappeared', async () => {
+    const f = await fixture('vanishing destination');
+    f.deps.onStep = (step) => {
+      if (step === 'pointer-written') throw new StorageMoveInterruption(step);
+    };
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
+      StorageMoveInterruption,
+    );
+    await rm(f.destination, { recursive: true, force: true });
+    await expect(
+      recoverStorageMoveJournal(f.userData, f.destination, vi.fn()),
+    ).rejects.toMatchObject({ code: 'STORAGE_MOVE_DESTINATION_UNVERIFIED' });
+    expect((await readdir(f.userData)).some((name) => name.includes('storage-move'))).toBe(true);
+    await expect(readdir(f.destination)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('refuses a picked folder that is a link even though its target is valid', async () => {
+    const f = await fixture('link target');
+    const linked = path.join(f.temp, 'picked link');
+    await symlink(f.destination, linked, 'junction');
+    f.setChoice(async () => linked);
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect(f.confirm).not.toHaveBeenCalled();
+    expect(f.getPointer()).toBe(f.source);
+  });
+
+  it('marks a move active until it settles, even when it is cancelled', async () => {
+    const f = await fixture('active flag');
+    const states: boolean[] = [];
+    f.deps.setActive = (active) => states.push(active);
+    f.confirm.mockResolvedValueOnce(false);
+    await createStorageLocationHandler(f.deps)();
+    expect(states).toEqual([true, false]);
   });
 });

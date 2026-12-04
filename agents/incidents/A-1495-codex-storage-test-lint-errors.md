@@ -1,4 +1,4 @@
-### A-1328 — 2026-12-01 — Codex — Lint found three test-only cleanup issues
+### A-1495 — 2026-12-01 — Codex — Lint found three test-only cleanup issues
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed test-code lint errors; no tests ran in that full-check attempt.

@@ -1,4 +1,4 @@
-### A-1329 — 2026-12-01 — Codex — Full-check process output unavailable
+### A-1496 — 2026-12-01 — Codex — Full-check process output unavailable
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed reporting failure; full-check process was already gone when polled.

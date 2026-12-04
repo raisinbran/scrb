@@ -18,6 +18,17 @@ export function verifyReadOnlyIndex(file: string): void {
   const db = openDatabase(file, { readOnly: true });
   try {
     verify(db);
+    // A database that passes SQLite's checks can still be foreign or from a newer Scribe, which
+    // openIndex would refuse after the pointer had already switched to it.
+    const version = readIndexVersion(db);
+    if (version > INDEX_VERSION)
+      throw new UnsupportedVersionError('index.sqlite', version, INDEX_VERSION);
+    const scribeTable = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meetings'")
+      .get();
+    if (version < 1 || !scribeTable) {
+      throw new StorageError('INDEX_CORRUPT', 'The index is not a Scribe library index.');
+    }
   } finally {
     db.close();
   }

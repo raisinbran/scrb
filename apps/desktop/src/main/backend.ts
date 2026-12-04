@@ -68,6 +68,11 @@ import {
   isOwnedByCurrentUser,
   recoverStorageMoveJournal,
 } from './storage-move.ts';
+import {
+  createStorageMoveGate,
+  idleWithoutStorageMove,
+  withStorageMove,
+} from './storage-move-gate.ts';
 
 const FORMAT_NAMES = { docx: 'Word document', pdf: 'PDF', vtt: 'WebVTT captions' } as const;
 
@@ -143,13 +148,19 @@ export async function openBackend(
   let imports: ImportCoordinator | null = null;
   let recovering = false;
   let storageMoveLocked = false;
+  const storageMoveGate = createStorageMoveGate();
   let activeBackendCalls = 0;
-  const startupActivity = createStartupActivity(() => ({
-    recording: recording?.isBusy() ?? false,
-    finalPass: finalPasses?.hasWork() ?? false,
-    importing: (imports?.list().length ?? 0) > 0,
-    recovering,
-  }));
+  const startupActivity = createStartupActivity(() =>
+    withStorageMove(
+      {
+        recording: recording?.isBusy() ?? false,
+        finalPass: finalPasses?.hasWork() ?? false,
+        importing: (imports?.list().length ?? 0) > 0,
+        recovering,
+      },
+      storageMoveGate,
+    ),
+  );
   // Register the busy snapshot before Library.open begins index reconciliation.
   onCriticalActivity?.(startupActivity.read);
   const fallback = defaultLibraryRoot(app.getPath('documents'));
@@ -302,7 +313,8 @@ export async function openBackend(
       : null;
     const modelsDir = modelsDirFor(os.homedir());
     const verifiedCache = path.join(app.getPath('userData'), 'config', 'model-verified.json');
-    const idleNow = () => isIdle({ recording, finalPasses, imports });
+    const idleNow = () =>
+      idleWithoutStorageMove(storageMoveGate, () => isIdle({ recording, finalPasses, imports }));
     // Only a missing model is fixed by a restart: with a tool missing too, the restart would not help.
     const restartFixesIt = packaged?.missing.every((item) => item.startsWith('model ')) ?? false;
     const modelDownloader = packaged
@@ -614,6 +626,7 @@ export async function openBackend(
       setLocked: (locked) => {
         storageMoveLocked = locked;
       },
+      setActive: (active) => storageMoveGate.setActive(active),
       log: (level, event) => library.logger.log(level, event, {}),
     });
     const baseWarning = library.retainedIndexSnapshot
@@ -757,6 +770,8 @@ export async function openBackend(
       },
       close: async () => {
         cancelModelDownloadersOnClose(modelDownloader, summaryModelDownloader);
+        // Never close the index under a copy in flight; the quit cap in quit.ts bounds this wait.
+        await storageMoveGate.whenIdle();
         playback.stop();
         stopRetention();
         await summaries.shutdown();
@@ -786,9 +801,11 @@ export async function openBackend(
       warning:
         code === 'INDEX_SPACE'
           ? 'There is not enough disk space to upgrade the library. Its files were kept. Free some space and reopen the app.'
-          : code === 'INDEX_RECOVERY_REQUIRED'
-            ? 'An unfinished index upgrade needs review. The index and recovery snapshot are preserved; library features are unavailable until it is resolved.'
-            : 'The library could not be opened. Its files were kept; library features are unavailable until it is repaired.',
+          : code === 'STORAGE_MOVE_DESTINATION_UNVERIFIED'
+            ? 'The new library location is missing or incomplete after a storage move. Nothing was created there and the earlier library was kept. Reconnect or finish syncing the new folder, then reopen the app.'
+            : code === 'INDEX_RECOVERY_REQUIRED'
+              ? 'An unfinished index upgrade needs review. The index and recovery snapshot are preserved; library features are unavailable until it is resolved.'
+              : 'The library could not be opened. Its files were kept; library features are unavailable until it is repaired.',
       close: async () => undefined,
     };
   } finally {

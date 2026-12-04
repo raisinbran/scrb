@@ -1,5 +1,16 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { once } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +21,7 @@ import {
   copyLibraryToStaging,
   inspectLibraryDestination,
   publishStagedLibrary,
+  rejectSymlinkPath,
   verifyExistingLibrary,
   verifyLibraryCopy,
 } from '../src/library-move.ts';
@@ -143,6 +155,42 @@ describe('library storage move helpers', () => {
         freeBytes: async () => 0n,
       }),
     ).resolves.toMatchObject({ kind: 'existing-library', requiredBytes: 0n });
+  });
+
+  it('rejects an existing destination whose index is foreign or from a newer Scribe', async () => {
+    const { temp } = await fixture();
+    for (const [name, prepare] of [
+      ['foreign', (db: DatabaseSync) => db.exec('CREATE TABLE notes (id INTEGER)')],
+      [
+        'newer',
+        (db: DatabaseSync) =>
+          db.exec('CREATE TABLE meetings (id TEXT); PRAGMA user_version = 9999'),
+      ],
+      ['empty', () => undefined],
+    ] as const) {
+      const root = path.join(temp, `${name} library`);
+      await mkdir(path.join(root, 'meetings'), { recursive: true });
+      const db = new DatabaseSync(path.join(root, 'index.sqlite'));
+      prepare(db);
+      db.close();
+      await expect(verifyExistingLibrary(root)).rejects.toMatchObject({ code: 'VERIFY' });
+    }
+  });
+
+  it('refuses to publish when the destination became a link during the copy', async () => {
+    const { source, destination, temp, library } = await fixture();
+    const copy = await copyLibraryToStaging({
+      sourceRoot: source,
+      destinationRoot: destination,
+      backupIndex: (file) => library.backupIndexTo(file),
+    });
+    await rm(destination, { recursive: true });
+    const elsewhere = path.join(temp, 'elsewhere');
+    await mkdir(elsewhere);
+    await symlink(elsewhere, destination, 'junction');
+    await expect(publishStagedLibrary(copy)).rejects.toMatchObject({ code: 'DESTINATION' });
+    await expect(rejectSymlinkPath(destination)).rejects.toMatchObject({ code: 'DESTINATION' });
+    await cleanupStaging(copy.stagingRoot, copy.id);
   });
 
   it('rejects a corrupt copied index and preserves the source', async () => {

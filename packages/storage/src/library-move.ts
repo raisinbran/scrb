@@ -45,7 +45,7 @@ function within(parent: string, child: string): boolean {
   );
 }
 
-async function rejectSymlinkPath(directory: string): Promise<void> {
+export async function rejectSymlinkPath(directory: string): Promise<void> {
   const resolved = path.resolve(directory);
   const parsed = path.parse(resolved);
   let current = parsed.root;
@@ -373,11 +373,19 @@ export async function publishStagedLibrary(copy: StagedLibraryCopy): Promise<voi
   const marker = `${copy.stagingRoot}${OWNER_MARKER_SUFFIX}`;
   let targetRemoved = false;
   try {
+    // The destination was checked before a long copy; links may have appeared since.
+    await rejectSymlinkPath(path.dirname(copy.destinationRoot));
     const targetInfo = await fs.lstat(copy.destinationRoot).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     });
     if (targetInfo) {
+      if (targetInfo.isSymbolicLink()) {
+        throw new LibraryMoveError(
+          'DESTINATION',
+          'Choose a folder without a symbolic link or junction.',
+        );
+      }
       const entries = await fs.readdir(copy.destinationRoot);
       if (entries.length !== 0) {
         throw new LibraryMoveError(

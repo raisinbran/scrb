@@ -4,13 +4,14 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { ContractError, type AppSettings } from '@scrb/contracts';
-import { atomicWriteFile } from '@scrb/storage';
+import { atomicWriteFile, StorageError } from '@scrb/storage';
 import {
   cleanupStaging,
   copyLibraryToStaging,
   inspectLibraryDestination,
   LibraryMoveError,
   publishStagedLibrary,
+  rejectSymlinkPath,
   removeStagingMarkerIfMatches,
   verifyExistingLibrary,
 } from '@scrb/storage';
@@ -62,6 +63,8 @@ export interface StorageMoveDependencies {
   pauseAutoDelete(): () => void;
   requestRelaunch(): void;
   setLocked?(locked: boolean): void;
+  /** True from the start of a move until its copy and pointer write are over, even if it fails. */
+  setActive?(active: boolean): void;
   onStep?(step: string): void | Promise<void>;
   log?(level: 'info' | 'warn' | 'error', event: string): void;
 }
@@ -102,6 +105,7 @@ export function createStorageLocationHandler(deps: StorageMoveDependencies) {
     running = true;
     switched = false;
     deps.setLocked?.(true);
+    deps.setActive?.(true);
     const resumeAutoDelete = deps.pauseAutoDelete();
     let journal: StorageMoveJournal | null = null;
     let ownsJournal = false;
@@ -111,6 +115,8 @@ export function createStorageLocationHandler(deps: StorageMoveDependencies) {
     try {
       const chosen = await deps.chooseFolder();
       if (!chosen) return deps.currentSettings();
+      // Check the folder exactly as picked: realpath would resolve a link away and hide it.
+      await rejectSymlinkPath(chosen);
       const destinationInput = await fs.realpath(chosen);
       const sourceInput = await fs.realpath(deps.sourceRoot);
       if (samePath(destinationInput, sourceInput)) return deps.currentSettings();
@@ -234,6 +240,7 @@ export function createStorageLocationHandler(deps: StorageMoveDependencies) {
       if (error instanceof LibraryMoveError) throw conflict(error.message);
       throw conflict('Scribe could not move the library. The original library remains in use.');
     } finally {
+      deps.setActive?.(false);
       if (!preserveRecoveryState) {
         deps.setLocked?.(false);
         running = false;
@@ -312,6 +319,19 @@ function isJournal(value: unknown): value is StorageMoveJournal {
   );
 }
 
+export class StorageMoveDestinationError extends StorageError {
+  constructor() {
+    super(
+      'STORAGE_MOVE_DESTINATION_UNVERIFIED',
+      'The new library location is missing or incomplete after a storage move. The move record was kept.',
+    );
+  }
+}
+
+/**
+ * Throws StorageMoveDestinationError when the pointer already names a destination that no
+ * longer verifies, so Library.open never creates an empty library there. The journal stays.
+ */
 export async function recoverStorageMoveJournal(
   userData: string,
   currentRoot: string,
@@ -337,6 +357,12 @@ export async function recoverStorageMoveJournal(
   log('[Scribe] Found an unfinished storage move; checking its verified staging data.');
 
   if (samePath(active, destination)) {
+    try {
+      await verifyExistingLibrary(destination);
+    } catch {
+      log('[Scribe] The switched library location did not verify; the move record was kept.');
+      throw new StorageMoveDestinationError();
+    }
     if (journal.stagingRoot) {
       await removeStagingMarkerIfMatches(journal.stagingRoot, journal.id);
       await cleanupStaging(journal.stagingRoot, journal.id);

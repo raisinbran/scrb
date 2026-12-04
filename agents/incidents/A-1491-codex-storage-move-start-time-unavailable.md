@@ -1,4 +1,4 @@
-### A-1321 — 2026-12-01 — Codex — Task-start clock observation was missed
+### A-1491 — 2026-12-01 — Codex — Task-start clock observation was missed
 
 - **Agent:** Codex (Luna, High, Windows desktop)
 - **Status:** Confirmed reporting omission; owner later supplied the prompt timestamp.

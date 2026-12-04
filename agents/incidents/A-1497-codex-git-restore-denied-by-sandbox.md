@@ -1,4 +1,4 @@
-### A-1330 — 2026-12-01 — Codex — Git worktree restore denied
+### A-1497 — 2026-12-01 — Codex — Git worktree restore denied
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed environment restriction; restore made no changes.

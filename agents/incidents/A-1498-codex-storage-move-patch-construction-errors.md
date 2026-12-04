@@ -1,4 +1,4 @@
-### A-1331 — 2026-12-01 — Codex — Patch construction errors during final edits
+### A-1498 — 2026-12-01 — Codex — Patch construction errors during final edits
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed tool-call construction errors; no unintended file changes.

@@ -1,4 +1,4 @@
-### A-1327 — 2026-12-01 — Codex — Storage lock test passed an unsupported fixture argument
+### A-1494 — 2026-12-01 — Codex — Storage lock test passed an unsupported fixture argument
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed test-code type error; no tests ran in that full-check attempt.

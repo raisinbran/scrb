@@ -8,6 +8,7 @@ export {
   inspectLibraryDestination,
   LibraryMoveError,
   publishStagedLibrary,
+  rejectSymlinkPath,
   removeStagingMarkerIfMatches,
   verifyExistingLibrary,
   verifyLibraryCopy,
