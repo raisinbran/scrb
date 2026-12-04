@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { MeetingId } from '@scrb/contracts';
+import { rememberedPlaybackPosition, rememberPlaybackPosition } from './playback-position-memory.ts';
 import { usePlayback, type Playback } from '../screens/recordings/use-playback.ts';
 
 interface PlaybackContextValue {
@@ -46,7 +47,14 @@ export function useMeetingPlayback(meetingId: MeetingId): Playback {
   useLayoutEffect(() => select?.(meetingId), [select, meetingId]);
   if (!context) return own;
   if (context.meetingId !== meetingId) {
-    return { ...context.playback, positionMs: 0, isPlaying: false, error: null };
+    return {
+      ...context.playback,
+      positionMs: rememberedPlaybackPosition(meetingId),
+      isPlaying: false,
+      error: null,
+      // Until the provider switches to this meeting, a placed position must not land on the old one.
+      setPosition: (positionMs: number) => rememberPlaybackPosition(meetingId, positionMs),
+    };
   }
   return context.playback;
 }

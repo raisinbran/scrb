@@ -169,6 +169,15 @@ describe('TranscriptTab sizing', () => {
     expect(current).toBeGreaterThan(css.indexOf('.wordCorrected {'));
   });
 
+  it('marks the current word with a filled accent that adds no width', () => {
+    const css = readFileSync(join(import.meta.dirname, 'recordings.module.css'), 'utf8');
+    const rule = css.slice(css.indexOf('.wordCurrent {'));
+    const body = rule.slice(0, rule.indexOf('}'));
+    expect(body).toMatch(/background: var\(--color-accent\)/);
+    expect(body).toMatch(/color: var\(--color-on-accent\)/);
+    expect(body).not.toMatch(/padding|font-weight|margin/);
+  });
+
   it('measures the viewport when the first text arrives after an empty start', () => {
     const { container, rerender } = render(<TranscriptTab transcript={data(0)} {...props} />);
     rerender(<TranscriptTab transcript={data(3)} {...props} />);

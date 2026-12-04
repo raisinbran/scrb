@@ -6,6 +6,10 @@ import { MUTED_KEY, storedVolume, VOLUME_KEY } from '../../lib/playback-level.ts
 import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { stopClipPlayback } from '../../lib/clip-player.ts';
 import { clipSessionOpen } from '../../lib/clip-session.ts';
+import {
+  rememberedPlaybackPosition,
+  rememberPlaybackPosition,
+} from '../../lib/playback-position-memory.ts';
 
 const AUDIBLE_KEY = 'scrb.playback.lastAudibleVolume';
 const DEFAULT_AUDIBLE_VOLUME = 0.5;
@@ -34,7 +38,21 @@ export interface Playback {
 /** A null meeting is idle: no audio is opened and nothing is sent to the backend. */
 export function usePlayback(meetingId: MeetingId | null): Playback {
   const backend = useBackend();
-  const [positionMs, setPositionMs] = useState(0);
+  // Held with its meeting, so another meeting shows its own remembered position at once.
+  const [shown, setShown] = useState<{ meetingId: MeetingId | null; positionMs: number }>({
+    meetingId,
+    positionMs: 0,
+  });
+  const positionMs =
+    shown.meetingId === meetingId
+      ? shown.positionMs
+      : meetingId === null
+        ? 0
+        : rememberedPlaybackPosition(meetingId);
+  const setPositionMs = useCallback(
+    (next: number) => setShown({ meetingId, positionMs: next }),
+    [meetingId],
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const playing = useRef(false);
@@ -65,6 +83,7 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
       // Events of a clip's borrowed session are not this meeting's, except a pause of its audio.
       if (clipSessionOpen() && (position.isPlaying || !playing.current)) return;
       setPositionMs(position.positionMs);
+      rememberPlaybackPosition(meetingId, position.positionMs);
       setIsPlaying(position.isPlaying);
       playing.current = position.isPlaying;
     });
@@ -81,9 +100,8 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
       if (playing.current) void backend.call('pauseAudio', { meetingId }).catch(() => undefined);
       playing.current = false;
       setIsPlaying(false);
-      setPositionMs(0);
     };
-  }, [backend, meetingId]);
+  }, [backend, meetingId, setPositionMs]);
 
   const report = useCallback((failure: unknown) => {
     setError(failure instanceof Error ? failure.message : 'The audio could not be played.');
@@ -95,15 +113,24 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
       stopClipPlayback();
       setError(null);
       setPositionMs(target);
+      rememberPlaybackPosition(meetingId, target);
       engine.current?.seek(Math.round(target)).catch(report);
     },
-    [meetingId, report],
+    [meetingId, report, setPositionMs],
   );
 
   const pause = useCallback(() => {
     if (meetingId === null) return;
     backend.call('pauseAudio', { meetingId }).catch(report);
   }, [backend, meetingId, report]);
+
+  const setPosition = useCallback(
+    (target: number) => {
+      setPositionMs(target);
+      if (meetingId !== null) rememberPlaybackPosition(meetingId, target);
+    },
+    [meetingId, setPositionMs],
+  );
 
   const setRate = useCallback(
     (next: number) => {
@@ -153,7 +180,7 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     error,
     play,
     pause,
-    setPosition: setPositionMs,
+    setPosition,
     volume,
     muted: muted || volume === 0,
     setVolume,

@@ -177,6 +177,28 @@ describe('Recordings', () => {
       expect(await screen.findByRole('tab', { name: 'Transcript' })).toBeTruthy();
     });
 
+    it('puts the playhead at a search match, also when its meeting is already open', async () => {
+      renderScreen();
+      await openMeeting(/Budget review/);
+      fireEvent.change(screen.getByLabelText('Search recordings'), {
+        target: { value: 'northern depot' },
+      });
+      const snippets = await screen.findAllByText('northern');
+      const match = snippets[0]?.closest('button') as HTMLElement;
+      const at = match.querySelector('span')?.textContent as string;
+      const [minutes, seconds] = at.split(':').map(Number) as [number, number];
+      const slider = () => screen.getByLabelText('Playback position') as HTMLInputElement;
+      fireEvent.click(match);
+      await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
+      expect(Math.abs(Number(slider().value) - (minutes * 60 + seconds) * 1000)).toBeLessThan(1000);
+
+      // Moving the playhead away and choosing the same result again must jump back to it.
+      fireEvent.change(slider(), { target: { value: '0' } });
+      await waitFor(() => expect(Number(slider().value)).toBe(0));
+      fireEvent.click(match);
+      await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
+    });
+
     it('says when nothing matches, and differs from an empty library', async () => {
       renderScreen();
       await button(/Budget review/);
