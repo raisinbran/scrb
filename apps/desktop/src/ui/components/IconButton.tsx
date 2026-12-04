@@ -30,11 +30,8 @@ export const ICONS = {
     'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 12v3M12 10v6M15 12v3',
   /** Two circling arrows around three waveform bars: re-process the audio. */
   reprocess:
-    'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.6V8h-4.4M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.4V16h4.4M9 10v4M12 8.5v7M15 10.5v3',
+    'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.8V8h-4.2M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.2V16h4.2M9 10.2v3.6M12 8.5v7M15 10.2v3.6',
 } as const;
-
-/** Icons drawn with a heavier stroke so fine detail stays legible at 16px. */
-const ICON_STROKE: Partial<Record<keyof typeof ICONS, number>> = { reprocess: 2.4 };
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'> {
   /** The accessible name and the tooltip. */
@@ -68,12 +65,7 @@ export function IconButton({
   return (
     <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
       <button type="button" aria-label={label} {...props} className={classes}>
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className={styles.icon}
-          {...(ICON_STROKE[icon] ? { style: { strokeWidth: ICON_STROKE[icon] } } : {})}
-        >
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
           <path d={ICONS[icon]} />
         </svg>
       </button>
