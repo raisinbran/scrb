@@ -284,7 +284,11 @@ export async function isOwnedByCurrentUser(directory: string): Promise<boolean> 
         },
       );
       const [ownerSid, currentSid] = result.stdout.trim().split('|');
-      return ownerSid !== undefined && currentSid !== undefined && isSameWindowsUser(ownerSid, currentSid);
+      return (
+        ownerSid !== undefined &&
+        currentSid !== undefined &&
+        isSameWindowsUser(ownerSid, currentSid)
+      );
     } catch {
       return false;
     }

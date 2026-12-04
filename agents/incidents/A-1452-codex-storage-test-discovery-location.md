@@ -1,4 +1,4 @@
-### A-1324 — 2026-12-01 — Codex — Storage test was placed outside its configured test root
+### A-1452 — 2026-12-01 — Codex — Storage test was placed outside its configured test root
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed test-discovery setup error; no test body ran in the failed package command.

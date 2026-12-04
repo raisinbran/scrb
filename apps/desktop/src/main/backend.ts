@@ -17,6 +17,7 @@ import {
   privacyJurisdictions,
 } from '@scrb/app-core';
 import { createSharedLibraryNotice } from './library-notice.ts';
+import { makeAudioExportHandlers } from './export-audio-electron.ts';
 import { ensureSyntheticDevelopmentLocation } from './synthetic-location.ts';
 import { Library, readLibraryLocation, StorageError, writeLibraryLocation } from '@scrb/storage';
 import { LlamaServerWorker, extractItems, generateTitle, writeSummary } from '@scrb/summary';
@@ -552,7 +553,8 @@ export async function openBackend(
         const parent = parentWindow();
         const options = {
           properties: ['openDirectory', 'createDirectory'] as (
-            'openDirectory' | 'createDirectory'
+            | 'openDirectory'
+            | 'createDirectory'
           )[],
         };
         const picked = parent
@@ -684,6 +686,12 @@ export async function openBackend(
           ),
           ...summaries.handlers,
           ...exportHandlers,
+          ...makeAudioExportHandlers({
+            library,
+            configPath: () => finalPassConfig,
+            parentWindow,
+            emitProgress: (event) => emit('audioExportProgress', event),
+          }),
           ...recording?.handlers,
           ...performanceCheck.handlers,
           // A recording that starts ends a running computer check first.

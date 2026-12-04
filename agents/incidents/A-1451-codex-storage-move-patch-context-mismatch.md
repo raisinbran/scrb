@@ -1,4 +1,4 @@
-### A-1323 — 2026-12-01 — Codex — A corrective patch used stale formatted context
+### A-1451 — 2026-12-01 — Codex — A corrective patch used stale formatted context
 
 - **Agent:** Codex (model and effort unavailable, Windows desktop)
 - **Status:** Confirmed patch-context error; the patch made no changes.
