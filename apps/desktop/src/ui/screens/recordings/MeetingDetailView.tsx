@@ -175,7 +175,8 @@ function useNarrow(ref: { current: HTMLElement | null }, limit: number): boolean
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    setNarrow(element.clientWidth < limit);
+    // Without layout (tests) the width is 0: stay wide.
+    setNarrow(element.clientWidth > 0 && element.clientWidth < limit);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setNarrow(entry.contentRect.width < limit);
