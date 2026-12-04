@@ -4,6 +4,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { readPages, readSealedGaps } from '@scrb/app-core';
 import type { MeetingStatus } from '@scrb/contracts';
 import { meetingPaths } from '@scrb/storage';
+import { ensureImportedTiming } from './imported-timing.ts';
 import { oggCrc, wavHeader, WorkerProcess, type ToolPaths } from '@scrb/transcription';
 
 const rate = 48_000;
@@ -52,6 +53,7 @@ export async function loadAudioTimeline(folder: string, signal: AbortSignal): Pr
   if (!(await exists(folder))) return { chunks: [], gaps: [], endNs: 0 };
   const manifest = join(folder, 'chunks.json');
   if (await exists(manifest)) {
+    await ensureImportedTiming(folder);
     const timeline = JSON.parse(await readFile(manifest, 'utf8')) as Timeline;
     if (
       !validSpan({ startNs: 0, endNs: timeline.endNs }) ||

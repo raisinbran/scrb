@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -12,6 +13,22 @@ test.skip(!executable, 'set SCRB_PACKAGED_APP to run');
 
 // Both platforms' refusals start with this; macOS also names its install command.
 const refusal = process.platform === 'darwin' ? '--install-models' : 'Scribe cannot record yet';
+
+test('packaged benchmark includes the pinned clip bytes and the matching source credit', () => {
+  const resources =
+    process.platform === 'darwin'
+      ? join(dirname(dirname(executable!)), 'Resources')
+      : join(dirname(executable!), 'resources');
+  const clip = readFileSync(join(resources, 'benchmark', 'clip.wav'));
+  const credit = readFileSync(join(resources, 'benchmark', 'CREDITS.md'));
+  expect(clip.length).toBe(1_120_044);
+  expect(createHash('sha256').update(clip).digest('hex')).toBe(
+    'cf6685325bb800669ff1eec3003347ac948a88a4b377bc1fafe003bdbc4ad0f9',
+  );
+  expect(
+    credit.equals(readFileSync(new URL('../assets/benchmark/CREDITS.md', import.meta.url))),
+  ).toBe(true);
+});
 
 test('fresh packaged profile asks for location once and remembers it after relaunch', async () => {
   const packagedAppRoot =
