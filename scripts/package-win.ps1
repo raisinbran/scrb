@@ -2,7 +2,7 @@
 #
 # Run in PowerShell (not as administrator) from the scrb folder on a Windows 11 PC with Node.
 param(
-    [ValidateSet('1', '2', '3')]
+    [ValidateSet('1', '2', '3', '4')]
     [string]$Slice = '1'
 )
 
@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
 
 $exe = Join-Path $PWD 'release\win-unpacked\Scribe.exe'
 if (-not (Test-Path $exe)) { throw "Build did not produce $exe" }
-if ($Slice -in @('2', '3')) {
+if ($Slice -in @('2', '3', '4')) {
     $packagedBin = Join-Path $PWD 'release\win-unpacked\resources\bin'
     node (Join-Path $repo 'scripts\verify-win-package.mjs') --staging $stageBin --packaged $packagedBin --slice $Slice
     if ($LASTEXITCODE -ne 0) { throw "Packaged slice $Slice runtime verification failed" }
