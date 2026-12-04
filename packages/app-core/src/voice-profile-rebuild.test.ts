@@ -197,7 +197,10 @@ describe('rebuild persistence guards', () => {
             await library.renameSpeaker(id, 'speaker-1', 'Invented name');
             break;
           case 'replace audio':
-            writeFileSync(join(library.meetingPaths(id).audioMeeting, '000001.opus'), 'replacement');
+            writeFileSync(
+              join(library.meetingPaths(id).audioMeeting, '000001.opus'),
+              'replacement',
+            );
             break;
           case 'disable setting':
             createSettingsHandlers(library.settings, library.paths.root).updateSettings({
@@ -451,8 +454,14 @@ describe('rebuild persistence guards', () => {
       writeFileSync(wavPath, Buffer.alloc(44));
     };
     const embed = vi.fn(async (_path: string, spans: { start: number; end: number }[]) => {
-      expect(spans).toEqual([{ start: 0, end: 2.4 }, { start: 3, end: 5 }]);
-      return [[1, 0], [0, 1]];
+      expect(spans).toEqual([
+        { start: 0, end: 2.4 },
+        { start: 3, end: 5 },
+      ]);
+      return [
+        [1, 0],
+        [0, 1],
+      ];
     });
     const runner = createStoredVoiceEmbeddingRunner(
       toolsIn(root),
