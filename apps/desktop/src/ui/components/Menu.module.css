@@ -1,6 +1,7 @@
 .menu {
   position: fixed;
-  z-index: 15;
+  /* Above the popup banners (z-index 20), so an open menu is never covered by one. */
+  z-index: 25;
   min-width: 200px;
   padding: var(--space-1);
   background: var(--color-surface-raised);

@@ -1269,6 +1269,17 @@ div.editHint button {
   background-image: var(--caret-image);
 }
 
+/* Hover and press restyle the button's background with the shorthand; the caret must survive them. */
+:global([data-design='tonal']) .tabMenu.tabMenu:hover:enabled:not([aria-disabled='true']),
+:global([data-design='tonal']) .tabMenu.tabMenu:active:enabled,
+:global([data-design='tonal']) .tabMenu.tabMenu:focus-visible,
+:global([data-design='tonal']) .tabMenu.tabMenu[aria-expanded='true'] {
+  background-repeat: no-repeat;
+  background-size: var(--caret-size) var(--caret-size);
+  background-position: var(--caret-position);
+  background-image: var(--caret-image);
+}
+
 /* The speaker count: icon and number share one centre line, whatever the text size. */
 .speakerCount {
   line-height: 1;
