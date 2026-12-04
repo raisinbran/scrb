@@ -53,6 +53,14 @@ function setup(
   return { player, audios, ends, calls, backend };
 }
 
+function twoChunks(second: { startMs: number; endMs: number }) {
+  const chunks = [
+    { track: 'meeting' as const, startMs: 0, endMs: 5000, url: 'scribe-media://m/0' },
+    { track: 'meeting' as const, ...second, url: 'scribe-media://m/1' },
+  ];
+  return setup(chunks);
+}
+
 const meeting = { track: 'meeting' as const, startMs: 0, endMs: 60000, url: 'scribe-media://m/0' };
 
 describe('ClipPlayer', () => {
@@ -195,6 +203,26 @@ describe('ClipPlayer', () => {
     refusals = 2;
     await player.play('m1', 10_000, 12_000);
     expect(ends).toEqual(['That audio is not saved yet.']);
+  });
+
+  it('ends the clip when a chunk that has not started yet fails to load', async () => {
+    const { player, audios, ends } = twoChunks({ startMs: 5000, endMs: 10_000 });
+    await player.play('m1', 3000, 9000, undefined, 0);
+    audios[1]?.listeners.get('error')?.();
+    (audios[0] as FakeAudio).currentTime = 5;
+    audios[0]?.listeners.get('ended')?.();
+    expect(ends).toEqual([null]);
+  });
+
+  it('plays on over a gap before the next chunk, and always ends', async () => {
+    const { player, audios, ends } = twoChunks({ startMs: 8000, endMs: 13_000 });
+    await player.play('m1', 3000, 11_000, undefined, 0);
+    audios[0]?.listeners.get('ended')?.();
+    vi.advanceTimersByTime(50);
+    expect((audios[1] as FakeAudio).paused).toBe(false);
+    expect(ends).toEqual([]);
+    vi.advanceTimersByTime(20_000);
+    expect(ends).toEqual([null]);
   });
 
   it('stop pauses at once and ends the backend session', async () => {

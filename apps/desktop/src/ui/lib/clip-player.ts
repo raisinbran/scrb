@@ -9,6 +9,8 @@ import type { AudioOutput } from './playback-engine.ts';
 const CHECK_MS = 50;
 /** A safety net only, in case no clock check ever runs. */
 const FALLBACK_MS = 150;
+/** The longest a clip may run beyond its own length before it is ended. */
+const FORCE_MS = 1500;
 /** Sound is cut this close to the end, so a late check cannot leave a click or a trailing word. */
 const CUT_MS = 60;
 export const LEAD_IN_MS = 500;
@@ -47,6 +49,7 @@ export class ClipPlayer {
   private active: Active[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
   private fallback: ReturnType<typeof setTimeout> | undefined;
+  private forced: ReturnType<typeof setTimeout> | undefined;
   private turn = 0;
   private meetingId: MeetingId | null = null;
   private holdsSession = false;
@@ -117,6 +120,14 @@ export class ClipPlayer {
       }
       this.timer = setInterval(() => this.check(turn, endMs), CHECK_MS);
       this.fallback = setTimeout(() => this.check(turn, endMs), endMs - from + FALLBACK_MS);
+      // The range cannot take longer than its length to play, so a clip still going well past
+      // that has a chunk that never reported its end.
+      this.forced = setTimeout(
+        () => {
+          if (turn === this.turn) this.finish(null);
+        },
+        endMs - from + FORCE_MS,
+      );
     } catch (failure) {
       if (turn !== this.turn) return;
       this.finish(failure instanceof Error ? failure.message : NO_AUDIO);
@@ -204,16 +215,18 @@ export class ClipPlayer {
   private check(turn: number, endMs: number): void {
     if (turn !== this.turn || this.active.length === 0) return;
     const at = this.position();
+    // A chunk also starts when nothing before it is still sounding: the audio has a gap there.
+    const sounding = this.active.some((slot) => slot.started && !slot.stopped);
     for (const slot of this.active) {
-      if (!slot.started && at >= slot.startMs - START_EARLY_MS)
-        this.startSlot(slot, at, endMs, turn);
+      if (slot.started || slot.stopped) continue;
+      if (!sounding || at >= slot.startMs - START_EARLY_MS) this.startSlot(slot, at, endMs, turn);
     }
     for (const { audio, startMs, started } of this.active) {
       if (started && audio.currentTime * 1000 + startMs >= endMs - CUT_MS) audio.volume = 0;
     }
     const over = this.active.every(
       ({ audio, startMs, started, stopped }) =>
-        started && (stopped || audio.currentTime * 1000 + startMs >= endMs),
+        stopped || (started && audio.currentTime * 1000 + startMs >= endMs),
     );
     if (over) this.finish(null);
   }
@@ -228,8 +241,10 @@ export class ClipPlayer {
   private release(): void {
     clearInterval(this.timer);
     clearTimeout(this.fallback);
+    clearTimeout(this.forced);
     this.timer = undefined;
     this.fallback = undefined;
+    this.forced = undefined;
     for (const { audio } of this.active) {
       audio.pause();
       audio.removeAttribute('src');
