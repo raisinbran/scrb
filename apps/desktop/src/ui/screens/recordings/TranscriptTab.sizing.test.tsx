@@ -169,13 +169,12 @@ describe('TranscriptTab sizing', () => {
     expect(current).toBeGreaterThan(css.indexOf('.wordCorrected {'));
   });
 
-  it('marks the current word with a filled accent that adds no width', () => {
+  it('thickens only the current word, with no box, colour change or width change', () => {
     const css = readFileSync(join(import.meta.dirname, 'recordings.module.css'), 'utf8');
     const rule = css.slice(css.indexOf('.wordCurrent {'));
     const body = rule.slice(0, rule.indexOf('}'));
-    expect(body).toMatch(/background: var\(--color-accent\)/);
-    expect(body).toMatch(/color: var\(--color-on-accent\)/);
-    expect(body).not.toMatch(/padding|font-weight|margin/);
+    expect(body).toMatch(/-webkit-text-stroke: [\d.]+em currentcolor/);
+    expect(body).not.toMatch(/background|color:|padding|font-weight|margin|letter-spacing/);
   });
 
   it('measures the viewport when the first text arrives after an empty start', () => {

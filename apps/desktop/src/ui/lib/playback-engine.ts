@@ -192,7 +192,7 @@ export class PlaybackEngine {
       !audio.paused &&
       !audio.seeking &&
       audio.readyState >= HAVE_CURRENT_DATA &&
-      Math.abs(audio.currentTime - offset) > DRIFT_S + DRIFT_PER_RATE_S * (this.rate - 1)
+      Math.abs(audio.currentTime - offset) > DRIFT_S + DRIFT_PER_RATE_S * Math.max(0, this.rate - 1)
     ) {
       audio.currentTime = offset;
     }

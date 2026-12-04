@@ -758,13 +758,11 @@
 }
 
 /*
- * After the state classes, so the current word wins for every state. The filled accent mark is
- * visible from across the line; it adds no padding, so no width or line height changes.
+ * Only the current word is heavier. A stroke thickens the glyphs without touching the advance
+ * widths, so the line never reflows; a real bold weight would move every word after it.
  */
 .wordCurrent {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-  border-radius: var(--radius-control);
+  -webkit-text-stroke: 0.045em currentcolor;
 }
 
 .gapRow {
