@@ -1,4 +1,4 @@
-### A-1327 — 2026-12-02 — Codex Desktop — Usage correction committed on local main
+### A-1435 — 2026-12-02 — Codex Desktop — Usage correction committed on local main
 
 - **Agent:** Unattributed (GPT-6 Luna, High effort, Windows Codex Desktop on Regiurn)
 - **What failed:** While publishing the new usage correction row, I committed it on local `main` instead of `codex/build-030-windows-local`. The following push targeted the draft branch and reported everything up-to-date, so the correction row was not published by that push.

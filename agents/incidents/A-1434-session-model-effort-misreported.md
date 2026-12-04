@@ -1,4 +1,4 @@
-### A-1326 — 2026-12-02 — Codex Desktop — Session model and effort misreported
+### A-1434 — 2026-12-02 — Codex Desktop — Session model and effort misreported
 
 - **Agent:** Unattributed (GPT-6 Luna, High effort, Windows Codex Desktop on Regiurn)
 - **What failed:** The prior task usage row and final handoff reported GPT-6 and said effort was unavailable. The owner corrected the actual session configuration to GPT-6 Luna at High effort.

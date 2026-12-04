@@ -1,4 +1,4 @@
-### A-1329 — 2026-12-02 — Codex Desktop — Regiurn runtime smoke hit AppContainer path gate
+### A-1437 — 2026-12-02 — Codex Desktop — Regiurn runtime smoke hit AppContainer path gate
 
 - **Agent:** Unattributed (GPT-6 Luna, High effort, Windows Codex Desktop on Regiurn)
 - **What failed:** Launching the packaged `Scribe.exe` from the restricted command token did not produce a window. Electron reported that its sandboxed process could not read the unpacked app directory because of an AppContainer access-control check. The same check occurred from a temporary copy and after a temporary ACL grant.

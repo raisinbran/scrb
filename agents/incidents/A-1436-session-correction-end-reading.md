@@ -1,4 +1,4 @@
-### A-1328 — 2026-12-02 — Codex Desktop — Final usage observation changed after closeout row
+### A-1436 — 2026-12-02 — Codex Desktop — Final usage observation changed after closeout row
 
 - **Agent:** Unattributed (GPT-6 Luna, High effort, Windows Codex Desktop on Regiurn)
 - **What failed:** The final closeout row for the session-model correction recorded the 00:05 allowance observation, but the correction task continued. The later task-end reading at 00:06 showed 49% five-hour remaining instead of 50%; weekly remained 92%.
