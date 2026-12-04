@@ -253,109 +253,43 @@ describe('LiveScreen', () => {
 
     it('collapses five source switches into one closable notice and restarts its quiet timer', async () => {
       await startMeeting();
-      act(() =>
-        backend.emit('recordingHealth', {
-          level: 'warning',
-          diskFreeBytes: 180_000_000_000,
-          warnings: [
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone. About a second of audio may be missing.',
-              atMs: 5_000,
-            },
-          ],
-        }),
-      );
+      const switchWarning = (track: 'microphone' | 'meeting', atMs: number) => ({
+        kind: 'deviceChanged' as const,
+        track,
+        message:
+          track === 'microphone'
+            ? 'Switched the microphone. About a second of audio may be missing.'
+            : 'Switched the meeting app. About a second of audio may be missing.',
+        atMs,
+      });
+      const initialSwitch = switchWarning('microphone', 5000);
+      const switchesAfterDismissal = [
+        switchWarning('microphone', 9000),
+        switchWarning('meeting', 13_000),
+        switchWarning('microphone', 17_000),
+        switchWarning('meeting', 21_000),
+        switchWarning('microphone', 25_000),
+      ];
+      const emitSwitches = (warnings: ReturnType<typeof switchWarning>[]) =>
+        act(() =>
+          backend.emit('recordingHealth', {
+            level: 'warning',
+            diskFreeBytes: 180_000_000_000,
+            warnings,
+          }),
+        );
+
+      emitSwitches([initialSwitch]);
       const notice = screen.getByText(/^Switched the microphone/);
       expect(notice.textContent).not.toMatch(/Device changed|This affects|Check which/);
       fireEvent.click(button('Dismiss'));
       expect(screen.queryByText(/^Switched the microphone/)).toBeNull();
-      act(() =>
-        backend.emit('recordingHealth', {
-          level: 'warning',
-          diskFreeBytes: 180_000_000_000,
-          warnings: [
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9000,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'meeting',
-              message: 'Switched the meeting app.',
-              atMs: 9100,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9200,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'meeting',
-              message: 'Switched the meeting app.',
-              atMs: 9300,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9400,
-            },
-          ],
-        }),
-      );
+      expect(screen.queryByText('Sources switched 1 time.')).toBeNull();
+      emitSwitches([initialSwitch, ...switchesAfterDismissal]);
       expect(screen.getAllByText(/^Switched sources 5 times/)).toHaveLength(1);
       expect(screen.getByText('Sources switched 5 times.')).toBeTruthy();
       await advance(7_000);
-      act(() =>
-        backend.emit('recordingHealth', {
-          level: 'warning',
-          diskFreeBytes: 180_000_000_000,
-          warnings: [
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9000,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'meeting',
-              message: 'Switched the meeting app.',
-              atMs: 9100,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9200,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'meeting',
-              message: 'Switched the meeting app.',
-              atMs: 9300,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'microphone',
-              message: 'Switched the microphone.',
-              atMs: 9400,
-            },
-            {
-              kind: 'deviceChanged',
-              track: 'meeting',
-              message: 'Switched the meeting app.',
-              atMs: 9500,
-            },
-          ],
-        }),
-      );
+      emitSwitches([initialSwitch, ...switchesAfterDismissal, switchWarning('meeting', 29_000)]);
       expect(screen.getAllByText(/^Switched sources 6 times/)).toHaveLength(1);
       await advance(7_999);
       expect(screen.getByText(/^Switched sources 6 times/)).toBeTruthy();
@@ -393,22 +327,78 @@ describe('LiveScreen', () => {
       expect(screen.getAllByText(/^Switched/)).toHaveLength(1);
     });
 
-    it('shows recurring mic and missing-audio states inline instead of as banners', async () => {
+    it('keeps audio warnings track-specific and preserves critical causes and corrective guidance', async () => {
       await startMeeting();
       act(() =>
         backend.emit('recordingHealth', {
           level: 'warning',
           diskFreeBytes: 180_000_000_000,
           warnings: [
-            { kind: 'micSilent', message: 'No sound from your microphone.', atMs: 1000 },
-            { kind: 'audioMissing', message: 'No meeting audio.', atMs: 2000 },
+            {
+              kind: 'micSilent',
+              track: 'microphone',
+              message: 'No sound from your microphone.',
+              atMs: 1000,
+            },
+            {
+              kind: 'audioMissing',
+              track: 'microphone',
+              message: 'The microphone track stopped. Reconnecting.',
+              atMs: 1500,
+            },
+            {
+              kind: 'audioMissing',
+              track: 'meeting',
+              message: 'The meeting track stopped. Reconnecting.',
+              atMs: 2000,
+            },
           ],
         }),
       );
       expect(screen.getByText('Microphone is silent.')).toBeTruthy();
+      expect(screen.getByText('Microphone audio is missing.')).toBeTruthy();
       expect(screen.getByText('Meeting audio is missing.')).toBeTruthy();
       expect(screen.queryByText(/No sound from your microphone/)).toBeNull();
-      expect(screen.queryByText(/No meeting audio\./)).toBeNull();
+
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'warning',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'audioMissing',
+              track: 'meeting',
+              message:
+                'The meeting app is playing sound but the meeting track is silent. Stop, then pick Whole computer audio.',
+              atMs: 3000,
+            },
+          ],
+        }),
+      );
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Stop, then pick Whole computer audio.',
+      );
+      expect(screen.queryByText('Meeting audio is missing.')).toBeNull();
+
+      act(() =>
+        backend.emit('recordingHealth', {
+          level: 'failed',
+          diskFreeBytes: 180_000_000_000,
+          warnings: [
+            {
+              kind: 'audioMissing',
+              track: 'microphone',
+              message: 'The microphone track is not being saved.',
+              atMs: 4000,
+            },
+          ],
+        }),
+      );
+      const criticalWarning = screen.getByRole('alert').textContent ?? '';
+      expect(criticalWarning).toContain('The microphone track is not being saved.');
+      expect(criticalWarning).toContain('This affects the microphone.');
+      expect(criticalWarning).not.toContain('Check that the meeting app');
+      expect(criticalWarning).not.toContain('Recording has failed.');
     });
 
     it('keeps a notice that offers an action, and the start-up fallback warning, until closed', async () => {
@@ -672,14 +662,21 @@ describe('LiveScreen', () => {
       act(() =>
         backend.emit('recordingHealth', {
           level: 'failed',
-          warnings: [{ kind: 'audioMissing', message: 'No audio is arriving.', atMs: 1000 }],
+          warnings: [
+            {
+              kind: 'audioMissing',
+              track: 'microphone',
+              message: 'The microphone track is not being saved.',
+              atMs: 1000,
+            },
+          ],
           diskFreeBytes: 1e9,
         }),
       );
       await trigger('transcription-failed');
       const text = screen.getAllByRole('alert').map((alert) => alert.textContent ?? '');
-      expect(text.some((t) => t.includes('Recording has failed'))).toBe(true);
-      expect(screen.getByText('Meeting audio is missing.')).toBeTruthy();
+      expect(text.some((t) => t.includes('microphone track is not being saved'))).toBe(true);
+      expect(screen.queryByText('Meeting audio is missing.')).toBeNull();
       const transcript = text.find((t) => t.includes('Live transcription stopped')) ?? '';
       expect(transcript).not.toMatch(/recorded|nothing is lost|not affected/);
     });

@@ -1,4 +1,4 @@
-import type { RecordingWarningKind } from '@scrb/contracts';
+import type { RecordingWarningKind, TrackKind } from '@scrb/contracts';
 import type { MockBackend } from './mock-backend.ts';
 
 export interface DevTrigger {
@@ -8,10 +8,15 @@ export interface DevTrigger {
   run(backend: MockBackend): void;
 }
 
-function warn(backend: MockBackend, kind: RecordingWarningKind, message: string): void {
+function warn(
+  backend: MockBackend,
+  kind: RecordingWarningKind,
+  message: string,
+  track?: TrackKind,
+): void {
   backend.emit('recordingHealth', {
     level: 'warning',
-    warnings: [{ kind, message, atMs: 0 }],
+    warnings: [{ kind, message, atMs: 0, ...(track ? { track } : {}) }],
     diskFreeBytes: kind === 'lowDisk' ? 900_000_000 : 180_000_000_000,
   });
 }
@@ -83,7 +88,7 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     id: 'mic-silent',
     group: 'Live',
     label: 'Mic silent',
-    run: (b) => warn(b, 'micSilent', 'No sound from your microphone.'),
+    run: (b) => warn(b, 'micSilent', 'No sound from your microphone.', 'microphone'),
   },
   {
     id: 'low-disk',
@@ -101,7 +106,7 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     id: 'audio-missing',
     group: 'Live',
     label: 'Audio missing',
-    run: (b) => warn(b, 'audioMissing', 'No meeting audio for the last 2 minutes.'),
+    run: (b) => warn(b, 'audioMissing', 'The meeting track stopped. Reconnecting.', 'meeting'),
   },
   {
     id: 'bluetooth-mic',
@@ -145,29 +150,34 @@ export const DEV_TRIGGERS: DevTrigger[] = [
         level: 'warning',
         diskFreeBytes: 180_000_000_000,
         warnings: [
-          { kind: 'deviceChanged', track: 'microphone', message: 'Switched the microphone.', atMs },
+          {
+            kind: 'deviceChanged',
+            track: 'microphone',
+            message: 'Switched the microphone. About a second of audio may be missing.',
+            atMs,
+          },
           {
             kind: 'deviceChanged',
             track: 'meeting',
-            message: 'Switched the meeting app.',
+            message: 'Switched the meeting app. About a second of audio may be missing.',
             atMs: atMs + 100,
           },
           {
             kind: 'deviceChanged',
             track: 'microphone',
-            message: 'Switched the microphone.',
+            message: 'Switched the microphone. About a second of audio may be missing.',
             atMs: atMs + 200,
           },
           {
             kind: 'deviceChanged',
             track: 'meeting',
-            message: 'Switched the meeting app.',
+            message: 'Switched the meeting app. About a second of audio may be missing.',
             atMs: atMs + 300,
           },
           {
             kind: 'deviceChanged',
             track: 'microphone',
-            message: 'Switched the microphone.',
+            message: 'Switched the microphone. About a second of audio may be missing.',
             atMs: atMs + 400,
           },
         ],

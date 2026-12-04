@@ -7,11 +7,12 @@ import type {
   TrackKind,
   TranscriptionLag,
 } from '@scrb/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { formatElapsed } from '../../lib/format.ts';
 import { TRANSIENT_NOTICE_MS } from '../../lib/transient.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
+import { isInlineHealthWarning, isSwitchAcknowledgement } from './switch-notices.ts';
 
 const WARNING_TITLES: Record<RecordingWarningKind, string> = {
   micSilent: 'Mic silent',
@@ -25,12 +26,11 @@ const WARNING_TITLES: Record<RecordingWarningKind, string> = {
 };
 
 /** What the person can do about each kind of warning. */
-const WARNING_ADVICE: Record<RecordingWarningKind, string> = {
+const WARNING_ADVICE: Omit<Record<RecordingWarningKind, string>, 'audioMissing'> = {
   micSilent: 'Check that the microphone is not muted and is the one selected above.',
   lowDisk: 'Free up disk space soon, or the recording may stop.',
   deviceChanged: 'Check which microphone is selected above.',
   permissionLost: 'Allow Scribe to record in your computer’s privacy settings.',
-  audioMissing: 'Check that the meeting app is playing sound and is the one selected above.',
   bluetoothHandsFreeMic: 'Use a wired or built-in microphone for better quality.',
   meetingAppExited:
     'Only the microphone is being recorded now. Pick another app to capture its audio.',
@@ -47,17 +47,29 @@ const SWITCH_TRACKS: Record<TrackKind, string> = {
   meeting: 'meeting app',
 };
 
-/** The recorder's note that a source switch worked. The same kind at start-up means the chosen mic is missing, which stays until the person acts. */
-function isSwitchAck(warning: RecordingWarning): boolean {
-  return warning.kind === 'deviceChanged' && warning.message.startsWith('Switched ');
+function warningAdvice(warning: RecordingWarning): string {
+  if (warning.kind !== 'audioMissing') return WARNING_ADVICE[warning.kind];
+  if (warning.message.includes('Stop, then pick Whole computer audio.')) return '';
+  if (
+    warning.message.includes('not being saved') ||
+    warning.message.includes('could not be saved')
+  ) {
+    return 'Stop recording. Audio saved so far is kept.';
+  }
+  if (warning.track === 'microphone') {
+    return 'Check that the microphone is not muted and is the one selected above.';
+  }
+  if (warning.track === 'meeting') {
+    return 'Check that the meeting app is playing sound and is the one selected above.';
+  }
+  return 'Check that the selected audio sources are recording.';
 }
 
 function WarningBanner({ warning, failed }: { warning: RecordingWarning; failed: boolean }) {
   return (
     <div className={styles.banner} data-level={failed ? 'failed' : 'warning'} role="alert">
       <strong>{WARNING_TITLES[warning.kind]}.</strong> {warning.message}
-      {warning.track && <> This affects {TRACK_NAMES[warning.track]}.</>}{' '}
-      {WARNING_ADVICE[warning.kind]}
+      {warning.track && <> This affects {TRACK_NAMES[warning.track]}.</>} {warningAdvice(warning)}
       {warning.atMs > 0 && <span className={styles.bannerTime}>{formatElapsed(warning.atMs)}</span>}
     </div>
   );
@@ -72,31 +84,21 @@ interface LiveAlertsProps {
   error: string | null;
   onUseDevice(device: DeviceChange['device']): void;
   onDismissDevice(): void;
+  switchGroup: RecordingWarning[];
+  onDismissSwitchGroup(): void;
   children?: ReactNode;
 }
 
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
-  // Source-switch notices the person closed or that faded by themselves; the health report keeps them.
-  const [hiddenSwitchGroup, setHiddenSwitchGroup] = useState<string | null>(null);
-  const switchWarnings = (health?.warnings ?? []).filter(isSwitchAck);
-  const lastSwitch = switchWarnings.reduce<RecordingWarning | undefined>(
-    (latest, warning) => (!latest || warning.atMs > latest.atMs ? warning : latest),
-    undefined,
-  );
-  const groupWarnings = lastSwitch
-    ? switchWarnings.filter((warning) => warning.atMs >= lastSwitch.atMs - TRANSIENT_NOTICE_MS)
-    : [];
-  const switchGroupId = lastSwitch
-    ? `${props.meetingId ?? ''}-${lastSwitch.track ?? ''}-${lastSwitch.atMs}-${switchWarnings.length}`
-    : null;
+  const groupWarnings = props.switchGroup;
+  const firstSwitch = groupWarnings[0];
+  const lastSwitch = groupWarnings[groupWarnings.length - 1];
+  const switchGroupId =
+    firstSwitch && lastSwitch
+      ? `${props.meetingId ?? ''}-${firstSwitch.atMs}-${lastSwitch.atMs}-${groupWarnings.length}`
+      : null;
   const switchMessage = formatSwitchGroup(groupWarnings);
-  const frequentWarnings = (health?.warnings ?? []).filter(
-    (warning) => warning.kind === 'micSilent' || warning.kind === 'audioMissing',
-  );
-  const warningKeys = new Set(
-    frequentWarnings.map((warning) => `${warning.kind}-${warning.track ?? ''}`),
-  );
   return (
     <div className={styles.alerts}>
       {props.children}
@@ -107,17 +109,17 @@ export function LiveAlerts(props: LiveAlertsProps) {
       )}
       {active &&
         health?.warnings.map((warning) => {
-          const key = `${warning.kind}-${warning.atMs}`;
-          if (isSwitchAck(warning) || warningKeys.has(`${warning.kind}-${warning.track ?? ''}`)) {
+          const key = `${warning.kind}-${warning.track ?? ''}-${warning.atMs}-${warning.message}`;
+          if (isSwitchAcknowledgement(warning) || isInlineHealthWarning(warning, health.level)) {
             return null;
           }
           return <WarningBanner key={key} warning={warning} failed={health.level === 'failed'} />;
         })}
-      {active && lastSwitch && switchGroupId !== null && switchGroupId !== hiddenSwitchGroup && (
+      {active && groupWarnings.length > 0 && switchGroupId !== null && (
         <FadingNotice
           key="switch-group"
           resetKey={switchGroupId}
-          onDismiss={() => setHiddenSwitchGroup(switchGroupId)}
+          onDismiss={props.onDismissSwitchGroup}
         >
           {switchMessage}
         </FadingNotice>
@@ -126,9 +128,7 @@ export function LiveAlerts(props: LiveAlertsProps) {
         health?.level === 'failed' &&
         !health.warnings.some(
           (warning) =>
-            !isSwitchAck(warning) &&
-            warning.kind !== 'micSilent' &&
-            warning.kind !== 'audioMissing',
+            !isSwitchAcknowledgement(warning) && !isInlineHealthWarning(warning, health.level),
         ) && (
           <div className={styles.banner} data-level="failed" role="alert">
             Recording has failed. Audio saved so far is kept.
