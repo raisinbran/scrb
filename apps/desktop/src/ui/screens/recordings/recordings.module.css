@@ -414,6 +414,7 @@
 
 .detail {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   height: 100%;
   min-height: 0;
@@ -523,6 +524,7 @@
 }
 
 .actions {
+  max-width: 100%;
   margin-top: var(--space-1);
 }
 
@@ -945,7 +947,7 @@
 
 .slider {
   flex: 1;
-  min-width: 120px;
+  min-width: 48px;
   accent-color: var(--color-accent);
 }
 
@@ -976,51 +978,65 @@
 }
 
 /*
- * The player's room depends on the panel, not the window (sidebar and list column take their share),
- * so it narrows by its own width. The seek track keeps at least 120px: first the volume track goes,
- * then Mute goes, and last the seek track drops to its own row.
+ * The player is always one row, like any media player. The seek track takes whatever room is left and
+ * shrinks (never below 48px); at narrow panel widths the transport buttons, gaps and volume track
+ * tighten instead of anything wrapping or disappearing. The panel narrows with the sidebar and list
+ * column, not just the window, so this keys off the player's own width.
  */
 .playerRow {
   container-type: inline-size;
 }
 
-@container (max-width: 700px) {
-  .volume {
-    display: none;
-  }
-}
-
-@container (max-width: 500px) {
-  .muteButton,
-  .player > :has(> .muteButton) {
-    display: none;
-  }
-}
-
-@container (max-width: 440px) {
+@container (max-width: 560px) {
   .player {
-    flex-wrap: wrap;
+    gap: var(--space-1);
   }
 
-  .player .slider {
-    flex: 1 0 100%;
-    order: 10;
+  .player {
+    --transport-size: 28px;
   }
 
-  .player .playerTime {
-    flex: 1;
+  .playerTime {
+    min-width: 0;
   }
 
-  .showButton {
-    align-self: flex-start;
+  .rateButton {
+    padding-inline: var(--space-1);
   }
+}
+
+.volumeWrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* Opens above the button, right edges level, so it never covers the row's own controls. */
+.volumePanel {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 15;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+}
+
+.volumePanelSlider {
+  width: 120px;
+  accent-color: var(--color-accent);
 }
 
 /* Media transport (play, skip) is bare icons: a rounded-rectangle fill appears only on hover, focus or press. */
 .player .transport,
 :global([data-design='tonal']) .player .transport {
-  width: 34px;
-  height: 34px;
+  width: var(--transport-size, 34px);
+  height: var(--transport-size, 34px);
   background: transparent;
   border-color: transparent;
   border-radius: var(--radius-control);
@@ -1038,9 +1054,9 @@
 
 .rateButton {
   flex: none;
-  /* Fixed: "0.25x" and "2x" take the same room, so the player never reflows. */
-  box-sizing: border-box;
-  width: 72px;
+  /* Sized to its widest label ("0.25x"), so "1x" and "2x" take the same room and nothing reflows. */
+  box-sizing: content-box;
+  width: 4ch;
   padding-inline: var(--space-2);
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -1049,6 +1065,7 @@
 .playerTime {
   flex: none;
   min-width: 11ch;
+  white-space: nowrap;
   text-align: end;
 }
 

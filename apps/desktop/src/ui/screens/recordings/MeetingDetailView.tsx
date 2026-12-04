@@ -110,12 +110,101 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
   }, [enabled, meeting.hasAudio]);
 }
 
+/** Below this player width the volume track moves into a popover so the seek track keeps its room. */
+const COMPACT_PLAYER_PX = 460;
+
+/** True while the element is narrower than `limit` px. Starts wide where ResizeObserver is missing. */
+function useNarrow(ref: { current: HTMLElement | null }, limit: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < limit);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, limit]);
+  return narrow;
+}
+
+function VolumeSlider({
+  playback,
+  className,
+}: {
+  playback: Playback;
+  className?: string | undefined;
+}) {
+  const { volume, muted } = playback;
+  return (
+    <input
+      type="range"
+      className={className ?? styles.volume}
+      data-owns-arrows=""
+      aria-label="Volume"
+      aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
+      min={0}
+      max={100}
+      step={5}
+      value={Math.round(volume * 100)}
+      onChange={(event) => playback.setVolume(Number(event.target.value) / 100)}
+    />
+  );
+}
+
+/** Narrow players: one volume button that opens a small panel with Mute and the volume track. */
+function VolumePopover({ playback }: { playback: Playback }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const { muted } = playback;
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <span ref={wrap} className={styles.volumeWrap}>
+      <IconButton
+        className={styles.muteButton}
+        label="Volume"
+        icon={muted ? 'speakerOff' : 'speaker'}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      />
+      {open && (
+        <div className={styles.volumePanel} role="group" aria-label="Volume">
+          <IconButton
+            className={styles.muteButton}
+            label={muted ? 'Unmute' : 'Mute'}
+            icon={muted ? 'speakerOff' : 'speaker'}
+            aria-pressed={muted}
+            onClick={playback.toggleMute}
+          />
+          <VolumeSlider playback={playback} className={styles.volumePanelSlider} />
+        </div>
+      )}
+    </span>
+  );
+}
+
 function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Playback }) {
-  const { positionMs, isPlaying, play, pause, volume, muted, rate } = playback;
+  const { positionMs, isPlaying, play, pause, muted, rate } = playback;
   const { durationMs } = meeting;
+  const root = useRef<HTMLDivElement>(null);
+  const compact = useNarrow(root, COMPACT_PLAYER_PX);
   const move = (target: number) => movePlayback(playback, durationMs, target);
   return (
-    <div className={styles.player} role="group" aria-label="Audio player">
+    <div ref={root} className={styles.player} role="group" aria-label="Audio player">
       <IconButton
         className={styles.transport}
         label={isPlaying ? 'Pause' : 'Play'}
@@ -155,7 +244,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         className={`${styles.button} ${styles.rateButton}`}
         placement="above"
         disabled={!meeting.hasAudio}
-        menuWidth={96}
+        menuWidth="trigger"
         items={PLAYBACK_RATES.map((step) => ({
           label: rateLabel(step),
           checked: step === rate,
@@ -164,25 +253,20 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
       >
         {rateLabel(rate)}
       </MenuButton>
-      <IconButton
-        className={styles.muteButton}
-        label={muted ? 'Unmute' : 'Mute'}
-        icon={muted ? 'speakerOff' : 'speaker'}
-        aria-pressed={muted}
-        onClick={playback.toggleMute}
-      />
-      <input
-        type="range"
-        className={styles.volume}
-        data-owns-arrows=""
-        aria-label="Volume"
-        aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
-        min={0}
-        max={100}
-        step={5}
-        value={Math.round(volume * 100)}
-        onChange={(event) => playback.setVolume(Number(event.target.value) / 100)}
-      />
+      {compact ? (
+        <VolumePopover playback={playback} />
+      ) : (
+        <>
+          <IconButton
+            className={styles.muteButton}
+            label={muted ? 'Unmute' : 'Mute'}
+            icon={muted ? 'speakerOff' : 'speaker'}
+            aria-pressed={muted}
+            onClick={playback.toggleMute}
+          />
+          <VolumeSlider playback={playback} />
+        </>
+      )}
       {playback.error && <span role="alert">{playback.error}</span>}
     </div>
   );

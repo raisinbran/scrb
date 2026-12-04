@@ -329,6 +329,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 - [ ] Mock backend matches the contract exactly (`ui/mocks/`); behaviour shown in mock mode equals real mode.
 - [ ] Tests added or updated; `npm run check` passes (token, contrast, accessibility tests included).
 - [ ] Screenshot of the changed view attached (light and dark if colours changed), or the PR says not verified in the running app.
+- [ ] Approved visual reference for the Live and Recordings panels: [docs/design-refs/v7-side-by-side.png](../design-refs/v7-side-by-side.png). Compare your screenshot to it before showing the owner.
 
 ## 15. Contemporary design: choices and where the app does them
 

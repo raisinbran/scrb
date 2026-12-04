@@ -760,13 +760,16 @@ describe('Recordings', () => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
 
-    it('opens the speed menu with a fixed list width, matching the button', async () => {
+    it('opens the speed menu exactly as wide as the speed button', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      fireEvent.click(speedButton());
+      const button = speedButton();
+      // jsdom has no layout, so give the button a measured width.
+      button.getBoundingClientRect = () => ({ width: 54, left: 0, top: 0 }) as DOMRect;
+      fireEvent.click(button);
       const menu = screen.getByRole('menu');
-      expect(menu.style.width).toBe('96px');
-      expect(menu.style.minWidth).toBe('96px');
+      expect(menu.style.width).toBe('54px');
+      expect(menu.style.minWidth).toBe('54px');
     });
 
     it('closes the speed menu with Escape and returns focus to the button', async () => {

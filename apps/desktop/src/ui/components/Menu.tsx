@@ -17,12 +17,15 @@ interface MenuButtonProps {
   children: ReactNode;
   /** Where the list opens relative to the button. Above is a drop-up. */
   placement?: 'below' | 'above';
-  /** Fixed width of the list in px, so it never resizes with its items. */
-  menuWidth?: number;
+  /**
+   * Fixed width of the list in px, so it never resizes with its items. 'trigger' makes the list
+   * exactly as wide as the button that opened it.
+   */
+  menuWidth?: number | 'trigger';
   disabled?: boolean;
 }
 
-type Position = { left: number; top?: number; bottom?: number };
+type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
 
 /** A button that opens a menu. Arrow keys move, Escape closes, focus returns to the button. */
 export function MenuButton({
@@ -55,11 +58,12 @@ export function MenuButton({
   const toggle = () => {
     const rect = button.current?.getBoundingClientRect();
     if (open || !rect) return setPosition(null);
-    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (menuWidth ?? 200) - 4));
+    const width = menuWidth === 'trigger' ? Math.round(rect.width) : menuWidth;
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (width ?? 200) - 4));
     setPosition(
       placement === 'above'
-        ? { left, bottom: window.innerHeight - rect.top + 4 }
-        : { left, top: rect.bottom + 4 },
+        ? { left, bottom: window.innerHeight - rect.top + 4, width }
+        : { left, top: rect.bottom + 4, width },
     );
   };
 
@@ -109,7 +113,11 @@ export function MenuButton({
             className={styles.menu}
             role="menu"
             aria-label={label}
-            style={menuWidth ? { ...position, width: menuWidth, minWidth: menuWidth } : position}
+            style={
+              position.width
+                ? { ...position, minWidth: position.width, boxSizing: 'border-box' }
+                : position
+            }
             onKeyDown={onKeyDown}
           >
             {items.map((item) => (
