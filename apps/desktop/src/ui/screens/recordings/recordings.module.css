@@ -615,7 +615,7 @@
 
 .panel {
   flex: 1;
-  min-height: 160px;
+  min-height: 200px;
   overflow-y: auto;
 }
 
@@ -954,6 +954,9 @@
 }
 
 .playerRow {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex: none;
   gap: var(--space-2);

@@ -164,13 +164,19 @@ function useCollapseTabs(
 
 /** Below this player width the volume track moves into a popover so the seek track keeps its room. */
 const COMPACT_PLAYER_PX = 460;
+/** Below this width the total duration is dropped from the time too (it stays for screen readers). */
+const TIGHT_PLAYER_PX = 320;
 
 /** True while the element is narrower than `limit` px. Starts wide where ResizeObserver is missing. */
 function useNarrow(ref: { current: HTMLElement | null }, limit: number): boolean {
   const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
+  // A layout effect, so the first measure lands before the first paint and a narrow panel never
+  // shows the wide layout, not even for a frame.
+  useLayoutEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
+    if (!element) return;
+    setNarrow(element.clientWidth < limit);
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setNarrow(entry.contentRect.width < limit);
     });
@@ -254,6 +260,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
   const { durationMs } = meeting;
   const root = useRef<HTMLDivElement>(null);
   const compact = useNarrow(root, COMPACT_PLAYER_PX);
+  const tight = useNarrow(root, TIGHT_PLAYER_PX);
   const move = (target: number) => movePlayback(playback, durationMs, target);
   return (
     <div
@@ -295,7 +302,8 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         onChange={(event) => move(Number(event.target.value))}
       />
       <span className={`${styles.time} ${styles.playerTime}`}>
-        {formatElapsed(positionMs)} / {formatElapsed(durationMs)}
+        {formatElapsed(positionMs)}
+        <span className={tight ? styles.srOnly : undefined}> / {formatElapsed(durationMs)}</span>
       </span>
       <MenuButton
         label={`Playback speed ${rateLabel(rate)}`}
