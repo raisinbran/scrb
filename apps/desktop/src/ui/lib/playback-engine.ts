@@ -35,8 +35,13 @@ const SYNC_MS = 50;
 const LOOKAHEAD_MS = 2000;
 /** Starting this early absorbs the time a media element takes to produce sound. */
 const START_EARLY_MS = 30;
-/** Above this an element is moved back to the clock, which also keeps the tracks together. */
+/**
+ * Above this an element is moved back to the clock, which also keeps the tracks together.
+ * An element's own start lag grows with the speed, so the allowance grows too: a seek is audible
+ * as a click, and a lag that is not allowed for makes every sync seek again.
+ */
 const DRIFT_S = 0.12;
+const DRIFT_PER_RATE_S = 0.1;
 /** A position this far ahead of the local clock is the backend skipping a gap. */
 const JUMP_MS = 250;
 const HAVE_CURRENT_DATA = 2;
@@ -187,7 +192,7 @@ export class PlaybackEngine {
       !audio.paused &&
       !audio.seeking &&
       audio.readyState >= HAVE_CURRENT_DATA &&
-      Math.abs(audio.currentTime - offset) > DRIFT_S
+      Math.abs(audio.currentTime - offset) > DRIFT_S + DRIFT_PER_RATE_S * (this.rate - 1)
     ) {
       audio.currentTime = offset;
     }
