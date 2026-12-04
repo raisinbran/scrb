@@ -23,6 +23,8 @@ interface MenuButtonProps {
    */
   menuWidth?: number | 'trigger';
   disabled?: boolean;
+  /** Small, centred labels, for short labels in a menu as narrow as its button. */
+  compact?: boolean;
 }
 
 type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
@@ -36,6 +38,7 @@ export function MenuButton({
   placement = 'below',
   menuWidth,
   disabled,
+  compact,
 }: MenuButtonProps) {
   const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -124,7 +127,7 @@ export function MenuButton({
               <button
                 key={item.label}
                 type="button"
-                className={styles.item}
+                className={compact ? `${styles.item} ${styles.compact}` : styles.item}
                 role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
                 aria-checked={item.checked}
                 onClick={() => {

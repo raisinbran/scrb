@@ -215,6 +215,23 @@
 }
 
 /* A short bar on the status line, outside the button so it keeps its progress role. */
+.speakerCount {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.speakerIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .rowProgress {
   position: absolute;
   inset-block-end: var(--space-2);
@@ -999,10 +1016,6 @@
   .playerTime {
     min-width: 0;
   }
-
-  .rateButton {
-    padding-inline: var(--space-1);
-  }
 }
 
 .volumeWrap {
@@ -1056,8 +1069,10 @@
   flex: none;
   /* Sized to its widest label ("0.25x"), so "1x" and "2x" take the same room and nothing reflows. */
   box-sizing: content-box;
-  width: 4ch;
-  padding-inline: var(--space-2);
+  width: 4.6ch;
+  font-size: var(--text-sm);
+  /* Room for the menu's own padding (menu edge, border, item padding) too, so the labels in its list never touch an edge. */
+  padding-inline: calc(var(--space-2) + 1px);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }

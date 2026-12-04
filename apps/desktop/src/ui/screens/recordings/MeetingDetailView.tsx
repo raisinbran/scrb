@@ -245,6 +245,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         placement="above"
         disabled={!meeting.hasAudio}
         menuWidth="trigger"
+        compact
         items={PLAYBACK_RATES.map((step) => ({
           label: rateLabel(step),
           checked: step === rate,

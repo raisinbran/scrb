@@ -366,7 +366,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 ## Round 9 rules
 
 - Banners hug their text: `fit-content`, centred, at most 75% of the panel, `text-wrap: balance`. Stacked banners keep a gap.
-- The playback row narrows by its own width (container query): volume track, then the Show in transcript text, then Mute go; last the seek track (at least 120 px) takes its own row. The window minimum width is 720 px.
+- The playback row is always one row. The seek track flexes and shrinks; below 460 px of player width the transport buttons tighten and volume moves into a popover (it never disappears). The speed button is sized to its widest label and its menu is exactly as wide as the button. A list row shows the speaker count as a person icon and number (tooltip "Speakers") so the Processing row, with its status chip and progress bar, fits the 212 px column without clipping. The window minimum width is 720 px.
 - Deliberate exception to the soft idle fill: media transport icons (play, skip back, skip forward) have no idle fill. A round fill shows on hover, focus and press; the hit target stays 34 px. Speed and Show in transcript keep the normal button fill.
 - The sidebar toggle sits at the bottom; the sidebar is its own card.
 - Search fields show their full placeholder at 960 px. A title-row action (Import, info icon) sits right of the title.
