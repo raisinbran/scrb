@@ -242,6 +242,20 @@ export function createConfiguredImportRunner(configPath: string) {
   };
 }
 
+/**
+ * Echo removal follows the saved Echo cancellation setting and is off for the Studio preset's
+ * bypass.  SCRB_ECHO_REMOVAL=0 is a kill switch for support, so a bad helper can be turned off
+ * without a new build.
+ */
+export function echoRemovalWanted(
+  audio: { echoCancellation: boolean; bypassSystemInputProcessing: boolean },
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return (
+    env['SCRB_ECHO_REMOVAL'] !== '0' && audio.echoCancellation && !audio.bypassSystemInputProcessing
+  );
+}
+
 /** Benchmark-measured settings for one final pass; every field is optional. */
 export interface FinalPassTuning {
   useGpu?: boolean;
@@ -262,6 +276,8 @@ export function createFinalPassRunner(
    * wins over `useGpu` here.
    */
   getTuning?: () => FinalPassTuning | undefined,
+  /** Outcome only (applied or why not): no audio, text or paths. */
+  onEchoRemoval?: (r: { applied: boolean; bypassReason?: string }) => void,
 ): RunFinalPass {
   return async ({
     tracks,
@@ -277,7 +293,10 @@ export function createFinalPassRunner(
     const threads = getThreads?.();
     const tuning = getTuning?.();
     const useGpu = configuredGpu ?? tuning?.useGpu;
-    const echoRemoval = echoRemovalEnabled?.() === true && apmFilter !== undefined;
+    const wanted = echoRemovalEnabled?.() === true;
+    if (wanted && apmFilter === undefined)
+      onEchoRemoval?.({ applied: false, bypassReason: 'helper-missing' });
+    const echoRemoval = wanted && apmFilter !== undefined;
     onEmbeddingModel?.(models.embedding);
     return runFinalPass({
       tools,
@@ -290,7 +309,9 @@ export function createFinalPassRunner(
       ...(tuning?.sherpaThreads ? { sherpaThreads: tuning.sherpaThreads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
       ...(micEdited ? { micEdited } : {}),
-      ...(echoRemoval ? { echoRemoval: { helperPath: apmFilter } } : {}),
+      ...(echoRemoval
+        ? { echoRemoval: { helperPath: apmFilter, ...(onEchoRemoval ? { onResult: onEchoRemoval } : {}) } }
+        : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),
     });

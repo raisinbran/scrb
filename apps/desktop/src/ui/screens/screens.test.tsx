@@ -558,7 +558,7 @@ describe('screens', () => {
       renderScreen(backend, <SettingsScreen />);
       expect(
         await screen.findByText(
-          /coming in a later version\. They do not change your recordings yet\. Echo cancellation and Bypass only affect an experimental macOS path that is off by default/,
+          /coming in a later version\. They do not change your recordings yet\. Echo cancellation and Bypass only change how the transcript treats speaker echo, on Windows/,
         ),
       ).toBeTruthy();
       for (const name of ['Voice Isolation', 'Studio', 'Custom']) {
@@ -573,7 +573,7 @@ describe('screens', () => {
       ).toBe(true);
       expect(
         screen.getByText(
-          /Separately enabled experimental macOS AEC can still use echo cancellation/,
+          /The saved echo cancellation setting still applies to speaker echo in transcripts/,
         ),
       ).toBeTruthy();
       expect(screen.queryByText('You have unsaved changes.')).toBeNull();
