@@ -909,9 +909,6 @@ function LoadedDetail(props: LoadedDetailProps) {
             }))}
           >
             {tab}
-            <span aria-hidden="true" className={styles.tabMenuCaret}>
-              ▾
-            </span>
           </MenuButton>
         ) : (
           TABS.map((name) => (
