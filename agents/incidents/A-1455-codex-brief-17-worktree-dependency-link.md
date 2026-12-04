@@ -1,4 +1,4 @@
-### A-1324 — 2026-12-02 — Codex Desktop — Brief 17 worktree check lacked desktop dependency link
+### A-1455 — 2026-12-02 — Codex Desktop — Brief 17 worktree check lacked desktop dependency link
 
 - **Agent:** Codex (model/effort unavailable from exposed session metadata, Mac desktop)
 - **Status / attribution:** Confirmed agent setup error; no product-code failure.

@@ -1,4 +1,4 @@
-### A-1323 — 2026-12-02 — Codex — Brief 17 setup and validation errors
+### A-1454 — 2026-12-02 — Codex — Brief 17 setup and validation errors
 
 - **Agent:** Codex (model/effort unavailable from exposed session metadata, Mac desktop)
 - **Status / attribution:** Confirmed agent errors; no production-code defect remains from these attempts.
