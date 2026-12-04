@@ -864,9 +864,11 @@ function LoadedDetail(props: LoadedDetailProps) {
             onClick={() => openFolder('meeting')}
           />
           {canReprocess && (
-            <Tooltip
-              interactive
-              label={
+            <IconButton
+              label="Re-process transcription"
+              icon="reprocess"
+              interactiveTip
+              tip={
                 <>
                   Re-process transcription. Recommended if the model in{' '}
                   <ScreenLink to="settings">Settings</ScreenLink> was upgraded from before. Edits
@@ -874,21 +876,14 @@ function LoadedDetail(props: LoadedDetailProps) {
                   outdated.
                 </>
               }
-            >
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => {
-                  setRetryError(null);
-                  void backend.call('retryFinalPass', { meetingId }).then(
-                    () => onChanged(),
-                    () => setRetryError('The transcript could not be re-processed.'),
-                  );
-                }}
-              >
-                Re-process
-              </button>
-            </Tooltip>
+              onClick={() => {
+                setRetryError(null);
+                void backend.call('retryFinalPass', { meetingId }).then(
+                  () => onChanged(),
+                  () => setRetryError('The transcript could not be re-processed.'),
+                );
+              }}
+            />
           )}
           <CopyTranscriptAction transcript={transcript} onError={setCopyError} />
           <span className={styles.actionEnd}>

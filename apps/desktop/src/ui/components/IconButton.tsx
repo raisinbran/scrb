@@ -28,7 +28,13 @@ export const ICONS = {
   folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   audioFolder:
     'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 12v3M12 10v6M15 12v3',
+  /** Two circling arrows around three waveform bars: re-process the audio. */
+  reprocess:
+    'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.6V8h-4.4M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.4V16h4.4M9 10v4M12 8.5v7M15 10.5v3',
 } as const;
+
+/** Icons drawn with a heavier stroke so fine detail stays legible at 16px. */
+const ICON_STROKE: Partial<Record<keyof typeof ICONS, number>> = { reprocess: 2.4 };
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'> {
   /** The accessible name and the tooltip. */
@@ -36,11 +42,13 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   icon: keyof typeof ICONS;
   /** Longer tooltip text, when the name alone does not explain the button. */
   tip?: ReactNode;
+  /** Lets the pointer move onto the tooltip, for tips that hold a link. */
+  interactiveTip?: boolean;
   danger?: boolean;
 }
 
 /** A fixed-size icon button; the label is its accessible name and tooltip. */
-export function IconButton({ label, icon, tip, danger, className, ...props }: IconButtonProps) {
+export function IconButton({ label, icon, tip, interactiveTip, danger, className, ...props }: IconButtonProps) {
   const classes = [
     styles.button,
     icon === 'info' && styles.info,
@@ -50,9 +58,14 @@ export function IconButton({ label, icon, tip, danger, className, ...props }: Ic
     .filter(Boolean)
     .join(' ');
   return (
-    <Tooltip label={tip ?? label}>
+    <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
       <button type="button" aria-label={label} {...props} className={classes}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className={styles.icon}
+          {...(ICON_STROKE[icon] ? { style: { strokeWidth: ICON_STROKE[icon] } } : {})}
+        >
           <path d={ICONS[icon]} />
         </svg>
       </button>

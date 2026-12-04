@@ -52,7 +52,7 @@ describe('Recordings', () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
       expect(screen.queryByText(/Your edits and speaker names are kept/)).toBeNull();
-      const button = screen.getByRole('button', { name: 'Re-process' });
+      const button = screen.getByRole('button', { name: 'Re-process transcription' });
       fireEvent.focus(button);
       expect(screen.getByRole('tooltip').textContent).toBe(
         'Re-process transcription. Recommended if the model in Settings was upgraded from before. Edits and speaker names are kept where the words still match. The summary may become outdated.',
@@ -61,7 +61,7 @@ describe('Recordings', () => {
       expect(await screen.findByRole('progressbar', {}, SLOW)).toBeTruthy();
       // The library list has its own progress bar, so wait for the detail view to swap the button out.
       await waitFor(
-        () => expect(screen.queryByRole('button', { name: 'Re-process' })).toBeNull(),
+        () => expect(screen.queryByRole('button', { name: 'Re-process transcription' })).toBeNull(),
         SLOW,
       );
     });
