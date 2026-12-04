@@ -69,9 +69,7 @@ async function audioSnapshot(audio: string, signal: AbortSignal) {
       signal.throwIfAborted();
       const info = await stat(file, { bigint: true });
       if (!info.isFile()) return null;
-      identity.push(
-        [file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String),
-      );
+      identity.push([file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String));
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
@@ -109,10 +107,7 @@ function selectStoredSpans(transcript: TranscriptFile) {
       startMs = undefined;
     };
     for (const word of segment.words) {
-      if (
-        startMs !== undefined &&
-        (word.startMs - endMs > 750 || word.endMs - startMs > 8000)
-      ) {
+      if (startMs !== undefined && (word.startMs - endMs > 750 || word.endMs - startMs > 8000)) {
         flush();
       }
       startMs ??= word.startMs;
@@ -186,8 +181,7 @@ export async function rebuildMissingVoiceProfiles(
           const known = new Set(transcript.speakers.map((speaker) => speaker.id));
           if (
             existing.speakers.some(
-              (voice) =>
-                !known.has(voice.speakerId) || !(Math.hypot(...voice.embedding) > 0),
+              (voice) => !known.has(voice.speakerId) || !(Math.hypot(...voice.embedding) > 0),
             )
           ) {
             result.incompatible++;
@@ -290,7 +284,7 @@ export function createStoredVoiceEmbeddingRunner(
     wavPath: string,
     spans: { start: number; end: number }[],
     signal: AbortSignal,
-  ) => Promise<number[][]> = (wavPath, spans, signal) =>
+  ) => Promise<(number[] | null)[]> = (wavPath, spans, signal) =>
     withSherpa(tools, models, signal, (sherpa) => sherpa.embedSpans(wavPath, spans)),
 ): VoiceProfileEmbeddingRunner {
   return async ({ transcript, tracks, workDir, signal }) => {
@@ -320,11 +314,7 @@ export function createStoredVoiceEmbeddingRunner(
       const totals = new Map<number, { vector: number[]; segments: number }>();
       spans.forEach((span, index) => {
         const vector = vectors[index];
-        if (
-          !vector?.length ||
-          !vector.every(Number.isFinite) ||
-          !(Math.hypot(...vector) > 0)
-        ) {
+        if (!vector?.length || !vector.every(Number.isFinite) || !(Math.hypot(...vector) > 0)) {
           return;
         }
         const weight = span.end - span.start;

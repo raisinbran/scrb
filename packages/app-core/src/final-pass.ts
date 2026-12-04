@@ -4,6 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorFields,
+  finalPassSpeakerIds,
   type Library,
   type ModelReplacement,
   type Segment,
@@ -33,7 +34,6 @@ import {
   type ProfileAssignmentEdit,
 } from './profile-matching.ts';
 import { prepareFinalVoices } from './voices.ts';
-import { finalPassSpeakerIds } from '@scrb/storage';
 import { jobVocabularyHint } from './vocabulary-hints.ts';
 import type { LargeModelGate } from './large-model-gate.ts';
 

@@ -626,3 +626,31 @@ describe('purge paths', () => {
     expect(await readFile(path.join(root, 'index.sqlite'))).toBeTruthy();
   });
 });
+
+describe('final-pass voice evidence', () => {
+  it('preserves existing voices on opt-out but invalidates them and their contributions on reprocess', async () => {
+    const { library } = await open();
+    try {
+      const a = profile(library, 'Invented A');
+      const b = profile(library, 'Invented B');
+      const { id } = await meetingWith(library, { a: a.id, b: b.id });
+      await library.reconcileContributions(id);
+      expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(2);
+      await library.updateMeeting(id, { buildVoiceProfiles: false });
+      expect((await library.readVoices(id))?.speakers).toHaveLength(2);
+      const saved = await library.applyFinalPass(id, {
+        speakers: [speaker('b'), speaker('new')],
+        segments: [
+          segment('replacement-a', 'b', words('invented replacement', 0), 'final'),
+          segment('replacement-b', 'new', words('invented replacement', 10_000), 'final'),
+        ],
+      });
+      expect(saved.segments[0]?.speakerId).not.toBe('b');
+      expect(await library.readVoices(id)).toBeNull();
+      await library.reconcileContributions(id);
+      expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
+    } finally {
+      await library.close();
+    }
+  });
+});
