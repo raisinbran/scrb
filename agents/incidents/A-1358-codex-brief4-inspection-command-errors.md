@@ -1,4 +1,4 @@
-### A-1320 — 2026-12-01 — Codex — Brief 4 inspection command errors
+### A-1358 — 2026-12-01 — Codex — Brief 4 inspection command errors
 
 - **Agent:** Codex (model unavailable, Windows Codex Desktop)
 - **What failed:** One `functions.exec` script did not parse because its JavaScript declaration used the reserved word `package` as a variable name. Inspection commands also referenced nonexistent paths (`packages/storage/src/types.ts`, `packages/transcription/src/final-pass.ts`, and `packages/desktop/src/main/backend.ts`), producing path errors. One patch did not apply because its context did not match.
