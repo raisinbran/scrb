@@ -13,18 +13,23 @@ export interface VoiceEntry {
 export interface VoicesFile {
   modelId: string;
   speakers: VoiceEntry[];
+  rebuildNoSpansRevision?: number;
 }
 
 interface StoredVoices {
   schemaVersion: 1;
   modelId: string;
   speakers: { speakerId: string; embedding: string; segments: number }[];
+  rebuildNoSpansRevision?: number;
 }
 
 export function encodeVoices(voices: VoicesFile): string {
   const stored: StoredVoices = {
     schemaVersion: 1,
     modelId: voices.modelId,
+    ...(voices.rebuildNoSpansRevision === undefined
+      ? {}
+      : { rebuildNoSpansRevision: voices.rebuildNoSpansRevision }),
     speakers: voices.speakers.map((entry) => ({
       speakerId: entry.speakerId,
       embedding: Buffer.from(
@@ -72,7 +77,18 @@ export function decodeVoices(text: string): VoicesFile {
     if (embedding.some((value) => !Number.isFinite(value))) throw corrupt();
     return { speakerId: raw.speakerId, embedding, segments: raw.segments };
   });
-  return { modelId: parsed.modelId, speakers };
+  const revision = parsed.rebuildNoSpansRevision;
+  if (
+    revision !== undefined &&
+    (!Number.isSafeInteger(revision) || revision < 0 || speakers.length !== 0)
+  ) {
+    throw corrupt();
+  }
+  return {
+    modelId: parsed.modelId,
+    speakers,
+    ...(revision === undefined ? {} : { rebuildNoSpansRevision: revision }),
+  };
 }
 
 /** Null when the file does not exist; throws `VOICES_CORRUPT` when it exists but is unusable. */

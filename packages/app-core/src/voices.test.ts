@@ -126,7 +126,7 @@ describe('voices.json after a final pass', () => {
     }
   });
 
-  it('the queue writes it before applying the transcript, and a re-run replaces it', async () => {
+  it('the queue commits voices for the saved transcript, and a re-run replaces them', async () => {
     const id = await meeting(true);
     const run: RunFinalPass = async (input) => {
       input.onEmbeddingModel?.('/model.onnx');

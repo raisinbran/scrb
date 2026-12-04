@@ -342,6 +342,35 @@ export type RenameLearning = (context: {
   profiles: VoiceProfile[];
 }) => { unlink: boolean; target: { profileId: string } | { create: string } | null };
 
+/** Incoming final segments keep their IDs through correction replay, even when speakers are rekeyed. */
+export function finalPassSpeakerIds(
+  incoming: ModelReplacement,
+  saved: TranscriptFile,
+): Map<string, string> {
+  const source = new Map(incoming.segments.map((segment) => [segment.id, segment.speakerId]));
+  const candidates = new Map<string, Set<string>>();
+  for (const segment of saved.segments) {
+    const id = source.get(segment.id);
+    if (id === undefined) continue;
+    const ids = candidates.get(id) ?? new Set<string>();
+    ids.add(segment.speakerId);
+    candidates.set(id, ids);
+  }
+  const result = new Map<string, string>();
+  for (const [id, ids] of candidates) {
+    const target = [...ids][0];
+    if (
+      ids.size === 1 &&
+      target !== undefined &&
+      [...candidates.values()].filter((other) => other.has(target)).length === 1 &&
+      saved.speakers.some((speaker) => speaker.id === target)
+    ) {
+      result.set(id, target);
+    }
+  }
+  return result;
+}
+
 export class Library {
   readonly paths: LibraryPaths;
   /** True when the user-selected root appears readable by other local users. */
@@ -604,6 +633,7 @@ export class Library {
       expectedRevision?: number;
       write?: AtomicWriteOptions;
       beforeSave?: () => void;
+      finalVoices?: { incoming: ModelReplacement; voices: VoicesFile | null };
     },
   ): Promise<TranscriptFile> {
     return this.withLock(meetingId, async () => {
@@ -622,7 +652,36 @@ export class Library {
       const learningChanged = current.corrections !== next.corrections;
       if (learningChanged) this.settings.set(`vocabulary.pending.${meetingId}`, true);
       options.beforeSave?.();
+      if (options.finalVoices) {
+        // Positional speaker IDs are not evidence of identity across final passes.
+        const files = this.meetingPaths(meetingId);
+        await fs.rm(files.suggestions, { force: true });
+        await fs.rm(files.voices, { force: true });
+        const affected = this.voiceProfiles.contributedProfileIds(meetingId);
+        if (affected.length > 0) {
+          this.voiceProfiles.dropMeetingContributions(meetingId);
+          this.voiceProfiles.recomputeProfiles(affected);
+        }
+      }
       await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
+      if (options.finalVoices?.voices) {
+        try {
+          const meeting = await this.getMeeting(meetingId);
+          if (meeting.buildVoiceProfiles && meeting.audioDeletedAt === null) {
+            const { incoming, voices } = options.finalVoices;
+            const ids = finalPassSpeakerIds(incoming, next);
+            await writeVoicesFile(this.meetingPaths(meetingId).voices, {
+              modelId: voices.modelId,
+              speakers: voices.speakers.flatMap((voice) => {
+                const speakerId = ids.get(voice.speakerId);
+                return speakerId === undefined ? [] : [{ ...voice, speakerId }];
+              }),
+            });
+          }
+        } catch (error) {
+          this.logger.log('warn', 'voices-not-saved', errorFields(error));
+        }
+      }
       if (learningChanged) {
         try {
           this.syncVocabulary(meetingId, current, next);
@@ -693,11 +752,16 @@ export class Library {
   }
 
   /** Reads the latest file under the lock, so corrections made during the pass are kept too. */
-  applyFinalPass(meetingId: string, incoming: ModelReplacement): Promise<TranscriptFile> {
+  applyFinalPass(
+    meetingId: string,
+    incoming: ModelReplacement,
+    voices: VoicesFile | null = null,
+  ): Promise<TranscriptFile> {
     return this.transcriptEdit(meetingId, () =>
       this.changeTranscript(meetingId, (current) => corrections.applyFinalPass(current, incoming), {
         userEdit: true,
         reprocessed: true,
+        finalVoices: { incoming, voices },
       }),
     );
   }
@@ -1081,8 +1145,6 @@ export class Library {
   private reconcileLocked(meetingId: string, relink = false): Promise<void> {
     return this.withLock(meetingId, async () => {
       if (getMeetingRow(this.db, meetingId) === null) return;
-      const store = this.voiceProfiles;
-      const existing = store.meetingContributions(meetingId);
       let voices: VoicesFile | null;
       try {
         voices = await readVoicesFile(this.meetingPaths(meetingId).voices);
@@ -1092,6 +1154,19 @@ export class Library {
         return;
       }
       const transcript = await this.readTranscript(meetingId);
+      this.reconcileVoiceRows(meetingId, transcript, voices, relink);
+    });
+  }
+
+  private reconcileVoiceRows(
+    meetingId: string,
+    transcript: TranscriptFile,
+    voices: VoicesFile | null,
+    relink = false,
+  ): void {
+    const store = this.voiceProfiles;
+    const existing = store.meetingContributions(meetingId);
+    store.withContributionTransaction(() => {
       // After undo or redo, a speaker that points at a profile gets its link back (a rename-away
       // removed it). Other edits never add links.
       for (const speaker of relink ? transcript.speakers : []) {
@@ -1123,6 +1198,74 @@ export class Library {
         if (!same) store.setContribution({ profileId, meetingId, ...want });
       }
     });
+  }
+
+  /** Commit a rebuild only while its source, consent and revision still match. */
+  commitRebuiltVoices(
+    meetingId: string,
+    revision: number,
+    wasEnabled: boolean,
+    voices: VoicesFile,
+    stillAllowed: () => Promise<boolean>,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    return this.withLock(
+      PROFILE_LOCK,
+      () =>
+        this.withLock(
+          meetingId,
+          async () => {
+            if (getMeetingRow(this.db, meetingId) === null) return false;
+            const meeting = await this.getMeeting(meetingId);
+            const transcript = await this.readTranscript(meetingId);
+            if (
+              meeting.status !== 'ready' ||
+              meeting.audioDeletedAt !== null ||
+              meeting.buildVoiceProfiles !== wasEnabled ||
+              transcript.revision !== revision
+            ) {
+              return false;
+            }
+            const previous = await this.readVoices(meetingId);
+            if (previous?.speakers.length) return false;
+            const allowed = async () => {
+              signal.throwIfAborted();
+              const valid = await stillAllowed();
+              signal.throwIfAborted();
+              return valid;
+            };
+            if (!(await allowed())) return false;
+            const file = this.meetingPaths(meetingId).voices;
+            let committed = false;
+            let changedFlag = false;
+            try {
+              await writeVoicesFile(file, voices);
+              if (!(await allowed())) return false;
+              if (voices.speakers.length > 0 && !wasEnabled) {
+                changedFlag = true;
+                await this.writeMeta(meetingId, { buildVoiceProfiles: true });
+              }
+              if (!(await allowed())) return false;
+              this.reconcileVoiceRows(meetingId, transcript, voices);
+              committed = true;
+              return true;
+            } finally {
+              if (!committed) {
+                try {
+                  if (previous) await writeVoicesFile(file, previous);
+                  else await fs.rm(file, { force: true });
+                } finally {
+                  if (changedFlag) {
+                    await this.writeMeta(meetingId, { buildVoiceProfiles: wasEnabled });
+                  }
+                }
+              }
+            }
+          },
+          signal,
+        ),
+      signal,
+    );
   }
 
   /** Null when the meeting has none. Throws `VOICES_CORRUPT` when the file is unusable. */

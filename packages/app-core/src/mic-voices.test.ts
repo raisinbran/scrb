@@ -10,7 +10,7 @@ import {
   APPROVED_PROFILE_MODEL,
   startProfileMatching,
 } from './profile-matching.ts';
-import { saveFinalVoices } from './voices.ts';
+import { prepareFinalVoices, saveFinalVoices } from './voices.ts';
 
 const approved = async (): Promise<string> => APPROVED_EMBEDDING_SHA256;
 
@@ -101,9 +101,9 @@ describe('mic voices stay out of profiles', () => {
     const profileOf = async (extraId: string): Promise<string | null> => {
       const id = await meeting();
       const t = transcript(extraId);
-      await saveFinalVoices(library, id, t, '/model.onnx', approved);
+      const voices = await prepareFinalVoices(library, id, t, '/model.onnx', approved);
       await library.updateMeeting(id, { status: 'ready' });
-      await library.applyFinalPass(id, toModelReplacement(t));
+      await library.applyFinalPass(id, toModelReplacement(t), voices);
       await startProfileMatching(library, approved)(
         id,
         t,
