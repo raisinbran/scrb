@@ -26,7 +26,9 @@ import {
 } from './suggestions-file.ts';
 import { desiredContributions, touchedSpeakers } from './voice-contributions.ts';
 import {
+  readStagedVoices,
   readVoicesFile,
+  writeStagedVoices,
   writeVoicesFile,
   type VoiceEntry,
   type VoicesFile,
@@ -652,10 +654,22 @@ export class Library {
       const learningChanged = current.corrections !== next.corrections;
       if (learningChanged) this.settings.set(`vocabulary.pending.${meetingId}`, true);
       options.beforeSave?.();
+      let stash: (() => Promise<void>) | undefined;
       if (options.finalVoices) {
-        // Positional speaker IDs are not evidence of identity across final passes.
+        // Positional speaker IDs are not evidence of identity across final passes. The old
+        // evidence moves to a revision-stamped stash first, so a save that provably did not
+        // happen can put it back, and a crash is settled by `recoverInterruptedVoices`.
         const files = this.meetingPaths(meetingId);
         await fs.rm(files.suggestions, { force: true });
+        const old = await readVoicesFile(files.voices).catch(() => null);
+        if (old) {
+          await writeStagedVoices(`${files.voices}.invalidated`, old, {
+            invalidatedRevision: current.revision,
+          });
+          stash = async () => {
+            await fs.rename(`${files.voices}.invalidated`, files.voices);
+          };
+        }
         await fs.rm(files.voices, { force: true });
         const affected = this.voiceProfiles.contributedProfileIds(meetingId);
         if (affected.length > 0) {
@@ -663,7 +677,27 @@ export class Library {
           this.voiceProfiles.recomputeProfiles(affected);
         }
       }
-      await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
+      try {
+        await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
+      } catch (error) {
+        if (options.finalVoices) {
+          // Restore only when the old transcript is proven still in place; otherwise fail closed.
+          const after = await loadDocument(TRANSCRIPT_FORMAT, file).catch(() => null);
+          if (after?.doc.revision === current.revision && stash) {
+            const restored = await stash().then(
+              () => readVoicesFile(this.meetingPaths(meetingId).voices).catch(() => null),
+              () => null,
+            );
+            if (restored) this.reconcileVoiceRows(meetingId, current, restored);
+          } else {
+            await fs.rm(`${this.meetingPaths(meetingId).voices}.invalidated`, { force: true });
+          }
+        }
+        throw error;
+      }
+      if (options.finalVoices) {
+        await fs.rm(`${this.meetingPaths(meetingId).voices}.invalidated`, { force: true });
+      }
       if (options.finalVoices?.voices) {
         try {
           const meeting = await this.getMeeting(meetingId);
@@ -1200,7 +1234,74 @@ export class Library {
     });
   }
 
-  /** Commit a rebuild only while its source, consent and revision still match. */
+  /** Rows follow the stored evidence; with none, this meeting contributes nothing. */
+  private settleRows(meetingId: string, transcript: TranscriptFile, voices: VoicesFile | null) {
+    if (voices?.speakers.length) {
+      this.reconcileVoiceRows(meetingId, transcript, voices);
+      return;
+    }
+    const affected = this.voiceProfiles.contributedProfileIds(meetingId);
+    if (affected.length > 0) {
+      this.voiceProfiles.dropMeetingContributions(meetingId);
+      this.voiceProfiles.recomputeProfiles(affected);
+    }
+  }
+
+  /**
+   * Settles an interrupted voice-evidence update. Staged files are never read as evidence, so a
+   * stop leaves the committed file as it was: an uncommitted rebuild is discarded and its opt-in
+   * undone; evidence set aside for a transcript replacement returns only when the transcript
+   * still has the revision it matched. The caller holds the profile and meeting locks.
+   */
+  private async recoverVoicesLocked(meetingId: string): Promise<void> {
+    if (getMeetingRow(this.db, meetingId) === null) return;
+    const voices = this.meetingPaths(meetingId).voices;
+    const pending = `${voices}.pending`;
+    const invalidated = `${voices}.invalidated`;
+    let touched = false;
+    const staged = await readStagedVoices(pending);
+    if (staged || (await fs.stat(pending).catch(() => null))) {
+      if (staged?.note.wasEnabled === false) {
+        await this.writeMeta(meetingId, { buildVoiceProfiles: false });
+      }
+      await fs.rm(pending, { force: true });
+      touched = true;
+    }
+    const old = await readStagedVoices(invalidated);
+    if (old || (await fs.stat(invalidated).catch(() => null))) {
+      const transcript = await this.readTranscript(meetingId);
+      const present = await fs.stat(voices).catch(() => null);
+      if (old && !present && old.note.invalidatedRevision === transcript.revision) {
+        await fs.rename(invalidated, voices);
+      } else {
+        await fs.rm(invalidated, { force: true });
+      }
+      touched = true;
+    }
+    if (touched) {
+      const transcript = await this.readTranscript(meetingId);
+      let current: VoicesFile | null;
+      try {
+        current = await readVoicesFile(voices);
+      } catch {
+        return;
+      }
+      this.settleRows(meetingId, transcript, current);
+    }
+  }
+
+  recoverInterruptedVoices(meetingId: string): Promise<void> {
+    return this.withLock(PROFILE_LOCK, () =>
+      this.withLock(meetingId, () => this.recoverVoicesLocked(meetingId)),
+    );
+  }
+
+  /**
+   * Commit a rebuild only while its source, consent and revision still match. `baseSpeakerIds`
+   * are the speakers already stored, which the new file keeps. Order: stage the new file,
+   * update contribution rows, set opt-in, then rename the staged file into place; the rename is
+   * the commit. A stop before it leaves the old file, and recovery removes the leftovers.
+   */
   commitRebuiltVoices(
     meetingId: string,
     revision: number,
@@ -1208,6 +1309,7 @@ export class Library {
     voices: VoicesFile,
     stillAllowed: () => Promise<boolean>,
     signal: AbortSignal,
+    baseSpeakerIds: string[] = [],
   ): Promise<boolean> {
     return this.withLock(
       PROFILE_LOCK,
@@ -1216,6 +1318,7 @@ export class Library {
           meetingId,
           async () => {
             if (getMeetingRow(this.db, meetingId) === null) return false;
+            await this.recoverVoicesLocked(meetingId);
             const meeting = await this.getMeeting(meetingId);
             const transcript = await this.readTranscript(meetingId);
             if (
@@ -1227,7 +1330,10 @@ export class Library {
               return false;
             }
             const previous = await this.readVoices(meetingId);
-            if (previous?.speakers.length) return false;
+            const stored = (previous?.speakers ?? []).map((voice) => voice.speakerId).sort();
+            if (JSON.stringify(stored) !== JSON.stringify([...baseSpeakerIds].sort())) {
+              return false;
+            }
             const allowed = async () => {
               signal.throwIfAborted();
               const valid = await stillAllowed();
@@ -1236,24 +1342,26 @@ export class Library {
             };
             if (!(await allowed())) return false;
             const file = this.meetingPaths(meetingId).voices;
+            const pending = `${file}.pending`;
             let committed = false;
             let changedFlag = false;
             try {
-              await writeVoicesFile(file, voices);
+              await writeStagedVoices(pending, voices, { wasEnabled });
+              this.reconcileVoiceRows(meetingId, transcript, voices);
               if (!(await allowed())) return false;
               if (voices.speakers.length > 0 && !wasEnabled) {
                 changedFlag = true;
                 await this.writeMeta(meetingId, { buildVoiceProfiles: true });
               }
               if (!(await allowed())) return false;
-              this.reconcileVoiceRows(meetingId, transcript, voices);
+              await fs.rename(pending, file);
               committed = true;
               return true;
             } finally {
               if (!committed) {
                 try {
-                  if (previous) await writeVoicesFile(file, previous);
-                  else await fs.rm(file, { force: true });
+                  await fs.rm(pending, { force: true });
+                  this.settleRows(meetingId, transcript, previous);
                 } finally {
                   if (changedFlag) {
                     await this.writeMeta(meetingId, { buildVoiceProfiles: wasEnabled });

@@ -106,3 +106,40 @@ export async function readVoicesFile(file: string): Promise<VoicesFile | null> {
 export function writeVoicesFile(file: string, voices: VoicesFile): Promise<void> {
   return atomicWriteFile(file, encodeVoices(voices));
 }
+
+/** Extra facts stored beside a staged copy of the voices; `decodeVoices` ignores them. */
+export interface StagedVoicesNote {
+  /** An update not yet committed: the meeting's opt-in before it began. */
+  wasEnabled?: boolean;
+  /** Evidence taken out of service before a transcript replacement: the revision it matched. */
+  invalidatedRevision?: number;
+}
+
+export function writeStagedVoices(
+  file: string,
+  voices: VoicesFile,
+  note: StagedVoicesNote,
+): Promise<void> {
+  return atomicWriteFile(file, JSON.stringify({ ...JSON.parse(encodeVoices(voices)), ...note }));
+}
+
+/** Null when absent or unreadable: a staged copy that cannot be read is never trusted. */
+export async function readStagedVoices(
+  file: string,
+): Promise<{ voices: VoicesFile; note: StagedVoicesNote } | null> {
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const raw = JSON.parse(text) as StagedVoicesNote;
+    return {
+      voices: decodeVoices(text),
+      note: {
+        ...(typeof raw.wasEnabled === 'boolean' ? { wasEnabled: raw.wasEnabled } : {}),
+        ...(Number.isSafeInteger(raw.invalidatedRevision)
+          ? { invalidatedRevision: raw.invalidatedRevision as number }
+          : {}),
+      },
+    };
+  } catch {
+    return null;
+  }
+}

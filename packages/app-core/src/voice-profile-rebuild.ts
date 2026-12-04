@@ -32,6 +32,8 @@ export interface VoiceProfileRebuildResult {
   noMeetingTrack: number;
   noUsableSpans: number;
   incompatible: number;
+  /** Some eligible speakers have evidence and the rest failed extraction; they retry next run. */
+  partial: number;
   failed: number;
   skippedChanged: number;
 }
@@ -117,7 +119,9 @@ function selectStoredSpans(transcript: TranscriptFile) {
     return spans;
   });
   const spans = embeddingSpans(raw);
-  return { speakerIds, spans };
+  const withSpans = new Set(spans.map((span) => span.speaker));
+  const eligible = [...speakerIds].filter(([, index]) => withSpans.has(index)).map(([id]) => id);
+  return { speakerIds, spans, eligible };
 }
 
 /** Builds missing meeting voice files only when called by an explicit app action. */
@@ -140,6 +144,7 @@ export async function rebuildMissingVoiceProfiles(
     noMeetingTrack: 0,
     noUsableSpans: 0,
     incompatible: 0,
+    partial: 0,
     failed: 0,
     skippedChanged: 0,
   };
@@ -171,12 +176,16 @@ export async function rebuildMissingVoiceProfiles(
           result.skippedMissingAudio++;
           continue;
         }
+        // Finish or undo any interrupted evidence update before reading the evidence.
+        await library.recoverInterruptedVoices(row.id);
         const transcript = await library.readTranscript(row.id);
         const existing = await library.readVoices(row.id);
         if (existing && existing.modelId !== APPROVED_PROFILE_MODEL) {
           result.incompatible++;
           continue;
         }
+        // A speaker with a valid vector is complete; an eligible speaker without one retries below.
+        let kept: ReturnType<typeof finalVoiceEntries> = [];
         if (existing?.speakers.length) {
           const known = new Set(transcript.speakers.map((speaker) => speaker.id));
           if (
@@ -187,9 +196,13 @@ export async function rebuildMissingVoiceProfiles(
             result.incompatible++;
             continue;
           }
-          await library.reconcileContributions(row.id);
-          result.skippedExisting++;
-          continue;
+          const have = new Set(existing.speakers.map((voice) => voice.speakerId));
+          if (selectStoredSpans(transcript).eligible.every((id) => have.has(id))) {
+            await library.reconcileContributions(row.id);
+            result.skippedExisting++;
+            continue;
+          }
+          kept = existing.speakers;
         }
         if (!snapshot.tracks.some((track) => track.kind === 'meeting')) {
           result.noMeetingTrack++;
@@ -199,8 +212,10 @@ export async function rebuildMissingVoiceProfiles(
           result.skippedExisting++;
           continue;
         }
-        const noSpans = selectStoredSpans(transcript).spans.length === 0;
+        const { eligible, spans: storedSpans } = selectStoredSpans(transcript);
+        const noSpans = storedSpans.length === 0;
         let speakers: ReturnType<typeof finalVoiceEntries> = [];
+        let partial = false;
         if (!noSpans) {
           workDir = join(library.meetingCache(row.id), `voice-profile-rebuild-${randomUUID()}`);
           await mkdir(workDir, { recursive: true });
@@ -219,11 +234,18 @@ export async function rebuildMissingVoiceProfiles(
             : await run();
           signal.throwIfAborted();
           const known = new Set(transcript.speakers.map((speaker) => speaker.id));
-          speakers = finalVoiceEntries(computed).filter((voice) => known.has(voice.speakerId));
-          if (speakers.length === 0) {
-            result.failed++;
+          const have = new Set(kept.map((voice) => voice.speakerId));
+          const fresh = finalVoiceEntries(computed).filter(
+            (voice) => known.has(voice.speakerId) && !have.has(voice.speakerId),
+          );
+          speakers = [...kept, ...fresh];
+          if (fresh.length === 0) {
+            if (kept.length === 0) result.failed++;
+            else result.partial++;
             continue;
           }
+          const covered = new Set(speakers.map((voice) => voice.speakerId));
+          partial = !eligible.every((id) => covered.has(id));
         }
         const committed = await library.commitRebuiltVoices(
           row.id,
@@ -239,9 +261,11 @@ export async function rebuildMissingVoiceProfiles(
             (await audioSnapshot(audio, signal))?.identity === snapshot.identity &&
             enabled(),
           signal,
+          kept.map((voice) => voice.speakerId),
         );
         if (!committed) result.skippedChanged++;
         else if (noSpans) result.noUsableSpans++;
+        else if (partial) result.partial++;
         else result.rebuilt++;
       } catch (error) {
         signal.throwIfAborted();
