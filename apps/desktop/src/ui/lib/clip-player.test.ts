@@ -127,6 +127,76 @@ describe('ClipPlayer', () => {
     expect(ends).toEqual([null]);
   });
 
+  it('keeps playing into the next chunks when the clip runs past the first', async () => {
+    const chunk = (index: number) => ({
+      track: 'meeting' as const,
+      startMs: index * 5000,
+      endMs: (index + 1) * 5000,
+      url: `scribe-media://m/${index}`,
+    });
+    const requested: number[] = [];
+    const backend = {
+      call: vi.fn((name: string, request: { positionMs?: number }) => {
+        if (name !== 'getPlaybackMedia') return Promise.resolve(undefined);
+        const at = request.positionMs as number;
+        requested.push(at);
+        const index = Math.floor(at / 5000);
+        return Promise.resolve({
+          chunks: [chunk(index)],
+          nextPositionMs: index < 3 ? (index + 1) * 5000 : null,
+        });
+      }),
+    } as unknown as Backend;
+    const audios: FakeAudio[] = [];
+    const ends: Array<string | null> = [];
+    const player = new ClipPlayer(
+      backend,
+      (error) => ends.push(error),
+      () => {
+        const audio = new FakeAudio();
+        audios.push(audio);
+        return audio as unknown as AudioOutput;
+      },
+    );
+    await player.play('m1', 3000, 9000, undefined, 0);
+    expect(requested).toEqual([3000, 5000]);
+    expect(audios).toHaveLength(2);
+    expect(audios.map(({ paused }) => paused)).toEqual([false, true]);
+    (audios[0] as FakeAudio).currentTime = 4.98;
+    vi.advanceTimersByTime(50);
+    expect((audios[1] as FakeAudio).paused).toBe(false);
+    audios[0]?.listeners.get('ended')?.();
+    expect(ends).toEqual([]);
+    (audios[1] as FakeAudio).currentTime = 4.1;
+    vi.advanceTimersByTime(50);
+    expect(ends).toEqual([null]);
+  });
+
+  it('opens the session once more when a seek was overtaken, and fails if that fails too', async () => {
+    const { player, audios, ends, calls, backend } = setup([meeting]);
+    const answer = vi.mocked(backend.call).getMockImplementation() as (
+      name: string,
+    ) => Promise<unknown>;
+    let refusals = 1;
+    vi.mocked(backend.call).mockImplementation(((name: string) => {
+      if (name === 'getPlaybackMedia' && refusals > 0) {
+        refusals -= 1;
+        calls.push(name);
+        return Promise.reject(new Error('That audio is not saved yet.'));
+      }
+      return answer(name);
+    }) as never);
+    await player.play('m1', 10_000, 12_000);
+    expect(calls.filter((name) => name === 'seekAudio')).toHaveLength(2);
+    expect(audios).toHaveLength(1);
+    expect(ends).toEqual([]);
+    player.stop();
+
+    refusals = 2;
+    await player.play('m1', 10_000, 12_000);
+    expect(ends).toEqual(['That audio is not saved yet.']);
+  });
+
   it('stop pauses at once and ends the backend session', async () => {
     const { player, audios, ends, calls } = setup([meeting]);
     await player.play('m1', 1000, 5000);
