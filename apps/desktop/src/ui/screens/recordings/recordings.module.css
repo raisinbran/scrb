@@ -548,6 +548,7 @@
 }
 
 .actions {
+  align-self: stretch;
   max-width: 100%;
   margin-top: var(--space-1);
 }
@@ -1254,6 +1255,11 @@ div.editHint button {
   stroke: currentColor;
   stroke-width: 2.4;
   stroke-linecap: round;
+}
+
+/* Delete sits at the far right end of the action row, apart from the safe actions. */
+.actionEnd {
+  margin-inline-start: auto;
 }
 
 /* Narrow panels: the tabs become one dropdown button, level with the Transcript tools. */

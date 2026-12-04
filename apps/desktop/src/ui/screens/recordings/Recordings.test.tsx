@@ -1206,23 +1206,28 @@ describe('Recordings', () => {
       );
     });
 
-    it('opens both folders', async () => {
+    it('opens the meeting folder, which holds the transcript and the audio folder', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
       const call = vi.spyOn(backend, 'call');
       fireEvent.click(screen.getByRole('button', { name: 'Open meeting folder' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
+      expect(screen.queryByRole('button', { name: 'Open audio folder' })).toBeNull();
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
         expect.objectContaining({
           folder: 'meeting',
         }),
       );
+    });
+
+    it('opens the audio folder from the Audio tab', async () => {
+      renderScreen();
+      await openTab(/Vendor call/, 'Audio');
+      const call = vi.spyOn(backend, 'call');
+      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
-        expect.objectContaining({
-          folder: 'audio',
-        }),
+        expect.objectContaining({ folder: 'audio' }),
       );
     });
 
@@ -1369,14 +1374,7 @@ describe('Recordings', () => {
     it('names every icon button', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
-      for (const name of [
-        'Export',
-        'Open meeting folder',
-        'Open audio folder',
-        'Delete',
-        'Undo',
-        'Redo',
-      ]) {
+      for (const name of ['Export', 'Open meeting folder', 'Delete', 'Undo', 'Redo']) {
         expect(screen.getByRole('button', { name })).toBeTruthy();
       }
       const mute = screen.getByRole('button', { name: 'Mute' });
@@ -1589,8 +1587,18 @@ describe('Recordings', () => {
     async function openExport(title: RegExp) {
       await openMeeting(title);
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Transcript' }));
       return screen.findByRole('dialog', { name: 'Export meeting' });
     }
+
+    it('offers Transcript and Audio under the one Export button', async () => {
+      renderScreen();
+      await openMeeting(/Depot rollout/);
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByRole('menuitem', { name: 'Transcript' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Audio' }));
+      expect(await screen.findByRole('dialog', { name: 'Export audio' })).toBeTruthy();
+    });
 
     it('exports and offers the folder', async () => {
       renderScreen();

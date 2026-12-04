@@ -843,37 +843,25 @@ function LoadedDetail(props: LoadedDetailProps) {
           </div>
         </div>
         <div className={styles.actions}>
-          <IconButton
+          <MenuButton
             label="Export"
+            tip="Export"
             icon="export"
             disabled={unfinished}
-            onClick={() => setDialog('export')}
+            items={[
+              { label: 'Transcript', onSelect: () => setDialog('export') },
+              {
+                label: 'Audio',
+                onSelect: () => setDialog('exportAudio'),
+                disabled: audioExportDisabled,
+                hint: 'Available after recording and processing finish',
+              },
+            ]}
           />
-          <Tooltip
-            label={
-              audioExportDisabled ? 'Available after recording and processing finish' : undefined
-            }
-          >
-            <button
-              type="button"
-              className={styles.button}
-              aria-disabled={audioExportDisabled}
-              onClick={() => {
-                if (!audioExportDisabled) setDialog('exportAudio');
-              }}
-            >
-              Export audio
-            </button>
-          </Tooltip>
           <IconButton
             label="Open meeting folder"
             icon="folder"
             onClick={() => openFolder('meeting')}
-          />
-          <IconButton
-            label="Open audio folder"
-            icon="audioFolder"
-            onClick={() => openFolder('audio')}
           />
           {canReprocess && (
             <Tooltip
@@ -902,14 +890,16 @@ function LoadedDetail(props: LoadedDetailProps) {
               </button>
             </Tooltip>
           )}
-          <IconButton
-            label="Delete"
-            icon="trash"
-            danger
-            disabled={unfinished || meeting.status === 'deleting'}
-            onClick={() => setDialog('delete')}
-          />
           <CopyTranscriptAction transcript={transcript} onError={setCopyError} />
+          <span className={styles.actionEnd}>
+            <IconButton
+              label="Delete"
+              icon="trash"
+              danger
+              disabled={unfinished || meeting.status === 'deleting'}
+              onClick={() => setDialog('delete')}
+            />
+          </span>
         </div>
       </header>
 

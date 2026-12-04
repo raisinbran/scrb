@@ -32,7 +32,13 @@
   background: var(--color-card-inset);
 }
 
-.item:hover,
+.item:hover:not([aria-disabled='true']),
 .item:focus-visible {
   background: var(--color-surface-hover);
+}
+
+/* Inert but readable; it never lights up on hover (see disabled-hover-rule.test). */
+.itemDisabled {
+  color: var(--color-text-muted);
+  opacity: 0.55;
 }

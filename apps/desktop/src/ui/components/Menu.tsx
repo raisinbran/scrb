@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ICONS } from './IconButton.tsx';
+import iconStyles from './IconButton.module.css';
 import { Tooltip } from './Tooltip.tsx';
 import styles from './Menu.module.css';
 
@@ -8,6 +10,9 @@ export interface MenuItem {
   onSelect(): void;
   /** Marks the current choice in a pick-one list (role menuitemradio). */
   checked?: boolean;
+  /** Greyed out and inert; `hint` says why, in a tooltip. */
+  disabled?: boolean;
+  hint?: string;
 }
 
 interface MenuButtonProps {
@@ -15,7 +20,7 @@ interface MenuButtonProps {
   label: string;
   className?: string;
   items: MenuItem[];
-  children: ReactNode;
+  children?: ReactNode;
   /** Where the list opens relative to the button. Above is a drop-up. */
   placement?: 'below' | 'above';
   /**
@@ -28,6 +33,8 @@ interface MenuButtonProps {
   compact?: boolean;
   /** A tooltip for the button itself (one word is usually enough). */
   tip?: string;
+  /** Draws the button as a standard icon button (30px, `IconButton` look) instead of text. */
+  icon?: keyof typeof ICONS;
 }
 
 type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
@@ -43,6 +50,7 @@ export function MenuButton({
   disabled,
   compact,
   tip,
+  icon,
 }: MenuButtonProps) {
   const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -101,7 +109,7 @@ export function MenuButton({
     <button
       ref={button}
       type="button"
-      className={className}
+      className={icon ? [iconStyles.button, className].filter(Boolean).join(' ') : className}
       aria-label={label}
       disabled={disabled}
       aria-haspopup="menu"
@@ -109,7 +117,13 @@ export function MenuButton({
       aria-controls={open ? menuId : undefined}
       onClick={toggle}
     >
-      {children}
+      {icon ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={iconStyles.icon}>
+          <path d={ICONS[icon]} />
+        </svg>
+      ) : (
+        children
+      )}
     </button>
   );
 
@@ -131,21 +145,37 @@ export function MenuButton({
             }
             onKeyDown={onKeyDown}
           >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={compact ? `${styles.item} ${styles.compact}` : styles.item}
-                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
-                aria-checked={item.checked}
-                onClick={() => {
-                  close();
-                  item.onSelect();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+            {items.map((item) => {
+              const entry = (
+                <button
+                  key={item.label}
+                  type="button"
+                  className={[
+                    compact ? `${styles.item} ${styles.compact}` : styles.item,
+                    item.disabled ? styles.itemDisabled : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                  aria-checked={item.checked}
+                  aria-disabled={item.disabled ? true : undefined}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    close();
+                    item.onSelect();
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+              return item.disabled && item.hint ? (
+                <Tooltip key={item.label} label={item.hint} placement="right">
+                  {entry}
+                </Tooltip>
+              ) : (
+                entry
+              );
+            })}
           </div>,
           document.body,
         )}
