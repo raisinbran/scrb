@@ -500,11 +500,12 @@ export function createMeetingHandlers(
       return editState(await library.readTranscript(meetingId));
     },
     applyCorrection: async (request) => {
-      const { meetingId, range, text, remember } = request as {
+      const { meetingId, range, text, remember, applyToAll } = request as {
         meetingId: string;
         range: WordRange;
         text: string;
         remember: boolean;
+        applyToAll?: boolean;
       };
       await requireMeeting(library, meetingId);
       const before = await library.readTranscript(meetingId);
@@ -513,6 +514,7 @@ export function createMeetingHandlers(
           wordIds: selectedWordIds(before, range),
           replacement: text,
           remember,
+          applyToAll: applyToAll === true,
         });
         publishEdit(before, after, emit);
         await publishOutdated(library, before, after, emit);
