@@ -1005,7 +1005,12 @@ interface MeetingDetailViewProps {
   onBack(notice?: string): void;
 }
 
-export function MeetingDetailView({ meetingId, jumpMs, jumpNonce, onBack }: MeetingDetailViewProps) {
+export function MeetingDetailView({
+  meetingId,
+  jumpMs,
+  jumpNonce,
+  onBack,
+}: MeetingDetailViewProps) {
   const backend = useBackend();
   const load = useCallback(
     (client: Backend) => client.call('getMeeting', { meetingId }),

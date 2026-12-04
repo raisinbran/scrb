@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { MeetingId } from '@scrb/contracts';
-import { rememberedPlaybackPosition, rememberPlaybackPosition } from './playback-position-memory.ts';
+import {
+  rememberedPlaybackPosition,
+  rememberPlaybackPosition,
+} from './playback-position-memory.ts';
 import { usePlayback, type Playback } from '../screens/recordings/use-playback.ts';
 
 interface PlaybackContextValue {
