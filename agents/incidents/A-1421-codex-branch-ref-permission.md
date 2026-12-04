@@ -1,4 +1,4 @@
-### A-1323 — 2026-12-02 — Codex — branch ref write blocked by sandbox
+### A-1421 — 2026-12-02 — Codex — branch ref write blocked by sandbox
 
 - **Agent:** Codex (Luna, High, Codex Desktop / Windows)
 - **What failed:** Creating `codex/benchmark-clip` and later checking out the unchanged backend source for test-only line-ending normalization could not write the shared repository metadata.

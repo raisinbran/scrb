@@ -19,6 +19,9 @@ import type {
   ExportFinished,
   ExportId,
   ExportRequest,
+  AudioExportRequest,
+  AudioExportResult,
+  AudioExportProgress,
   ImportCancelled,
   ImportFailed,
   ImportFinished,
@@ -232,6 +235,12 @@ export interface BackendCalls {
   exportMeeting: { request: ExportRequest; response: { exportId: ExportId } };
   /** Shows the file this run saved for `exportId` in the system file manager. Unknown id gives `notFound`. */
   revealExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Saves the meeting's original audio as WAV files in a folder the user picks. Resolves when finished. */
+  exportAudio: { request: AudioExportRequest; response: AudioExportResult };
+  /** @addition Stops the audio export with this id; saves nothing. Unknown or finished id does nothing. */
+  cancelAudioExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Shows the first file the audio export saved in the system file manager. Unknown id gives `notFound`. */
+  revealAudioExport: { request: { exportId: ExportId }; response: void };
 
   // Settings
   getPrivacyJurisdictions: { request: void; response: { countries: string[]; usStates: string[] } };
@@ -312,6 +321,8 @@ export interface BackendEvents {
 
   // Library
   exportFinished: ExportFinished;
+  /** @addition */
+  audioExportProgress: AudioExportProgress;
   meetingChanged: MeetingListItem;
 
   // Settings
@@ -434,6 +445,9 @@ const CALL_TABLE: Record<CallName, true> = {
   openMeetingFolder: true,
   exportMeeting: true,
   revealExport: true,
+  exportAudio: true,
+  cancelAudioExport: true,
+  revealAudioExport: true,
   getPrivacyJurisdictions: true,
   getSharedLibraryNotice: true,
   dismissSharedLibraryNotice: true,
@@ -475,6 +489,7 @@ const EVENT_TABLE: Record<EventName, true> = {
   summaryProgress: true,
   summaryOutdated: true,
   exportFinished: true,
+  audioExportProgress: true,
   meetingChanged: true,
   modelDownloadProgress: true,
   miniWindowHiddenChanged: true,
