@@ -353,6 +353,9 @@ describe('storage location migration handler', () => {
     await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
       StorageMoveInterruption,
     );
+    // Windows cannot delete an index that is still open.
+    libraries.splice(libraries.indexOf(f.library), 1);
+    await f.library.close();
     await rm(f.source, { recursive: true, force: true });
     await expect(useEarlierLibrary(f.userData)).rejects.toMatchObject({ code: 'conflict' });
     expect((await readdir(f.userData)).includes('storage-move-journal.json')).toBe(true);
