@@ -97,7 +97,7 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
   const provenance = JSON.parse(
     readFileSync(requiredFile(stagingDir, 'PROVENANCE.json', 'staging provenance'), 'utf8'),
   );
-  if (slice === 3) {
+  if (slice === 3 || slice === 4) {
     const capture = provenance.sources?.capture;
     if (
       !capture ||

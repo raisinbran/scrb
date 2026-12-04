@@ -160,6 +160,32 @@ describe('verify-win-package', () => {
     );
   });
 
+  it('rejects a slice-4 package without capture helper provenance', () => {
+    const config = fixture(4);
+    const stagedPath = path.join(config.stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(stagedPath, 'utf8'));
+    delete provenance.sources.capture;
+    const changed = JSON.stringify(provenance);
+    writeFileSync(stagedPath, changed);
+    writeFileSync(path.join(config.packagedDir, 'PROVENANCE.json'), changed);
+    expect(() => verifyWindowsPackage({ ...config, slice: 4 })).toThrow(
+      /capture helper provenance is missing/,
+    );
+  });
+
+  it('rejects a slice-4 package with invalid capture helper provenance', () => {
+    const config = fixture(4);
+    const stagedPath = path.join(config.stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(stagedPath, 'utf8'));
+    provenance.sources.capture.opusLibrarySha256 = 'not-a-hash';
+    const changed = JSON.stringify(provenance);
+    writeFileSync(stagedPath, changed);
+    writeFileSync(path.join(config.packagedDir, 'PROVENANCE.json'), changed);
+    expect(() => verifyWindowsPackage({ ...config, slice: 4 })).toThrow(
+      /capture helper provenance is missing/,
+    );
+  });
+
   it('rejects a slice-3 package without source-compatible helper provenance', () => {
     const config = fixture(3);
     const provenancePath = path.join(config.stagingDir, 'PROVENANCE.json');

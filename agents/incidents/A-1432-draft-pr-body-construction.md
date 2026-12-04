@@ -1,4 +1,4 @@
-### A-1324 — 2026-12-01 — Unattributed — draft PR body construction error
+### A-1432 — 2026-12-01 — Unattributed — draft PR body construction error
 
 - **Agent:** Unattributed (GPT-6, Windows desktop; identity suppressed to comply with the no-agent-names rule)
 - **What failed:** The first draft-PR creation tool call failed before sending because an unescaped backtick in a JavaScript template literal caused `.worktrees/audio-gap-causes` to be evaluated as an undeclared variable.

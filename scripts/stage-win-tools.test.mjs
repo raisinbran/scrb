@@ -6,11 +6,13 @@ import path from 'node:path';
 import {
   CAPTURE_TOOL,
   APM_FILTER_TOOL,
+  createApmFilterBuildManifest,
   createCaptureBuildManifest,
   parseDumpbinArchitecture,
   parseDumpbinDependencies,
   REQUIRED_TOOLS,
   stageWindowsTools,
+  validateApmFilterBuildManifest,
   validateCaptureBuildManifest,
 } from './stage-win-tools.mjs';
 
@@ -108,7 +110,61 @@ function captureBuildFixture() {
   return { captureBinary, captureSource, buildScript, opusSourceCommit, opusLibrary, manifest };
 }
 
+function apmFilterBuildFixture() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'scrb-apm-build-'));
+  temporary.push(root);
+  const files = {
+    helperBinary: path.join(root, APM_FILTER_TOOL),
+    helperSource: path.join(root, 'apm_filter.cpp'),
+    mesonBuild: path.join(root, 'meson.build'),
+    buildScript: path.join(root, 'build.cmd'),
+  };
+  writeFileSync(files.helperBinary, 'echo binary v1');
+  writeFileSync(files.helperSource, 'echo source v1');
+  writeFileSync(files.mesonBuild, 'meson v1');
+  writeFileSync(files.buildScript, 'build v1');
+  const identity = { sourceFileCommit: 'b'.repeat(40), webrtcSourceCommit: 'c'.repeat(40) };
+  const manifest = createApmFilterBuildManifest({
+    repositoryHead: 'a'.repeat(40),
+    ...identity,
+    ...files,
+  });
+  return { files, identity, manifest };
+}
+
 describe('stage-win-tools', () => {
+  it('accepts an echo helper only when binary and sources match the build-time manifest', () => {
+    const { files, identity, manifest } = apmFilterBuildFixture();
+    expect(validateApmFilterBuildManifest(manifest, { ...files, ...identity })).toEqual(manifest);
+  });
+
+  it.each([
+    ['helperBinary', 'binarySha256'],
+    ['helperSource', 'sourceSha256'],
+    ['mesonBuild', 'mesonBuildSha256'],
+    ['buildScript', 'buildScriptSha256'],
+  ])('rejects a stale echo helper when %s changed after the build', (input, field) => {
+    const { files, identity, manifest } = apmFilterBuildFixture();
+    writeFileSync(files[input], 'changed after build');
+    expect(() => validateApmFilterBuildManifest(manifest, { ...files, ...identity })).toThrow(
+      new RegExp(`${field} does not match`),
+    );
+  });
+
+  it('rejects an echo helper with a missing or foreign build manifest', () => {
+    const { files, identity, manifest } = apmFilterBuildFixture();
+    expect(() => validateApmFilterBuildManifest(undefined, { ...files, ...identity })).toThrow(
+      /missing or has an unsupported schema/,
+    );
+    expect(() =>
+      validateApmFilterBuildManifest(manifest, {
+        ...files,
+        ...identity,
+        webrtcSourceCommit: 'd'.repeat(40),
+      }),
+    ).toThrow(/webrtcSourceCommit does not match/);
+  });
+
   it('parses DLL imports from dumpbin output', () => {
     expect(
       parseDumpbinDependencies(
@@ -269,26 +325,37 @@ describe('stage-win-tools', () => {
       captureProvenance: { source: 'capture fixture' },
       includeApmFilter: true,
       apmFilterProvenance: { architecture: 'x64', binarySha256: 'a'.repeat(64) },
-      verifyTools: (directory) => expect(existsSync(path.join(directory, APM_FILTER_TOOL))).toBe(true),
+      verifyTools: (directory) =>
+        expect(existsSync(path.join(directory, APM_FILTER_TOOL))).toBe(true),
     });
 
     expect(audit.files.filter((file) => file.name.endsWith('.exe'))).toHaveLength(8);
     expect(audit.dependencyEdges).toContainEqual(
-      expect.objectContaining({ from: APM_FILTER_TOOL, dependency: 'MSVCP140.dll', resolution: 'bundle' }),
+      expect.objectContaining({
+        from: APM_FILTER_TOOL,
+        dependency: 'MSVCP140.dll',
+        resolution: 'bundle',
+      }),
     );
-    expect(JSON.parse(readFileSync(path.join(config.outputDir, 'PROVENANCE.json'), 'utf8')).sources.apmFilter)
-      .toEqual({ architecture: 'x64', binarySha256: 'a'.repeat(64) });
+    expect(
+      JSON.parse(readFileSync(path.join(config.outputDir, 'PROVENANCE.json'), 'utf8')).sources
+        .apmFilter,
+    ).toEqual({ architecture: 'x64', binarySha256: 'a'.repeat(64) });
   });
 
   it('requires the capture slice and helper provenance when staging the echo helper', () => {
     const config = fixture();
-    expect(() => stageWindowsTools({ ...config, includeApmFilter: true })).toThrow(/requires the complete slice-3/);
-    expect(() => stageWindowsTools({
-      ...config,
-      includeCapture: true,
-      captureProvenance: {},
-      includeApmFilter: true,
-    })).toThrow(/echo helper source provenance is required/);
+    expect(() => stageWindowsTools({ ...config, includeApmFilter: true })).toThrow(
+      /requires the complete slice-3/,
+    );
+    expect(() =>
+      stageWindowsTools({
+        ...config,
+        includeCapture: true,
+        captureProvenance: {},
+        includeApmFilter: true,
+      }),
+    ).toThrow(/echo helper source provenance is required/);
   });
 
   it('fails when a required tool is missing', () => {
