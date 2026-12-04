@@ -553,8 +553,7 @@ export async function openBackend(
         const parent = parentWindow();
         const options = {
           properties: ['openDirectory', 'createDirectory'] as (
-            | 'openDirectory'
-            | 'createDirectory'
+            'openDirectory' | 'createDirectory'
           )[],
         };
         const picked = parent
