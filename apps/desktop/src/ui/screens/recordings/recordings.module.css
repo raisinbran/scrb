@@ -742,11 +742,6 @@
   color: var(--color-word-idle);
 }
 
-/* The line being followed reads at full contrast; tint and bar mark it without changing any width. */
-.segmentActive .words {
-  color: var(--color-text);
-}
-
 .wordProvisional {
   font-style: italic;
   color: var(--color-text-muted);
@@ -757,12 +752,9 @@
   text-underline-offset: 3px;
 }
 
-/*
- * Only the current word is heavier. A stroke thickens the glyphs without touching the advance
- * widths, so the line never reflows; a real bold weight would move every word after it.
- */
+/* While following, every word is gray and the current one is full contrast. Colour never changes a width. */
 .wordCurrent {
-  -webkit-text-stroke: 0.045em currentcolor;
+  color: var(--color-text);
 }
 
 .gapRow {
