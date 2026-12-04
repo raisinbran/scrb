@@ -759,13 +759,12 @@
 
 /*
  * After the state classes, so the current word wins for every state. The filled accent mark is
- * visible from across the line; the ring extends it without changing any width or line height.
+ * visible from across the line; it adds no padding, so no width or line height changes.
  */
 .wordCurrent {
   color: var(--color-on-accent);
   background: var(--color-accent);
   border-radius: var(--radius-control);
-  box-shadow: 0 0 0 2px var(--color-accent);
 }
 
 .gapRow {
