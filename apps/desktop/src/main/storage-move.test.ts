@@ -19,7 +19,10 @@ import {
   isSameWindowsUser,
   looksLikeSyncFolder,
   recoverStorageMoveJournal,
+  createLibraryRecoveryHandlers,
+  useEarlierLibrary,
   STORAGE_MOVE_JOURNAL,
+  StorageMoveDestinationError,
   StorageMoveInterruption,
   type StorageMoveDependencies,
 } from './storage-move.ts';
@@ -307,5 +310,65 @@ describe('storage location migration handler', () => {
     f.confirm.mockResolvedValueOnce(false);
     await createStorageLocationHandler(f.deps)();
     expect(states).toEqual([true, false]);
+  });
+
+  it('serves the two recovery calls and keeps the move record after a restart or folder open', async () => {
+    const f = await fixture('recovery calls');
+    const restart = vi.fn();
+    const openFolder = vi.fn(async () => '');
+    const handlers = createLibraryRecoveryHandlers({
+      userData: f.userData,
+      sourceRoot: f.source,
+      destinationRoot: f.destination,
+      restart,
+      openFolder,
+    });
+    await expect(handlers.getLibraryRecovery()).resolves.toEqual({
+      newFolder: f.destination,
+      earlierFolder: f.source,
+    });
+    await handlers.resolveLibraryRecovery({ action: 'openEarlierFolder' });
+    expect(openFolder).toHaveBeenCalledWith(f.source);
+    await handlers.resolveLibraryRecovery({ action: 'tryAgain' });
+    expect(restart).toHaveBeenCalledTimes(1);
+    await expect(handlers.resolveLibraryRecovery({ action: 'nope' })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+  });
+
+  it('switches back to the earlier library, deletes nothing, and keeps the move record renamed', async () => {
+    const f = await fixture('go back');
+    f.deps.onStep = (step) => {
+      if (step === 'pointer-written') throw new StorageMoveInterruption(step);
+    };
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
+      StorageMoveInterruption,
+    );
+    await rm(f.destination, { recursive: true, force: true });
+    await expect(
+      recoverStorageMoveJournal(f.userData, f.destination, vi.fn()),
+    ).rejects.toBeInstanceOf(StorageMoveDestinationError);
+    await expect(useEarlierLibrary(f.userData)).resolves.toBe(f.source);
+    await expect(verifyExistingLibrary(f.source)).resolves.toMatchObject({ fileCount: 3 });
+    const names = await readdir(f.userData);
+    expect(names.some((name) => name.startsWith('storage-move-journal.json.undone-'))).toBe(true);
+    expect(names).not.toContain('storage-move-journal.json');
+    await expect(recoverStorageMoveJournal(f.userData, f.source, vi.fn())).resolves.toBeUndefined();
+  });
+
+  it('refuses to switch back when the earlier library no longer verifies', async () => {
+    const f = await fixture('go back refused');
+    f.deps.onStep = (step) => {
+      if (step === 'pointer-written') throw new StorageMoveInterruption(step);
+    };
+    await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
+      StorageMoveInterruption,
+    );
+    // Windows cannot delete an index that is still open.
+    libraries.splice(libraries.indexOf(f.library), 1);
+    await f.library.close();
+    await rm(f.source, { recursive: true, force: true });
+    await expect(useEarlierLibrary(f.userData)).rejects.toMatchObject({ code: 'conflict' });
+    expect((await readdir(f.userData)).includes('storage-move-journal.json')).toBe(true);
   });
 });

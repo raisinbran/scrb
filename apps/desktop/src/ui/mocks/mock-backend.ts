@@ -136,6 +136,7 @@ export type ArmedFault =
   | 'noModelInfo'
   | 'slowPc'
   | 'modelsMissing'
+  | 'libraryRecovery'
   | 'startDenied';
 
 type Handlers = {
@@ -1882,6 +1883,20 @@ export class MockBackend implements Backend {
       if (!this.updatedModels.delete(role)) {
         throw new ContractError({ code: 'conflict', message: 'No previous model is available.' });
       }
+    },
+
+    getLibraryRecovery: () =>
+      this.armed.has('libraryRecovery')
+        ? {
+            newFolder: 'D:\\Scribe Library (new location)',
+            earlierFolder: 'C:\\Users\\You\\Documents\\Scribe Library',
+          }
+        : null,
+    resolveLibraryRecovery: ({ action }) => {
+      if (!this.armed.has('libraryRecovery')) {
+        throw new ContractError({ code: 'conflict', message: 'There is nothing to recover.' });
+      }
+      if (action === 'switchToEarlier') this.armed.delete('libraryRecovery');
     },
 
     getSetupStatus: () => {

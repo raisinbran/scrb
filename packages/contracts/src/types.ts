@@ -716,6 +716,16 @@ export type PermissionKind = 'microphone' | 'meetingAudio';
 /** `unknown`: the OS offers no way to read it, as with System Audio Recording on macOS. */
 export type PermissionState = 'notDetermined' | 'granted' | 'denied' | 'unknown';
 
+/** Set only when the app started without a library because a moved library's new folder is missing or incomplete. */
+export interface LibraryRecovery {
+  /** The folder the app was moved to and could not use. */
+  newFolder: string;
+  /** The retained earlier library, or null when none is recorded. */
+  earlierFolder: string | null;
+}
+
+export type LibraryRecoveryAction = 'switchToEarlier' | 'tryAgain' | 'openEarlierFolder';
+
 export interface SetupStatus {
   models: ModelInfo[];
   permissions: Record<PermissionKind, PermissionState>;

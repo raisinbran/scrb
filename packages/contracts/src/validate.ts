@@ -356,6 +356,10 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   installModelUpdate: shape({ role: modelRole }),
   revertModel: shape({ role: modelRole }),
 
+  getLibraryRecovery: nothing,
+  resolveLibraryRecovery: shape({
+    action: oneOf('switchToEarlier', 'tryAgain', 'openEarlierFolder'),
+  }),
   getSetupStatus: nothing,
   startModelDownload: nothing,
   cancelModelDownload: nothing,

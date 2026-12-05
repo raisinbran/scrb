@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { ContractError, type AppSettings } from '@scrb/contracts';
-import { atomicWriteFile, StorageError } from '@scrb/storage';
+import { atomicWriteFile, StorageError, writeLibraryLocation } from '@scrb/storage';
 import {
   cleanupStaging,
   copyLibraryToStaging,
@@ -320,11 +320,16 @@ function isJournal(value: unknown): value is StorageMoveJournal {
 }
 
 export class StorageMoveDestinationError extends StorageError {
-  constructor() {
+  readonly sourceRoot: string;
+  readonly destinationRoot: string;
+
+  constructor(sourceRoot: string, destinationRoot: string) {
     super(
       'STORAGE_MOVE_DESTINATION_UNVERIFIED',
       'The new library location is missing or incomplete after a storage move. The move record was kept.',
     );
+    this.sourceRoot = sourceRoot;
+    this.destinationRoot = destinationRoot;
   }
 }
 
@@ -361,7 +366,7 @@ export async function recoverStorageMoveJournal(
       await verifyExistingLibrary(destination);
     } catch {
       log('[Scribe] The switched library location did not verify; the move record was kept.');
-      throw new StorageMoveDestinationError();
+      throw new StorageMoveDestinationError(source, destination);
     }
     if (journal.stagingRoot) {
       await removeStagingMarkerIfMatches(journal.stagingRoot, journal.id);
@@ -392,4 +397,63 @@ export async function recoverStorageMoveJournal(
     }
   }
   await fs.rm(file, { force: true });
+}
+
+/**
+ * Goes back to the library a storage move left in place: only when the earlier library still
+ * verifies, and without deleting anything in either folder. The move record is kept under a
+ * new name, so the history stays for review and the next start does not try recovery again.
+ */
+export async function useEarlierLibrary(userData: string): Promise<string> {
+  const file = path.join(userData, STORAGE_MOVE_JOURNAL);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch {
+    throw conflict('There is no storage move to go back from.');
+  }
+  if (!isJournal(parsed) || parsed.phase !== 'switched') {
+    throw conflict('The storage move record cannot be used to go back.');
+  }
+  const source = path.resolve(parsed.sourceRoot);
+  try {
+    await verifyExistingLibrary(source);
+  } catch {
+    throw conflict('The earlier library could not be verified, so Scribe did not switch to it.');
+  }
+  await writeLibraryLocation(userData, source);
+  await fs.rename(file, path.join(userData, `${STORAGE_MOVE_JOURNAL}.undone-${parsed.id}`));
+  return source;
+}
+
+/**
+ * The two calls the blocked start serves, so the app's own dialog can show both folders and act.
+ * Everything else keeps refusing, because no library is open.
+ */
+export function createLibraryRecoveryHandlers(deps: {
+  userData: string;
+  sourceRoot: string;
+  destinationRoot: string;
+  restart(): void;
+  openFolder(folder: string): Promise<unknown>;
+}) {
+  return {
+    getLibraryRecovery: async () => ({
+      newFolder: deps.destinationRoot,
+      earlierFolder: deps.sourceRoot,
+    }),
+    resolveLibraryRecovery: async (request: unknown) => {
+      const action = (request as { action?: string }).action;
+      if (action === 'switchToEarlier') {
+        await useEarlierLibrary(deps.userData);
+        deps.restart();
+      } else if (action === 'tryAgain') {
+        deps.restart();
+      } else if (action === 'openEarlierFolder') {
+        await deps.openFolder(deps.sourceRoot);
+      } else {
+        throw conflict('Unknown recovery action.');
+      }
+    },
+  };
 }

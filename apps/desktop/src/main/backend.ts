@@ -67,6 +67,8 @@ import {
   createStorageLocationHandler,
   isOwnedByCurrentUser,
   recoverStorageMoveJournal,
+  createLibraryRecoveryHandlers,
+  StorageMoveDestinationError,
 } from './storage-move.ts';
 import {
   createStorageMoveGate,
@@ -125,11 +127,18 @@ function resolveForIsolation(target: string): string {
   return path.resolve(realpathSync(candidate), ...suffix);
 }
 
+export interface BackendRecovery {
+  kind: 'blocked' | 'retainedCopy';
+  folder: string;
+  /** Set when a storage move left an earlier library that can be switched back to. */
+  earlierLibrary?: string;
+}
+
 export interface OpenedBackend {
   handlers: CallHandlers;
   /** Null when no library opened, so there is no audio to serve. */
   playback: PlaybackMedia | null;
-  recovery: { kind: 'blocked' | 'retainedCopy'; folder: string } | null;
+  recovery: BackendRecovery | null;
   /** Shown once the window is up: a message box with no window blocks launch on macOS. */
   warning: string | null;
   close(): Promise<void>;
@@ -667,6 +676,7 @@ export async function openBackend(
           getSettings: async () => settings.getSettings(),
           updateSettings: async (request) => settings.updateSettings(request as SettingsPatch),
           pickStorageLocation: storageLocationHandler,
+          getLibraryRecovery: async () => null,
           getSetupStatus: createSetupStatusHandler({
             readSettings: settings.getSettings,
             helper,
@@ -795,14 +805,29 @@ export async function openBackend(
           fallback,
           readLibraryLocation,
         ),
+        ...(error instanceof StorageMoveDestinationError
+          ? { earlierLibrary: error.sourceRoot }
+          : {}),
       },
-      handlers: {},
+      handlers:
+        error instanceof StorageMoveDestinationError
+          ? createLibraryRecoveryHandlers({
+              userData: app.getPath('userData'),
+              sourceRoot: error.sourceRoot,
+              destinationRoot: error.destinationRoot,
+              restart: () => {
+                requestSafeRelaunch();
+                app.quit();
+              },
+              openFolder: (folder) => shell.openPath(folder),
+            })
+          : {},
       playback: null,
       warning:
         code === 'INDEX_SPACE'
           ? 'There is not enough disk space to upgrade the library. Its files were kept. Free some space and reopen the app.'
-          : code === 'STORAGE_MOVE_DESTINATION_UNVERIFIED'
-            ? 'The new library location is missing or incomplete after a storage move. Nothing was created there and the earlier library was kept. Reconnect or finish syncing the new folder, then reopen the app.'
+          : error instanceof StorageMoveDestinationError
+            ? 'Your library is not available in its new folder. Nothing was deleted.'
             : code === 'INDEX_RECOVERY_REQUIRED'
               ? 'An unfinished index upgrade needs review. The index and recovery snapshot are preserved; library features are unavailable until it is resolved.'
               : 'The library could not be opened. Its files were kept; library features are unavailable until it is repaired.',
