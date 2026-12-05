@@ -997,6 +997,55 @@ describe('Recordings', () => {
         expect(window.getSelection()?.toString()).toBe('');
       });
 
+      it('corrects every identical spelling with one undo, and remembers an unticked box', async () => {
+        window.localStorage.removeItem('scrb.corrections.applyToAll');
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        const shown = () => screen.getAllByText(/./, { selector: '[data-word]' });
+        const texts = shown().map((word) => word.textContent);
+        const repeated = texts.find((text, i) => texts.indexOf(text) !== i) as string;
+        const copies = texts.filter((text) => text === repeated).length;
+        expect(copies).toBeGreaterThan(1);
+
+        fireEvent.doubleClick(shown().find((word) => word.textContent === repeated) as HTMLElement);
+        const form = await screen.findByRole('form', { name: 'Correct transcript' });
+        const box = within(form).getByRole('checkbox', {
+          name: 'Apply to all identical misspellings',
+        }) as HTMLInputElement;
+        expect(box.checked).toBe(true);
+        fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Zebra' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(copies),
+        );
+        fireEvent.click(undoButton());
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(0),
+        );
+
+        fireEvent.doubleClick(shown().find((word) => word.textContent === repeated) as HTMLElement);
+        const again = await screen.findByRole('form', { name: 'Correct transcript' });
+        fireEvent.click(
+          within(again).getByRole('checkbox', { name: 'Apply to all identical misspellings' }),
+        );
+        fireEvent.change(within(again).getByRole('textbox'), { target: { value: 'Zebra' } });
+        fireEvent.click(within(again).getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(1),
+        );
+        fireEvent.doubleClick(shown().find((word) => word.textContent === 'Zebra') as HTMLElement);
+        const reopened = await screen.findByRole('form', { name: 'Correct transcript' });
+        expect(
+          (
+            within(reopened).getByRole('checkbox', {
+              name: 'Apply to all identical misspellings',
+            }) as HTMLInputElement
+          ).checked,
+        ).toBe(false);
+        window.localStorage.removeItem('scrb.corrections.applyToAll');
+      });
+
       it('right-click offers Copy and Correct text for the word under the pointer', async () => {
         const writeText = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

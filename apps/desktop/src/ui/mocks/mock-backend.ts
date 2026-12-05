@@ -1081,7 +1081,13 @@ export class MockBackend implements Backend {
     });
   }
 
-  private correct(meetingId: string, range: WordRange, text: string, remember: boolean) {
+  private correct(
+    meetingId: string,
+    range: WordRange,
+    text: string,
+    remember: boolean,
+    applyToAll = false,
+  ) {
     const segments = this.transcriptOf(meetingId);
     const edit = correctWordRange(segments, range, text, this.id('correction'));
     if (!edit) {
@@ -1089,7 +1095,31 @@ export class MockBackend implements Backend {
     }
     if (remember) this.rememberTerm(text, edit.originalText);
     this.applyEdit(meetingId, edit.before, edit.after);
-    return this.pushUndo(meetingId, { before: edit.before, after: edit.after });
+    const target = edit.originalText.split(' ');
+    const before = new Map(edit.before.map((segment) => [segment.id, segment]));
+    const runs: WordRange[] = [];
+    for (const segment of applyToAll ? this.transcriptOf(meetingId) : []) {
+      for (let at = 0; at + target.length <= segment.words.length; at++) {
+        const run = segment.words.slice(at, at + target.length);
+        if (run.some((word, k) => word.text !== target[k] || word.state === 'corrected')) continue;
+        runs.push({ firstWordId: run[0]!.id, lastWordId: run.at(-1)!.id });
+        at += target.length - 1;
+      }
+    }
+    for (const run of runs) {
+      const other = correctWordRange(
+        this.transcriptOf(meetingId),
+        run,
+        text,
+        this.id('correction'),
+      );
+      if (!other) continue;
+      for (const item of other.before) if (!before.has(item.id)) before.set(item.id, item);
+      this.applyEdit(meetingId, other.before, other.after);
+    }
+    const touched = new Set(before.keys());
+    const finals = this.transcriptOf(meetingId).filter((segment) => touched.has(segment.id));
+    return this.pushUndo(meetingId, { before: [...before.values()], after: finals });
   }
 
   private rememberTerm(term: string, misheard: string): void {
@@ -1362,8 +1392,8 @@ export class MockBackend implements Backend {
       this.findMeeting(meetingId);
       return this.undoStateOf(meetingId);
     },
-    applyCorrection: ({ meetingId, range, text, remember }) =>
-      this.correct(meetingId, range, text, remember),
+    applyCorrection: ({ meetingId, range, text, remember, applyToAll }) =>
+      this.correct(meetingId, range, text, remember, applyToAll),
     reassignSpeaker: ({ meetingId, range, speakerId }) => {
       this.findSpeaker(meetingId, speakerId);
       if (selectionOverlapsOtherSpeech(this.transcriptOf(meetingId), range)) {

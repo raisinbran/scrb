@@ -390,7 +390,7 @@ interface TranscriptTabProps {
 }
 
 export interface TranscriptEditing {
-  correctWord(wordId: string, text: string, remember: boolean): Promise<void>;
+  correctWord(wordId: string, text: string, remember: boolean, applyToAll: boolean): Promise<void>;
   renameSpeaker(speakerId: string, name: string): Promise<void>;
 }
 
@@ -862,8 +862,8 @@ export function TranscriptTab(props: TranscriptTabProps) {
           getRect={() =>
             document.querySelector(`[data-word="${editWord.id}"]`)?.getBoundingClientRect() ?? null
           }
-          onApply={async (text, remember) => {
-            await editing.correctWord(editWord.id, text, remember);
+          onApply={async (text, remember, applyToAll) => {
+            await editing.correctWord(editWord.id, text, remember, applyToAll);
             closeEditor();
           }}
           onCancel={closeEditor}

@@ -789,12 +789,13 @@ function LoadedDetail(props: LoadedDetailProps) {
 
   const editing: TranscriptEditing | undefined = canEdit
     ? {
-        correctWord: async (wordId, text, remember) => {
+        correctWord: async (wordId, text, remember, applyToAll) => {
           const next = await backend.call('applyCorrection', {
             meetingId,
             range: { firstWordId: wordId, lastWordId: wordId },
             text,
             remember,
+            applyToAll,
           });
           undoState.record(next);
         },

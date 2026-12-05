@@ -126,7 +126,14 @@ export interface BackendCalls {
   };
   getUndoState: { request: { meetingId: MeetingId }; response: UndoState };
   applyCorrection: {
-    request: { meetingId: MeetingId; range: WordRange; text: string; remember: boolean };
+    request: {
+      meetingId: MeetingId;
+      range: WordRange;
+      text: string;
+      remember: boolean;
+      /** Also corrects every other identical wording in this transcript, as one undo step. */
+      applyToAll?: boolean;
+    };
     response: UndoState;
   };
   reassignSpeaker: {
