@@ -27,11 +27,13 @@ import {
   type StorageMoveDependencies,
 } from './storage-move.ts';
 
+// Windows can hold a just-written file for a moment (scanner, indexer), so removal retries on EBUSY.
+const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
 const roots: string[] = [];
 const libraries: Library[] = [];
 afterEach(async () => {
   await Promise.all(libraries.splice(0).map((library) => library.close()));
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => rm(root, REMOVE)));
 });
 
 async function fixture(destinationName = 'new library') {
@@ -283,7 +285,7 @@ describe('storage location migration handler', () => {
     await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
       StorageMoveInterruption,
     );
-    await rm(f.destination, { recursive: true, force: true });
+    await rm(f.destination, REMOVE);
     await expect(
       recoverStorageMoveJournal(f.userData, f.destination, vi.fn()),
     ).rejects.toMatchObject({ code: 'STORAGE_MOVE_DESTINATION_UNVERIFIED' });
@@ -344,7 +346,7 @@ describe('storage location migration handler', () => {
     await expect(createStorageLocationHandler(f.deps)()).rejects.toBeInstanceOf(
       StorageMoveInterruption,
     );
-    await rm(f.destination, { recursive: true, force: true });
+    await rm(f.destination, REMOVE);
     await expect(
       recoverStorageMoveJournal(f.userData, f.destination, vi.fn()),
     ).rejects.toBeInstanceOf(StorageMoveDestinationError);
@@ -367,7 +369,7 @@ describe('storage location migration handler', () => {
     // Windows cannot delete an index that is still open.
     libraries.splice(libraries.indexOf(f.library), 1);
     await f.library.close();
-    await rm(f.source, { recursive: true, force: true });
+    await rm(f.source, REMOVE);
     await expect(useEarlierLibrary(f.userData)).rejects.toMatchObject({ code: 'conflict' });
     expect((await readdir(f.userData)).includes('storage-move-journal.json')).toBe(true);
   });
