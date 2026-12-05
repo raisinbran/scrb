@@ -4,7 +4,16 @@ import { parseProbe, wavHeader } from '../src/audio.js';
 import { oggCrc } from '../src/ogg.js';
 import { assemble, buildTurns, decideSpeakers, dropRoomEcho } from '../src/finalPass.js';
 import { checkProbe, decodeArgs, parseChunkList } from '../src/importFile.js';
-import { HINTED_MAX_CONTEXT, parseVadSegments, parseWords, wholeFileArgs } from '../src/whisper.js';
+import {
+  HINTED_MAX_CONTEXT,
+  STYLE_PROMPT,
+  decodeWithoutFlatStyle,
+  isEnglish,
+  isFlat,
+  parseVadSegments,
+  parseWords,
+  wholeFileArgs,
+} from '../src/whisper.js';
 import type { Word } from '../src/types.js';
 
 describe('whisper settings', () => {
@@ -265,5 +274,58 @@ describe('final-pass assembly', () => {
 describe('oggCrc', () => {
   it('matches the known Ogg checksum', () => {
     expect(oggCrc(new TextEncoder().encode('123456789'))).toBe(0x89a1897f);
+  });
+});
+
+describe('flat transcripts', () => {
+  const words = (n: number, endEvery: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      text: endEvery > 0 && (i + 1) % endEvery === 0 ? 'word.' : 'word',
+      startMs: i * 400,
+      endMs: i * 400 + 300,
+      confidence: 1,
+    }));
+
+  it('calls a long track with almost no sentence endings flat, and nothing else', () => {
+    expect(isFlat(words(600, 0))).toBe(true);
+    expect(isFlat(words(600, 120))).toBe(true);
+    expect(isFlat(words(600, 40))).toBe(false);
+    expect(isFlat(words(150, 0))).toBe(false);
+  });
+
+  it('decodes again with the style prompt when the first decode is flat, and keeps the better one', async () => {
+    const prompts: (string | undefined)[] = [];
+    const out = await decodeWithoutFlatStyle(async (prompt) => {
+      prompts.push(prompt);
+      return prompt ? words(600, 20) : words(600, 0);
+    }, true);
+    expect(prompts).toEqual([undefined, STYLE_PROMPT]);
+    expect(out.filter((w) => w.text.endsWith('.')).length).toBe(30);
+  });
+
+  it('keeps the first decode when the second is no better', async () => {
+    const first = words(600, 0);
+    let calls = 0;
+    const out = await decodeWithoutFlatStyle(
+      async () => (calls++ === 0 ? first : words(600, 0)),
+      true,
+    );
+    expect(out).toBe(first);
+    expect(calls).toBe(2);
+  });
+
+  it('treats an unset or English language as English and anything else as not', () => {
+    expect(isEnglish(undefined)).toBe(true);
+    expect(isEnglish('en')).toBe(true);
+    expect(isEnglish('en-GB')).toBe(true);
+    expect(isEnglish('es')).toBe(false);
+    expect(isEnglish('auto')).toBe(false);
+  });
+
+  it('decodes once when the track is normal, or a retry is not allowed (hint or other language)', async () => {
+    let calls = 0;
+    await decodeWithoutFlatStyle(async () => (calls++, words(600, 30)), true);
+    await decodeWithoutFlatStyle(async () => (calls++, words(600, 0)), false);
+    expect(calls).toBe(2);
   });
 });
