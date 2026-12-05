@@ -52,7 +52,7 @@ describe('Notifications preferences', () => {
     backend.dispose();
   });
 
-  it('with the switch off, shows the privacy banner briefly at each new recording, with a close button', () => {
+  it('keeps the privacy reminder per recording, briefly, with a close button when its switch is off', () => {
     vi.useFakeTimers();
     current.meetingId = 'synthetic-meeting-11';
     const backend = new MockBackend();
