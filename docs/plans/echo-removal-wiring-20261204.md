@@ -1,6 +1,6 @@
 # Echo removal in the real final pass: where it plugs in (2026-12-04)
 
-Builds on [the detector plan](windows-mic-echo-aec-detector-20261130.md). That plan's slices 1 and 2 are merged: the detector (`echoRemoved.ts`), its wiring in `runFinalPass`, and the packaged `scrb-apm-filter.exe`. Until now the wiring was reachable only with the environment variable `SCRB_ECHO_REMOVAL=1`, so no user's recording ever used it. This note covers the switch-on.
+Builds on [the detector plan](windows-mic-echo-aec-detector-20261130.md). That plan's slices 1 and 2 are merged: the detector (`echoRemoved.ts`), its wiring in `runFinalPass`, and the packaged `scrb-apm-filter.exe`. Until now the wiring was reachable only with the environment variable `SCRB_ECHO_REMOVAL=1`, so no user's recording ever used it. This note covers how it is wired to the setting. It stays opt-in (off by default) until a real-machine test shows the user's own speech survives.
 
 ## Where it plugs in
 
@@ -14,22 +14,23 @@ The live transcript is not touched (`LiveEchoFilter` keeps handling it by text).
 
 ## What controls it
 
-The existing `audio.echoCancellation` setting, already in the contract, default on, editable in Settings, and until now inert on Windows. `echoRemovalWanted()` in `packages/app-core/src/final-pass.ts` turns removal on when `echoCancellation` is on and `bypassSystemInputProcessing` (Studio) is off. `SCRB_ECHO_REMOVAL=0` is a kill switch for support, replacing the old opt-in `=1`.
+Removal runs only when all of these hold: the platform is Windows, the environment variable `SCRB_ECHO_REMOVAL=1` is set (opt-in, off by default), `audio.echoCancellation` is on, and `bypassSystemInputProcessing` (Studio) is off. `echoRemovalWanted()` in `packages/app-core/src/final-pass.ts` decides. It stays opt-in because speech preservation is not yet proven on a real machine. Settings text calls the echo paths experimental and off unless switched on for testing. The macOS voice-processing capture path (`SCRB_VOICE_AEC=1`) is separate and also reads the setting.
 
-`noiseSuppression` (Off/Standard/Strong) stays unwired and the Settings page still says so. Reasons: the passing echo test used noise suppression off; the helper's noise suppression applies to audio that would be recognised, and the detector never recognises the cleaned copy, so there is nothing for the setting to act on; and V-b1 measured a recognition regression from filtered audio. Wiring it would be a separate change with its own evidence.
+`noiseSuppression` (Off/Standard/Strong) stays unwired and the Settings page still says so. The passing echo test used noise suppression off, the detector never recognises the cleaned copy, and V-b1 measured a recognition regression from filtered audio.
 
-No contract change, so no `APPROVALS.md` row. The setting's meaning moves from "experimental macOS" to "speaker echo in the transcript", which only changes Settings wording.
+No contract change, so no `APPROVALS.md` row.
 
 ## When there is no loopback reference
 
 The reference is the meeting track. Cases, all falling back to today's transcript (text-based `dropRoomEcho` only), never to a failure:
 
-| Case | Result |
-| --- | --- |
-| No meeting track in the meeting (mic-only, or the meeting track failed to open) | `echoAudio` is undefined; the canceller is not run |
-| Helper missing from the config or the disk | `bypassReason: helper-missing`, logged as `echo-removal` |
-| Helper failed, timed out, wrote the wrong length, or wrote silence | `helper-failed`, `invalid-output` or `silent-output` |
-| Meeting track silent for the whole meeting (nothing playing) | Nothing to cancel; no word drops by the energy rule |
-| Headset (no leak) | Little energy change at any word, so nothing is dropped |
+| Case                                                                                                     | Result                                                                                                   |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| No meeting track in the meeting (mic-only, or the meeting track failed to open)                          | `echoAudio` is undefined; the canceller is not run                                                       |
+| Helper missing from the config or the disk                                                               | `bypassReason: helper-missing`, logged as `echo-removal`                                                 |
+| Helper failed, timed out, wrote the wrong length, wrote silence, or its output cannot be read or removed | `helper-failed`, `invalid-output` or `silent-output`; I/O errors on the output never fail the final pass |
+| Mic or meeting track missing or unusable                                                                 | `no-reference` or `invalid-input`                                                                        |
+| Meeting track silent for the whole meeting (nothing playing)                                             | Nothing to cancel; no word drops by the energy rule                                                      |
+| Headset (no leak)                                                                                        | Little energy change at any word, so nothing is dropped                                                  |
 
-Outcome only is logged (applied, or the reason), with no audio, text or paths.
+Outcome only is reported and logged (applied, or the reason), with no audio, text or paths.

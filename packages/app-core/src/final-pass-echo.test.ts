@@ -25,20 +25,28 @@ const TRANSCRIPT: FinalTranscript = {
 
 describe('echoRemovalWanted', () => {
   const on = { echoCancellation: true, bypassSystemInputProcessing: false };
+  const optIn = { SCRB_ECHO_REMOVAL: '1' };
 
-  it('follows the Echo cancellation setting', () => {
-    expect(echoRemovalWanted(on, {})).toBe(true);
-    expect(echoRemovalWanted({ ...on, echoCancellation: false }, {})).toBe(false);
+  it('is off unless SCRB_ECHO_REMOVAL=1, whatever the setting says', () => {
+    expect(echoRemovalWanted(on, {}, 'win32')).toBe(false);
+    expect(echoRemovalWanted(on, { SCRB_ECHO_REMOVAL: '' }, 'win32')).toBe(false);
+    expect(echoRemovalWanted(on, { SCRB_ECHO_REMOVAL: '0' }, 'win32')).toBe(false);
+    expect(echoRemovalWanted(on, optIn, 'win32')).toBe(true);
+  });
+
+  it('then follows the Echo cancellation setting', () => {
+    expect(echoRemovalWanted({ ...on, echoCancellation: false }, optIn, 'win32')).toBe(false);
   });
 
   it('is off while system input processing is bypassed (Studio)', () => {
-    expect(echoRemovalWanted({ ...on, bypassSystemInputProcessing: true }, {})).toBe(false);
+    expect(echoRemovalWanted({ ...on, bypassSystemInputProcessing: true }, optIn, 'win32')).toBe(
+      false,
+    );
   });
 
-  it('is turned off by SCRB_ECHO_REMOVAL=0 and by nothing else', () => {
-    expect(echoRemovalWanted(on, { SCRB_ECHO_REMOVAL: '0' })).toBe(false);
-    expect(echoRemovalWanted(on, { SCRB_ECHO_REMOVAL: '1' })).toBe(true);
-    expect(echoRemovalWanted(on, { SCRB_ECHO_REMOVAL: '' })).toBe(true);
+  it('is Windows only', () => {
+    expect(echoRemovalWanted(on, optIn, 'darwin')).toBe(false);
+    expect(echoRemovalWanted(on, optIn, 'linux')).toBe(false);
   });
 });
 

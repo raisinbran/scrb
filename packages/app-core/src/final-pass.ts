@@ -243,16 +243,21 @@ export function createConfiguredImportRunner(configPath: string) {
 }
 
 /**
- * Echo removal follows the saved Echo cancellation setting and is off for the Studio preset's
- * bypass.  SCRB_ECHO_REMOVAL=0 is a kill switch for support, so a bad helper can be turned off
- * without a new build.
+ * Echo removal is opt-in (SCRB_ECHO_REMOVAL=1) until speech preservation is proven on real audio
+ * (docs/plans/windows-mic-echo-aec-detector-20261130.md).  Then it also follows the saved Echo
+ * cancellation setting, is off for the Studio preset's bypass, and runs on Windows only, the one
+ * platform that packages the helper.
  */
 export function echoRemovalWanted(
   audio: { echoCancellation: boolean; bypassSystemInputProcessing: boolean },
   env: Record<string, string | undefined> = process.env,
+  platform: string = process.platform,
 ): boolean {
   return (
-    env['SCRB_ECHO_REMOVAL'] !== '0' && audio.echoCancellation && !audio.bypassSystemInputProcessing
+    platform === 'win32' &&
+    env['SCRB_ECHO_REMOVAL'] === '1' &&
+    audio.echoCancellation &&
+    !audio.bypassSystemInputProcessing
   );
 }
 

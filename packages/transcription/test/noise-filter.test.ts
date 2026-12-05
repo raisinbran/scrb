@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -157,6 +158,16 @@ describe('filterMicCopy', () => {
       }),
     );
     expect(short).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
+    expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
+  });
+
+  it('a helper that exits cleanly without writing, or writes an unreadable file, bypasses', async () => {
+    const missing = await filterMicCopy(opts({ run: async () => undefined }));
+    expect(missing).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
+    const unreadable = await filterMicCopy(
+      opts({ run: async (_f, a) => mkdirSync(a[a.indexOf('--out') + 1]!) }),
+    );
+    expect(unreadable).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
     expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
   });
 

@@ -216,8 +216,15 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     let diarizeMsMic = 0;
     let echoAudio =
       micTrack && meeting ? await readEchoAudio(micTrack.wavPath, meeting.wavPath) : undefined;
-    if (echoAudio && o.echoRemoval && micTrack && meeting) {
-      echoAudio = await withCancelledMic(o, echoAudio, micTrack.wavPath, meeting.wavPath);
+    if (o.echoRemoval) {
+      if (echoAudio && micTrack && meeting) {
+        echoAudio = await withCancelledMic(o, echoAudio, micTrack.wavPath, meeting.wavPath);
+      } else {
+        o.echoRemoval.onResult?.({
+          applied: false,
+          bypassReason: micTrack && meeting ? 'invalid-input' : 'no-reference',
+        });
+      }
     }
     let mic: MicLabels | undefined;
     if ((o.micSeparation ?? MIC_SEPARATION) && micTrack && micTrack.words.length > 0) {

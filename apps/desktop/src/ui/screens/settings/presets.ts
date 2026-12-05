@@ -26,19 +26,19 @@ export const PRESET_OPTIONS: { value: AudioPreset; label: string; description: s
     value: 'voiceIsolation',
     label: 'Voice Isolation',
     description:
-      'Preset inactive for normal capture. The saved echo cancellation setting still applies to speaker echo in transcripts.',
+      'Preset inactive for normal capture. Separately enabled experimental echo paths can still use echo cancellation.',
   },
   {
     value: 'studio',
     label: 'Studio',
     description:
-      'Preset inactive for normal capture. Does not disable OS enhancements; saved settings opt out of echo cancellation.',
+      'Preset inactive for normal capture. Does not disable OS enhancements; saved settings opt out of experimental echo paths.',
   },
   {
     value: 'custom',
     label: 'Custom',
     description:
-      'Preset inactive for normal capture. Saved echo and bypass settings still apply to speaker echo in transcripts.',
+      'Preset inactive for normal capture. Saved echo and bypass settings can affect separately enabled experimental echo paths.',
   },
 ];
 
