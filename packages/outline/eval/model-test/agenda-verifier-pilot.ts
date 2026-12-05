@@ -151,7 +151,12 @@ async function main(): Promise<void> {
   const seeds = (arg('seeds') ?? '201,202').split(',').map(Number);
   const out = arg('out');
   const verdicts = { labelled: [] as Verdict[], invented: [] as Verdict[] };
-  const n = await runPilot(httpBackend(url, model), seeds, verdicts);
+  // A verdict is one short JSON object: cap the reply and turn off a thinking model's reasoning.
+  const backend = httpBackend(url, model, {
+    maxTokens: 48,
+    extraBody: { chat_template_kwargs: { enable_thinking: false } },
+  });
+  const n = await runPilot(backend, seeds, verdicts);
   console.log(JSON.stringify(n, null, 2));
   if (out) writeFileSync(out, JSON.stringify(verdicts));
 }
