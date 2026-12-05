@@ -398,11 +398,14 @@ describe('Start while the previous recording is finishing', () => {
     const last = () =>
       emit.mock.calls.filter(([name]) => name === 'recordingHealth').at(-1)?.[1] as {
         level: string;
-        warnings: { kind: string; track?: string }[];
+        warnings: { kind: string; track?: string; message: string }[];
       };
     send({ type: 'permissionLost', track: 'microphone' });
     send({ type: 'permissionLost', track: 'microphone' });
     expect(last().warnings).toHaveLength(1);
+    expect(last().warnings[0]?.message).toBe(
+      "Microphone access was lost. Check your operating system's microphone privacy settings.",
+    );
     expect(last().level).toBe('warning');
 
     // A reopen while blocked must not clear it.
