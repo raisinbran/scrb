@@ -9,6 +9,7 @@ import { createSettingsHandlers } from './settings.ts';
 import {
   createStoredVoiceEmbeddingRunner,
   rebuildMissingVoiceProfiles,
+  type VoiceProfileEmbeddingRunner,
 } from './voice-profile-rebuild.ts';
 
 const MS = 1_000_000;
@@ -24,6 +25,11 @@ afterEach(async () => {
   await library.close();
   rmSync(root, { recursive: true, force: true });
 });
+
+async function restartLibrary(): Promise<void> {
+  await library.close();
+  library = await Library.open({ root: join(root, 'library') });
+}
 
 async function readyMeeting(title: string, buildVoiceProfiles = false): Promise<string> {
   const { id } = await library.createMeeting({ title, status: 'ready', buildVoiceProfiles });
@@ -523,7 +529,7 @@ function stagedFile(speakerId: string, extra: Record<string, unknown>): string {
   });
 }
 
-const rebuild = (embed: () => Promise<FinalSpeaker[]>) =>
+const rebuild = (embed: VoiceProfileEmbeddingRunner) =>
   rebuildMissingVoiceProfiles(library, '/approved.onnx', embed, { fingerprint: approved });
 
 async function twoSpeakerMeeting(title: string): Promise<string> {
@@ -545,10 +551,11 @@ describe('partial rebuilds retry only the missing speakers', () => {
     expect(first).toMatchObject({ partial: 1, rebuilt: 0, failed: 0 });
     expect((await library.readVoices(id))?.speakers.map((v) => v.speakerId)).toEqual(['speaker-1']);
 
-    const second = await rebuild(async () => [
-      entry('speaker-1', [0, 1]),
-      entry('speaker-2', [0, 1]),
-    ]);
+    const second = await rebuild(async ({ transcript }) => {
+      expect(transcript.speakers.map((speaker) => speaker.id)).toEqual(['speaker-2']);
+      expect(transcript.segments.every((segment) => segment.speakerId === 'speaker-2')).toBe(true);
+      return [entry('speaker-1', [0, 1]), entry('speaker-2', [0, 1])];
+    });
     expect(second).toMatchObject({ rebuilt: 1, partial: 0 });
     const voices = await library.readVoices(id);
     expect(voices?.speakers.map((v) => [v.speakerId, [...v.embedding]])).toEqual([
@@ -609,25 +616,52 @@ describe('interrupted evidence updates', () => {
     expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
   });
 
-  it('undoes rows and opt-in left by a stop before the commit rename', async () => {
-    const id = await readyMeeting('Invented stop after rows');
-    const profile = await named(id);
-    library.voiceProfiles.setContribution({
-      profileId: profile.id,
-      meetingId: id,
-      modelId: APPROVED_PROFILE_MODEL,
-      embedding: Float32Array.from([1, 0]),
-      sampleCount: 1,
-    });
-    await library.updateMeeting(id, { buildVoiceProfiles: true });
+  it.each(['file', 'metadata', 'contribution'] as const)(
+    'recovers a restart after the %s persistence step',
+    async (step) => {
+      const id = await readyMeeting(`Invented stop after ${step}`);
+      const profile = await named(id);
+      writeFileSync(
+        `${library.meetingPaths(id).voices}.pending`,
+        stagedFile('speaker-1', { wasEnabled: false }),
+      );
+      if (step !== 'file') await library.updateMeeting(id, { buildVoiceProfiles: true });
+      if (step === 'contribution') {
+        library.voiceProfiles.setContribution({
+          profileId: profile.id,
+          meetingId: id,
+          modelId: APPROVED_PROFILE_MODEL,
+          embedding: Float32Array.from([0, 1]),
+          sampleCount: 2,
+        });
+      }
+
+      await restartLibrary();
+      expect((await library.getMeeting(id)).buildVoiceProfiles).toBe(false);
+      expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
+      expect(await library.readVoices(id)).toBeNull();
+      expect(existsSync(`${library.meetingPaths(id).voices}.pending`)).toBe(false);
+    },
+  );
+
+  it('does not restore staged evidence after audio deletion and restart', async () => {
+    const id = await withEvidence();
+    const voices = library.meetingPaths(id).voices;
     writeFileSync(
-      `${library.meetingPaths(id).voices}.pending`,
-      stagedFile('speaker-1', { wasEnabled: false }),
+      `${voices}.invalidated`,
+      stagedFile('speaker-1', {
+        invalidatedRevision: (await library.readTranscript(id)).revision,
+      }),
     );
-    await library.recoverInterruptedVoices(id);
-    expect((await library.getMeeting(id)).buildVoiceProfiles).toBe(false);
-    expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
+    rmSync(voices);
+    writeFileSync(`${voices}.pending`, stagedFile('speaker-1', { wasEnabled: false }));
+    expect((await library.deleteAudio(id)).ok).toBe(true);
+    expect(existsSync(`${voices}.pending`)).toBe(false);
+    expect(existsSync(`${voices}.invalidated`)).toBe(false);
+    await restartLibrary();
+    expect((await library.getMeeting(id)).audioDeletedAt).not.toBeNull();
     expect(await library.readVoices(id)).toBeNull();
+    expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
   });
 
   it('keeps old evidence when a rebuild is cancelled between staging and commit', async () => {
@@ -672,6 +706,7 @@ describe('interrupted evidence updates', () => {
         if (step === 'temp-created') throw new Error('invented disk failure');
       }),
     ).rejects.toThrow('invented disk failure');
+    await restartLibrary();
     expect((await library.readTranscript(id)).revision).toBe(revision);
     expect(await library.readVoices(id)).not.toBeNull();
     expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(1);
@@ -685,6 +720,7 @@ describe('interrupted evidence updates', () => {
         if (step === 'renamed') throw new Error('invented late failure');
       }),
     ).rejects.toThrow('invented late failure');
+    await restartLibrary();
     expect(await library.readVoices(id)).toBeNull();
     expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
     expect(existsSync(`${library.meetingPaths(id).voices}.invalidated`)).toBe(false);
@@ -700,7 +736,7 @@ describe('interrupted evidence updates', () => {
       stagedFile('speaker-1', { invalidatedRevision: revision }),
     );
     rmSync(voices);
-    await library.recoverInterruptedVoices(id);
+    await restartLibrary();
     expect(await library.readVoices(id)).not.toBeNull();
     expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(1);
     // Stop after the replacement was saved: old evidence never attaches to the new transcript.
@@ -709,7 +745,7 @@ describe('interrupted evidence updates', () => {
       stagedFile('speaker-1', { invalidatedRevision: revision - 1 }),
     );
     rmSync(voices);
-    await library.recoverInterruptedVoices(id);
+    await restartLibrary();
     expect(await library.readVoices(id)).toBeNull();
     expect(library.voiceProfiles.meetingContributions(id)).toHaveLength(0);
   });

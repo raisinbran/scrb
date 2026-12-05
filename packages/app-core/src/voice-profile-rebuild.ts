@@ -124,6 +124,17 @@ function selectStoredSpans(transcript: TranscriptFile) {
   return { speakerIds, spans, eligible };
 }
 
+function transcriptForSpeakers(
+  transcript: TranscriptFile,
+  speakerIds: ReadonlySet<string>,
+): TranscriptFile {
+  return {
+    ...transcript,
+    speakers: transcript.speakers.filter((speaker) => speakerIds.has(speaker.id)),
+    segments: transcript.segments.filter((segment) => speakerIds.has(segment.speakerId)),
+  };
+}
+
 /** Builds missing meeting voice files only when called by an explicit app action. */
 export async function rebuildMissingVoiceProfiles(
   library: Library,
@@ -213,6 +224,7 @@ export async function rebuildMissingVoiceProfiles(
           continue;
         }
         const { eligible, spans: storedSpans } = selectStoredSpans(transcript);
+        const missing = eligible.filter((id) => !kept.some((voice) => voice.speakerId === id));
         const noSpans = storedSpans.length === 0;
         let speakers: ReturnType<typeof finalVoiceEntries> = [];
         let partial = false;
@@ -224,7 +236,7 @@ export async function rebuildMissingVoiceProfiles(
           const run = () =>
             embed({
               meetingId: row.id,
-              transcript,
+              transcript: transcriptForSpeakers(transcript, new Set(missing)),
               tracks: snapshot.tracks,
               workDir: dir,
               signal,

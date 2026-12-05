@@ -653,4 +653,93 @@ describe('final-pass voice evidence', () => {
       await library.close();
     }
   });
+
+  it('maps fresh vectors to the speakers produced by a reordered final pass', async () => {
+    const { library } = await open();
+    try {
+      const pa = profile(library, 'Invented A');
+      const pb = profile(library, 'Invented B', vec(0, 1, 0));
+      const { id } = await library.createMeeting({ title: 'Invented reordered speakers' });
+      const aWords = words(Array.from({ length: 25 }, () => 'alpha').join(' '), 0, 'old-a');
+      const bWords = words(Array.from({ length: 25 }, () => 'bravo').join(' '), 20_000, 'old-b');
+      await library.appendSegments(
+        id,
+        [segment('s1', 'a', aWords, 'final'), segment('s2', 'b', bWords, 'final')],
+        [speaker('a'), speaker('b')],
+      );
+      await setSpeakers(library, id, (current) => ({
+        ...current,
+        name: `Invented ${current.id}`,
+        userNamed: true,
+        profileId: current.id === 'a' ? pa.id : pb.id,
+      }));
+      await library.saveVoices(id, {
+        modelId: MODEL,
+        speakers: [
+          { speakerId: 'a', embedding: vec(1, 0, 0), segments: 10 },
+          { speakerId: 'b', embedding: vec(0, 1, 0), segments: 12 },
+        ],
+      });
+      await library.reconcileContributions(id);
+      await library.updateMeeting(id, { buildVoiceProfiles: true });
+
+      const final = await library.applyFinalPass(
+        id,
+        {
+          speakers: [
+            {
+              ...speaker('b'),
+              name: 'Invented A',
+              userNamed: true,
+              profileId: pa.id,
+            },
+            {
+              ...speaker('a'),
+              name: 'Invented B',
+              userNamed: true,
+              profileId: pb.id,
+            },
+          ],
+          segments: [
+            segment(
+              's1',
+              'b',
+              words(Array.from({ length: 25 }, () => 'charlie').join(' '), 0, 'new-a'),
+              'final',
+            ),
+            segment(
+              's2',
+              'a',
+              words(Array.from({ length: 25 }, () => 'delta').join(' '), 20_000, 'new-b'),
+              'final',
+            ),
+          ],
+        },
+        {
+          modelId: MODEL,
+          speakers: [
+            { speakerId: 'b', embedding: vec(0, 0, 1), segments: 7 },
+            { speakerId: 'a', embedding: vec(1, 0, 0), segments: 11 },
+          ],
+        },
+      );
+
+      await library.reconcileContributions(id);
+      const byProfile = new Map(
+        library.voiceProfiles.meetingContributions(id).map((row) => [row.profileId, row]),
+      );
+      const targetForA = final.segments.find((item) => item.id === 's1')?.speakerId;
+      const targetForB = final.segments.find((item) => item.id === 's2')?.speakerId;
+      expect(targetForA).toMatch(/^final:/);
+      expect(targetForB).toMatch(/^final:/);
+      expect(final.speakers.find((speaker) => speaker.id === targetForA)?.profileId).toBe(pa.id);
+      expect(final.speakers.find((speaker) => speaker.id === targetForB)?.profileId).toBe(pb.id);
+      expect(byProfile.get(pa.id)).toMatchObject({ sampleCount: 7 });
+      expect(Array.from(byProfile.get(pa.id)?.embedding ?? [])).toEqual([0, 0, 1]);
+      expect(byProfile.get(pb.id)).toMatchObject({ sampleCount: 11 });
+      expect(Array.from(byProfile.get(pb.id)?.embedding ?? [])).toEqual([1, 0, 0]);
+    } finally {
+      await library.close();
+    }
+  });
 });
