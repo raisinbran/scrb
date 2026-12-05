@@ -154,7 +154,7 @@ function formatSwitchGroup(warnings: RecordingWarning[]): string {
     if (warning.track) counts.set(warning.track, (counts.get(warning.track) ?? 0) + 1);
   }
   if (counts.size === 2 && [...counts.values()].every((count) => count === 1)) {
-    return 'Switched the microphone and meeting app. Up to a second of audio may be missing.';
+    return 'Switched the microphone and meeting app. Each switch may lose about a second of audio.';
   }
   if (warnings.length > 1) {
     return `Switched sources ${warnings.length} times. About a second of audio may be missing at each.`;

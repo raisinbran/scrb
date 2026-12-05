@@ -307,13 +307,13 @@ describe('LiveScreen', () => {
             {
               kind: 'deviceChanged',
               track: 'microphone',
-              message: 'Switched the microphone.',
+              message: 'Switched the microphone. About a second of audio may be missing.',
               atMs: 5000,
             },
             {
               kind: 'deviceChanged',
               track: 'meeting',
-              message: 'Switched the meeting app.',
+              message: 'Switched the meeting app. About a second of audio may be missing.',
               atMs: 6000,
             },
           ],
@@ -321,7 +321,7 @@ describe('LiveScreen', () => {
       );
       expect(
         screen.getByText(
-          'Switched the microphone and meeting app. Up to a second of audio may be missing.',
+          'Switched the microphone and meeting app. Each switch may lose about a second of audio.',
         ),
       ).toBeTruthy();
       expect(screen.getAllByText(/^Switched/)).toHaveLength(1);
