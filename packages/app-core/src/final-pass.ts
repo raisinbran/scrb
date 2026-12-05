@@ -310,7 +310,12 @@ export function createFinalPassRunner(
       ...(hint ? { vocabularyHint: hint } : {}),
       ...(micEdited ? { micEdited } : {}),
       ...(echoRemoval
-        ? { echoRemoval: { helperPath: apmFilter, ...(onEchoRemoval ? { onResult: onEchoRemoval } : {}) } }
+        ? {
+            echoRemoval: {
+              helperPath: apmFilter,
+              ...(onEchoRemoval ? { onResult: onEchoRemoval } : {}),
+            },
+          }
         : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),

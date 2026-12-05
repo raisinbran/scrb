@@ -37,8 +37,7 @@ const TOGGLES: { key: ToggleKey; label: string; description: string }[] = [
   {
     key: 'bypassSystemInputProcessing',
     label: 'Bypass system audio input processing',
-    description:
-      'Also turns off echo cancellation. Does not bypass normal mic enhancements.',
+    description: 'Also turns off echo cancellation. Does not bypass normal mic enhancements.',
   },
   {
     key: 'advancedVoiceActivity',
