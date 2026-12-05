@@ -1371,6 +1371,80 @@ describe('Recordings', () => {
       expect(panel.contains(player)).toBe(false);
     });
 
+    it('names the active panel with wide tabs and with the collapsed section menu', async () => {
+      let width = 1000;
+      let tabRow: Element | undefined;
+      const observers = new Map<Element, () => void>();
+      const clientWidth = vi.spyOn(Element.prototype, 'clientWidth', 'get');
+      clientWidth.mockImplementation(function (this: Element) {
+        return this === tabRow || this.getAttribute('role') === 'tablist' ? width : 0;
+      });
+      const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get');
+      offsetWidth.mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute('role') === 'tab' ? 100 : 0;
+      });
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          private readonly callback: () => void;
+          constructor(callback: () => void) {
+            this.callback = callback;
+          }
+          observe(element: Element) {
+            observers.set(element, this.callback);
+          }
+          unobserve(element: Element) {
+            observers.delete(element);
+          }
+          disconnect() {}
+        },
+      );
+      try {
+        renderScreen();
+        await openMeeting(/Vendor call/);
+        tabRow = screen.getByRole('tablist', { name: 'Meeting' });
+        const panel = screen.getByRole('tabpanel', { name: 'Transcript' });
+        expect(panel.getAttribute('aria-labelledby')).toBe(
+          screen.getByRole('tab', { name: 'Transcript' }).id,
+        );
+        const resize = (nextWidth: number) => {
+          width = nextWidth;
+          const measure = observers.get(tabRow!);
+          expect(measure).toBeDefined();
+          act(() => measure?.());
+        };
+
+        resize(100);
+        expect(screen.queryByRole('tablist')).toBeNull();
+        expect(screen.queryByRole('tabpanel')).toBeNull();
+        expect(screen.getByRole('region', { name: 'Transcript' })).toBe(panel);
+        expect(panel.hasAttribute('aria-labelledby')).toBe(false);
+
+        let current = 'Transcript';
+        for (const name of ['Summary', 'Speakers', 'Transcript', 'Audio']) {
+          fireEvent.click(screen.getByRole('button', { name: `Meeting section: ${current}` }));
+          fireEvent.click(screen.getByRole('menuitemradio', { name }));
+          expect(screen.getByRole('region', { name })).toBe(panel);
+          expect(panel.hasAttribute('aria-labelledby')).toBe(false);
+          expect(panel.getAttribute('data-tab')).toBe(name);
+          current = name;
+        }
+
+        resize(1000);
+        const selected = screen.getByRole('tab', { name: 'Audio' });
+        expect(selected.getAttribute('aria-selected')).toBe('true');
+        expect(screen.getByRole('tabpanel', { name: 'Audio' })).toBe(panel);
+        expect(panel.getAttribute('aria-labelledby')).toBe(selected.id);
+        expect(panel.hasAttribute('aria-label')).toBe(false);
+        expect(selected.getAttribute('aria-controls')).toBe(panel.id);
+      } finally {
+        cleanup();
+        vi.unstubAllGlobals();
+        clientWidth.mockRestore();
+        offsetWidth.mockRestore();
+      }
+    });
+
     it('names every icon button', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);

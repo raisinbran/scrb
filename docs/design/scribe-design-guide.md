@@ -241,7 +241,7 @@ Native elements, accent via `accent-color`. Selects get the shared caret and ell
 
 ### Tabs
 
-`role="tablist"` / `tab` / `tabpanel`, `aria-selected`, arrow keys. See `MeetingDetailView`.
+`role="tablist"` / `tab` / `tabpanel`, `aria-selected`, arrow keys when tabs are visible. When they collapse into the section menu, expose the content as a named `region` using the current section label; do not reference unmounted tab buttons. See `MeetingDetailView`.
 
 ### Lists and empty states
 

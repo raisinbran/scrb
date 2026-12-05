@@ -977,8 +977,10 @@ function LoadedDetail(props: LoadedDetailProps) {
 
       <div
         id="meeting-panel"
-        role="tabpanel"
-        aria-labelledby={`meeting-tab-${tab}`}
+        role={collapseTabs ? 'region' : 'tabpanel'}
+        aria-labelledby={collapseTabs ? undefined : `meeting-tab-${tab}`}
+        aria-label={collapseTabs ? tab : undefined}
+        data-tab={tab}
         className={styles.panel}
       >
         <PopupLayer stackRef={setPopupSlot}>
