@@ -314,6 +314,20 @@ describe('flat transcripts', () => {
     expect(calls).toBe(2);
   });
 
+  it('keeps the first decode when the retry fails, but not when the caller aborted', async () => {
+    const first = words(600, 0);
+    const decode = async (prompt?: string): Promise<typeof first> => {
+      if (prompt) throw new Error('worker failed');
+      return first;
+    };
+    expect(await decodeWithoutFlatStyle(decode, true)).toBe(first);
+    const stop = new AbortController();
+    stop.abort();
+    await expect(decodeWithoutFlatStyle(decode, true, stop.signal)).rejects.toThrow(
+      'worker failed',
+    );
+  });
+
   it('treats an unset or English language as English and anything else as not', () => {
     expect(isEnglish(undefined)).toBe(true);
     expect(isEnglish('en')).toBe(true);
