@@ -20,7 +20,11 @@ export function isLocalUrl(url: string): boolean {
 }
 
 /** OpenAI-compatible chat endpoint on this machine (llama.cpp server, Ollama, LM Studio). */
-export function httpBackend(baseUrl: string, model: string): Backend {
+export function httpBackend(
+  baseUrl: string,
+  model: string,
+  opts: { maxTokens?: number; extraBody?: Record<string, unknown> } = {},
+): Backend {
   if (!isLocalUrl(baseUrl)) throw new RunError('E_BACKEND_NOT_LOCAL');
   return {
     id: model,
@@ -38,7 +42,8 @@ export function httpBackend(baseUrl: string, model: string): Backend {
             ],
             temperature: DECODING.temperature,
             seed: DECODING.seed,
-            max_tokens: DECODING.maxTokens,
+            max_tokens: opts.maxTokens ?? DECODING.maxTokens,
+            ...opts.extraBody,
           }),
         });
       } catch {

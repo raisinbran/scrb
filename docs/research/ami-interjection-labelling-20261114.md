@@ -13,22 +13,22 @@ AMI public data only; no private recordings. This is steps 1 to 3 of "How to mea
 
 ## Results (three meetings, 18 minutes each, pooled)
 
-| Length | Overlapped: count | Overlapped: seconds | Overlapped: labelled with the correct final speaker | Not overlapped: count | Not overlapped: seconds | Not overlapped: correct |
-| --- | --- | --- | --- | --- | --- | --- |
-| under 0.5 s | 66 | 26.1 | 15.9% | 1 | 0.3 | 0.0% |
-| 0.5-1 s | 146 | 104.0 | 14.8% | 1 | 0.7 | 0.0% |
-| 1-2 s | 95 | 131.4 | 10.5% | 0 | 0.0 | n/a |
-| 2-4 s | 34 | 89.2 | 9.8% | 0 | 0.0 | n/a |
+| Length      | Overlapped: count | Overlapped: seconds | Overlapped: labelled with the correct final speaker | Not overlapped: count | Not overlapped: seconds | Not overlapped: correct |
+| ----------- | ----------------- | ------------------- | --------------------------------------------------- | --------------------- | ----------------------- | ----------------------- |
+| under 0.5 s | 66                | 26.1                | 15.9%                                               | 1                     | 0.3                     | 0.0%                    |
+| 0.5-1 s     | 146               | 104.0               | 14.8%                                               | 1                     | 0.7                     | 0.0%                    |
+| 1-2 s       | 95                | 131.4               | 10.5%                                               | 0                     | 0.0                     | n/a                     |
+| 2-4 s       | 34                | 89.2                | 9.8%                                                | 0                     | 0.0                     | n/a                     |
 
 All 343 interjections together: 351.8 s, 12.0% of that duration labelled with the correct final speaker.
 
 Per meeting (overlapped interjections; count / fraction of duration correct):
 
-| Meeting | under 0.5 s | 0.5-1 s | 1-2 s | 2-4 s |
-| --- | --- | --- | --- | --- |
-| ES2004a | 18 / 11.4% | 69 / 13.1% | 48 / 8.4% | 13 / 13.5% |
-| IS1009a | 30 / 27.2% | 45 / 26.6% | 24 / 16.7% | 8 / 15.2% |
-| TS3003a | 18 / 0.0% | 32 / 2.7% | 23 / 8.9% | 13 / 3.2% |
+| Meeting | under 0.5 s | 0.5-1 s    | 1-2 s      | 2-4 s      |
+| ------- | ----------- | ---------- | ---------- | ---------- |
+| ES2004a | 18 / 11.4%  | 69 / 13.1% | 48 / 8.4%  | 13 / 13.5% |
+| IS1009a | 30 / 27.2%  | 45 / 26.6% | 24 / 16.7% | 8 / 15.2%  |
+| TS3003a | 18 / 0.0%   | 32 / 2.7%  | 23 / 8.9%  | 13 / 3.2%  |
 
 The two not-overlapped interjections (IS1009a under 0.5 s, TS3003a 0.5-1 s) were both labelled wrongly.
 
@@ -49,10 +49,10 @@ Regression test: `python -I scripts/research/test_ami_interjection_scores.py` (n
 Regiurn (Windows 11 Home, i7-14700K, 32 GB, RTX 3080 12 GB; the sherpa sidecar runs on the CPU, 4 threads). Time covers the ffmpeg trim, model load, diarization and span embedding for 18 minutes of audio, one process per meeting. The three meetings were run twice (the second time for this revision):
 
 | Meeting | First run | Second run |
-| --- | --- | --- |
-| ES2004a | 105 s | 211 s |
-| IS1009a | 80 s | 102 s |
-| TS3003a | 99 s | 90 s |
+| ------- | --------- | ---------- |
+| ES2004a | 105 s     | 211 s      |
+| IS1009a | 80 s      | 102 s      |
+| TS3003a | 99 s      | 90 s       |
 
 Both runs produced byte-identical diarization dumps for all three meetings, so the results are deterministic. The second ES2004a run took twice as long; I did not control for other activity on the PC (a different test was running in the same session) and do not know the cause. The earlier note's figure was about 6.5 minutes per meeting on another machine. The three meeting downloads plus the annotation zip took 24 s (the audio files are 27 to 48 MB, the zip 23 MB).
 
