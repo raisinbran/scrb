@@ -1033,7 +1033,9 @@ describe('search', () => {
     expect(found.results).toHaveLength(12);
     expect(elapsedMs).toBeLessThan(10_000);
     await library.close();
-  });
+    // The seeding above is 120 meetings of real file and SQLite writes: ~2 s on a Mac, over the 30 s
+    // default on windows-latest. Only library.search() is measured (limit above), so the setup gets room.
+  }, 120_000);
 
   it('stops when cancelled, and leaves unfinished imports out', async () => {
     const library = await Library.open({ root: await tempDir() });
