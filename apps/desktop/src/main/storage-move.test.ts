@@ -19,9 +19,8 @@ import {
   isSameWindowsUser,
   looksLikeSyncFolder,
   recoverStorageMoveJournal,
-  storageMoveBlockedWarning,
+  createLibraryRecoveryHandlers,
   useEarlierLibrary,
-  useEarlierLibraryConfirmation,
   STORAGE_MOVE_JOURNAL,
   StorageMoveDestinationError,
   StorageMoveInterruption,
@@ -313,18 +312,28 @@ describe('storage location migration handler', () => {
     expect(states).toEqual([true, false]);
   });
 
-  it('names both folders in the blocked warning and the confirmation, and promises no deletion', () => {
-    const warning = storageMoveBlockedWarning('/old/library', '/new/library');
-    expect(warning).toContain('/old/library');
-    expect(warning).toContain('/new/library');
-    expect(warning).toContain('Nothing was deleted');
-    // Users pick any folder; the app is not tied to one sync provider.
-    expect(warning).not.toMatch(/onedrive|dropbox|icloud|google/i);
-    const ask = useEarlierLibraryConfirmation('/old/library', '/new/library');
-    expect(ask.detail).toContain('/old/library');
-    expect(ask.detail).toContain('/new/library');
-    expect(ask.detail).toContain('Nothing is deleted in either folder');
-    expect(ask.buttons).toEqual(['Switch back', 'Cancel']);
+  it('serves the two recovery calls and keeps the move record after a restart or folder open', async () => {
+    const f = await fixture('recovery calls');
+    const restart = vi.fn();
+    const openFolder = vi.fn(async () => '');
+    const handlers = createLibraryRecoveryHandlers({
+      userData: f.userData,
+      sourceRoot: f.source,
+      destinationRoot: f.destination,
+      restart,
+      openFolder,
+    });
+    await expect(handlers.getLibraryRecovery()).resolves.toEqual({
+      newFolder: f.destination,
+      earlierFolder: f.source,
+    });
+    await handlers.resolveLibraryRecovery({ action: 'openEarlierFolder' });
+    expect(openFolder).toHaveBeenCalledWith(f.source);
+    await handlers.resolveLibraryRecovery({ action: 'tryAgain' });
+    expect(restart).toHaveBeenCalledTimes(1);
+    await expect(handlers.resolveLibraryRecovery({ action: 'nope' })).rejects.toMatchObject({
+      code: 'conflict',
+    });
   });
 
   it('switches back to the earlier library, deletes nothing, and keeps the move record renamed', async () => {

@@ -67,8 +67,8 @@ import {
   createStorageLocationHandler,
   isOwnedByCurrentUser,
   recoverStorageMoveJournal,
+  createLibraryRecoveryHandlers,
   StorageMoveDestinationError,
-  storageMoveBlockedWarning,
 } from './storage-move.ts';
 import {
   createStorageMoveGate,
@@ -676,6 +676,7 @@ export async function openBackend(
           getSettings: async () => settings.getSettings(),
           updateSettings: async (request) => settings.updateSettings(request as SettingsPatch),
           pickStorageLocation: storageLocationHandler,
+          getLibraryRecovery: async () => null,
           getSetupStatus: createSetupStatusHandler({
             readSettings: settings.getSettings,
             helper,
@@ -808,13 +809,25 @@ export async function openBackend(
           ? { earlierLibrary: error.sourceRoot }
           : {}),
       },
-      handlers: {},
+      handlers:
+        error instanceof StorageMoveDestinationError
+          ? createLibraryRecoveryHandlers({
+              userData: app.getPath('userData'),
+              sourceRoot: error.sourceRoot,
+              destinationRoot: error.destinationRoot,
+              restart: () => {
+                requestSafeRelaunch();
+                app.quit();
+              },
+              openFolder: (folder) => shell.openPath(folder),
+            })
+          : {},
       playback: null,
       warning:
         code === 'INDEX_SPACE'
           ? 'There is not enough disk space to upgrade the library. Its files were kept. Free some space and reopen the app.'
           : error instanceof StorageMoveDestinationError
-            ? storageMoveBlockedWarning(error.sourceRoot, error.destinationRoot)
+            ? 'Your library is not available in its new folder. Nothing was deleted.'
             : code === 'INDEX_RECOVERY_REQUIRED'
               ? 'An unfinished index upgrade needs review. The index and recovery snapshot are preserved; library features are unavailable until it is resolved.'
               : 'The library could not be opened. Its files were kept; library features are unavailable until it is repaired.',

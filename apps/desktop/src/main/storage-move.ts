@@ -426,16 +426,34 @@ export async function useEarlierLibrary(userData: string): Promise<string> {
   return source;
 }
 
-/** Plain wording for the blocked start: where each library is and that nothing was lost. */
-export function storageMoveBlockedWarning(earlier: string, newer: string): string {
-  return `Scribe could not find your library in its new folder:\n${newer}\n\nYour earlier library is still safe at:\n${earlier}\n\nNothing was deleted. If the new folder is on an external, network or synced drive, reconnect it or let it finish syncing, then try again. Or switch back to the earlier library.`;
-}
-
-/** The confirmation shown before going back, naming both folders. */
-export function useEarlierLibraryConfirmation(earlier: string, newer: string) {
+/**
+ * The two calls the blocked start serves, so the app's own dialog can show both folders and act.
+ * Everything else keeps refusing, because no library is open.
+ */
+export function createLibraryRecoveryHandlers(deps: {
+  userData: string;
+  sourceRoot: string;
+  destinationRoot: string;
+  restart(): void;
+  openFolder(folder: string): Promise<unknown>;
+}) {
   return {
-    message: 'Switch back to your earlier library?',
-    detail: `Scribe will open the library at:\n${earlier}\n\nand stop using:\n${newer}\n\nNothing is deleted in either folder. Anything recorded in the new folder since the move will not appear in the earlier library.`,
-    buttons: ['Switch back', 'Cancel'],
+    getLibraryRecovery: async () => ({
+      newFolder: deps.destinationRoot,
+      earlierFolder: deps.sourceRoot,
+    }),
+    resolveLibraryRecovery: async (request: unknown) => {
+      const action = (request as { action?: string }).action;
+      if (action === 'switchToEarlier') {
+        await useEarlierLibrary(deps.userData);
+        deps.restart();
+      } else if (action === 'tryAgain') {
+        deps.restart();
+      } else if (action === 'openEarlierFolder') {
+        await deps.openFolder(deps.sourceRoot);
+      } else {
+        throw conflict('Unknown recovery action.');
+      }
+    },
   };
 }

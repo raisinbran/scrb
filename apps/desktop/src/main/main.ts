@@ -12,7 +12,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IPC_EVENT_CHANNEL, type RecordingState } from '@scrb/contracts';
 import { openBackend, type BackendRecovery } from './backend.ts';
-import { useEarlierLibrary, useEarlierLibraryConfirmation } from './storage-move.ts';
 import { registerCallHandlers } from './ipc.ts';
 import { isTrustedSenderEvent, type AppTrust } from './app-trust.ts';
 import {
@@ -332,70 +331,32 @@ function createMainWindow(
   });
   window.once('ready-to-show', () => {
     window.show();
-    if (recovery) {
+    if (recovery?.earlierLibrary) {
+      // The app's own dialog shows this case; the system box would only repeat it.
+    } else if (recovery) {
       const available = recovery.kind === 'retainedCopy';
-      const earlier = recovery.earlierLibrary;
       const buttons = available
         ? ['Continue', 'Retry cleanup', 'Open library folder', 'Keep copies and close']
-        : earlier
-          ? [
-              'Use the earlier library',
-              'Retry verification',
-              'Open library folder',
-              'Keep copies and close',
-            ]
-          : ['Retry verification', 'Open library folder', 'Keep copies and close'];
-      const offset = earlier && !available ? 1 : 0;
+        : ['Retry verification', 'Open library folder', 'Keep copies and close'];
       void dialog
         .showMessageBox(window, {
           type: 'warning',
           title: 'Index recovery',
-          message:
-            earlier && !available
-              ? 'Your library is not available in its new folder.'
-              : (warning ?? 'The library index needs review.'),
-          detail:
-            earlier && !available
-              ? (warning ?? '')
-              : available
-                ? 'The verified live library remains available; an older index copy may still contain data.'
-                : 'The library is unavailable until the index is verified. No file was restored or discarded.',
+          message: warning ?? 'The library index needs review.',
+          detail: available
+            ? 'The verified live library remains available; an older index copy may still contain data.'
+            : 'The library is unavailable until the index is verified. No file was restored or discarded.',
           buttons,
           cancelId: buttons.length - 1,
           noLink: true,
         })
         .then(async ({ response }) => {
           if (available && response === 0) return;
-          if (earlier && !available && response === 0) {
-            const ask = useEarlierLibraryConfirmation(earlier, recovery.folder);
-            const confirmed = await dialog.showMessageBox(window, {
-              type: 'question',
-              ...ask,
-              defaultId: 1,
-              cancelId: 1,
-              noLink: true,
-            });
-            try {
-              if (confirmed.response !== 0) throw new Error('cancelled');
-              await useEarlierLibrary(app.getPath('userData'));
-              quitGuard.requestQuit(() => app.relaunch());
-            } catch (error) {
-              if ((error as Error).message !== 'cancelled') {
-                await dialog.showMessageBox(window, {
-                  type: 'error',
-                  message: 'Scribe did not switch libraries.',
-                  detail: (error as Error).message,
-                });
-              }
-              app.quit();
-            }
-            return;
-          }
-          if (response === offset + (available ? 1 : 0)) {
+          if (response === (available ? 1 : 0)) {
             quitGuard.requestQuit(() => app.relaunch());
             return;
           }
-          if (response === offset + (available ? 2 : 1)) {
+          if (response === (available ? 2 : 1)) {
             await shell.openPath(recovery.folder);
             if (!available) app.quit();
             return;
