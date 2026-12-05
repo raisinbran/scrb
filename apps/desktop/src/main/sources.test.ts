@@ -71,6 +71,7 @@ function controller(path: string, sources: SourceStore, emit = vi.fn()) {
     createMeeting: vi.fn(async () => ({ id: 'm1' })),
     updateMeeting: vi.fn(async () => undefined),
     meetingPaths: () => ({ audio: join(folder, 'audio') }),
+    listMeetings: () => [],
   };
   const recording = new RecordingController(library as unknown as Library, path, emit, sources);
   return { handlers: recording.handlers, library, emit };

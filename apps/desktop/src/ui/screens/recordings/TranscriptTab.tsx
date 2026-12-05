@@ -32,9 +32,7 @@ const DEFAULT_VIEWPORT_PX = 600;
 /** Room kept above the current row when following, so the line before it stays visible. */
 const FOLLOW_MARGIN_PX = 24;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
-const SHORT_WHOLE_COMPUTER_SILENCE_MS = 30_000;
-const STRONG_WHOLE_COMPUTER_SILENCE_MS = 5 * 60_000;
-
+const MIN_VISIBLE_WHOLE_COMPUTER_SILENCE_MS = 10_000;
 const TRACK_NAMES: Record<TimelineGap['track'], string> = {
   microphone: 'Microphone audio',
   meeting: 'Meeting audio',
@@ -48,11 +46,7 @@ function gapName(gap: TimelineGap): string {
     case 'computerAsleep':
       return 'Computer asleep';
     case 'possiblyMissing':
-      if (gap.track === 'meeting') {
-        const durationMs = gap.endMs - gap.startMs;
-        if (durationMs >= STRONG_WHOLE_COMPUTER_SILENCE_MS) return 'Meeting audio may be missing';
-        if (durationMs >= SHORT_WHOLE_COMPUTER_SILENCE_MS) return 'No meeting sound';
-      }
+      if (gap.track === 'meeting') return 'No meeting sound';
       return `${TRACK_NAMES[gap.track]} may be missing`;
     case 'audioMissing':
       return `${TRACK_NAMES[gap.track]} missing`;
@@ -64,7 +58,7 @@ export function visibleTimelineGaps(gaps: TimelineGap[]): TimelineGap[] {
     (gap) =>
       gap.kind !== 'possiblyMissing' ||
       gap.track !== 'meeting' ||
-      gap.endMs - gap.startMs >= SHORT_WHOLE_COMPUTER_SILENCE_MS,
+      gap.endMs - gap.startMs >= MIN_VISIBLE_WHOLE_COMPUTER_SILENCE_MS,
   );
 }
 
