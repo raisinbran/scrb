@@ -573,7 +573,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
     scrollRef.current?.focus();
   };
 
-  const applyCorrection = async (text: string, remember: boolean) => {
+  const applyCorrection = async (text: string, remember: boolean, applyToAll: boolean) => {
     if (!range) return;
     const first = store.refAt(range.first);
     const last = store.refAt(range.last);
@@ -583,6 +583,7 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
       range: { firstWordId: first.wordId, lastWordId: last.wordId },
       text,
       remember,
+      applyToAll,
     });
     undoState.record(next);
     closeEditor();

@@ -11,6 +11,7 @@ import {
   type TranscriptFile,
 } from '@scrb/storage';
 import {
+  correctImportedChunkTiming,
   importAudioFile,
   isMicVoiceId,
   runFinalPass,
@@ -395,6 +396,10 @@ export class FinalPassQueue {
     };
     try {
       report('queued', 0);
+      // An import made before chunks were placed by decoded length would put its audio off the words.
+      await correctImportedChunkTiming(
+        join(this.library.meetingPaths(meetingId).audio, 'meeting'),
+      ).catch(() => false);
       const tracks = sealedTracks(this.library.meetingPaths(meetingId).audio);
       // A re-run whose audio vanished must not report success over the old transcript.
       if (tracks.length === 0 && (await this.library.getMeeting(meetingId)).statusBeforeReprocess) {

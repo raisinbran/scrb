@@ -282,6 +282,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     run: (b) => b.arm('modelsMissing'),
   },
   {
+    id: 'library-recovery',
+    group: 'Setup',
+    label: 'Moved library not found (then reload)',
+    run: (b) => b.arm('libraryRecovery'),
+  },
+  {
     id: 'download-offline',
     group: 'Setup',
     label: 'Next model download: offline',
@@ -310,6 +316,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     group: 'Setup',
     label: 'Permission denied',
     run: (b) => b.arm('permissionDenied'),
+  },
+  {
+    id: 'slow-pc',
+    group: 'Settings',
+    label: 'Computer benchmark finds a slow PC',
+    run: (b) => b.arm('slowPc'),
   },
   {
     id: 'no-model-info',

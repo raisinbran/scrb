@@ -1,6 +1,14 @@
 import { TeachingToast } from '../../components/TeachingToast.tsx';
 import { noteOptionalDismiss, useNotificationEnabled } from '../../lib/notification-prefs.ts';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import type { AppSettings, Backend, MeetingDetail } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatDuration, formatElapsed, formatMeetingWhen } from '../../lib/format.ts';
@@ -8,7 +16,10 @@ import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { DataView } from '../Screen.tsx';
 import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
+import { AudioExportDialog } from './AudioExportDialog.tsx';
+import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { ImportNotices } from './ImportPanel.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
 import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
@@ -30,7 +41,7 @@ import type { Playback } from './use-playback.ts';
 import { useMeetingUndo } from './use-meeting-undo.ts';
 import { useTranscript } from './use-transcript.ts';
 import { SkipButton } from '../../components/SkipButton.tsx';
-import { IconButton } from '../../components/IconButton.tsx';
+import { ICONS, IconButton } from '../../components/IconButton.tsx';
 import { DENSITY_LABEL, densityTip, useTranscriptDensity } from '../../lib/transcript-density.ts';
 import { Progress } from '../../components/Progress.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
@@ -109,12 +120,158 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
   }, [enabled, meeting.hasAudio]);
 }
 
+/** The Transcript tools are at most this many buttons (undo, redo, smaller, larger, density). */
+const TOOL_COUNT = 5;
+
+/**
+ * True when the tab buttons and the transcript tools no longer fit one row, so the tabs become one
+ * dropdown (never a second row). The width a full row needs is measured while it is shown and kept,
+ * and the tools' width is remembered so every tab makes the same choice: nothing shifts on a switch.
+ */
+function useCollapseTabs(
+  row: { current: HTMLElement | null },
+  tools: { current: HTMLElement | null },
+  tab: string,
+): boolean {
+  const [collapsed, setCollapsed] = useState(false);
+  const needed = useRef(0);
+  const toolsWidth = useRef(0);
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      const gap = parseFloat(style.columnGap) || 0;
+      if (tools.current) toolsWidth.current = tools.current.offsetWidth;
+      else if (toolsWidth.current === 0) {
+        // Not shown yet (another tab): assume a full set of square buttons, so every tab decides alike.
+        const side = parseFloat(style.getPropertyValue('--control-height')) || 0;
+        toolsWidth.current = TOOL_COUNT * side + (TOOL_COUNT - 1) * gap;
+      }
+      const tabs = [...element.querySelectorAll<HTMLElement>('[role="tab"]')];
+      if (tabs.length > 0) {
+        const tabsWidth = tabs.reduce((sum, tab) => sum + tab.offsetWidth, 0) + gap * tabs.length;
+        needed.current = tabsWidth + toolsWidth.current;
+      }
+      if (needed.current > 0) setCollapsed(element.clientWidth < needed.current);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [row, tools, tab]);
+  return collapsed;
+}
+
+/** Below this player width the volume track moves into a popover so the seek track keeps its room. */
+const COMPACT_PLAYER_PX = 460;
+/** Below this width the total duration is dropped from the time too (it stays for screen readers). */
+const TIGHT_PLAYER_PX = 320;
+
+/** True while the element is narrower than `limit` px. Starts wide where ResizeObserver is missing. */
+function useNarrow(ref: { current: HTMLElement | null }, limit: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  // A layout effect, so the first measure lands before the first paint and a narrow panel never
+  // shows the wide layout, not even for a frame.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    // Without layout (tests) the width is 0: stay wide.
+    setNarrow(element.clientWidth > 0 && element.clientWidth < limit);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < limit);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, limit]);
+  return narrow;
+}
+
+function VolumeSlider({
+  playback,
+  className,
+}: {
+  playback: Playback;
+  className?: string | undefined;
+}) {
+  const { volume, muted } = playback;
+  return (
+    <input
+      type="range"
+      className={className ?? styles.volume}
+      data-owns-arrows=""
+      aria-label="Volume"
+      aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
+      min={0}
+      max={100}
+      step={5}
+      value={Math.round(volume * 100)}
+      onChange={(event) => playback.setVolume(Number(event.target.value) / 100)}
+    />
+  );
+}
+
+/** Narrow players: one volume button that opens a small panel with Mute and the volume track. */
+function VolumePopover({ playback }: { playback: Playback }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const { muted } = playback;
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <span ref={wrap} className={styles.volumeWrap}>
+      <IconButton
+        className={styles.muteButton}
+        label="Volume"
+        icon={muted ? 'speakerOff' : 'speaker'}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      />
+      {open && (
+        <div className={styles.volumePanel} role="group" aria-label="Volume">
+          <IconButton
+            className={styles.muteButton}
+            label={muted ? 'Unmute' : 'Mute'}
+            icon={muted ? 'speakerOff' : 'speaker'}
+            aria-pressed={muted}
+            onClick={playback.toggleMute}
+          />
+          <VolumeSlider playback={playback} className={styles.volumePanelSlider} />
+        </div>
+      )}
+    </span>
+  );
+}
+
 function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Playback }) {
-  const { positionMs, isPlaying, play, pause, volume, muted, rate } = playback;
+  const { positionMs, isPlaying, play, pause, muted, rate } = playback;
   const { durationMs } = meeting;
+  const root = useRef<HTMLDivElement>(null);
+  const compact = useNarrow(root, COMPACT_PLAYER_PX);
+  const tight = useNarrow(root, TIGHT_PLAYER_PX);
   const move = (target: number) => movePlayback(playback, durationMs, target);
   return (
-    <div className={styles.player} role="group" aria-label="Audio player">
+    <div
+      ref={root}
+      className={styles.player}
+      role="group"
+      aria-label="Audio player"
+      data-compact={compact ? '' : undefined}
+    >
       <IconButton
         className={styles.transport}
         label={isPlaying ? 'Pause' : 'Play'}
@@ -147,14 +304,17 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
         onChange={(event) => move(Number(event.target.value))}
       />
       <span className={`${styles.time} ${styles.playerTime}`}>
-        {formatElapsed(positionMs)} / {formatElapsed(durationMs)}
+        {formatElapsed(positionMs)}
+        <span className={tight ? styles.srOnly : undefined}> / {formatElapsed(durationMs)}</span>
       </span>
       <MenuButton
         label={`Playback speed ${rateLabel(rate)}`}
         className={`${styles.button} ${styles.rateButton}`}
         placement="above"
         disabled={!meeting.hasAudio}
-        menuWidth={96}
+        menuWidth="trigger"
+        compact
+        tip="Speed"
         items={PLAYBACK_RATES.map((step) => ({
           label: rateLabel(step),
           checked: step === rate,
@@ -163,25 +323,20 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
       >
         {rateLabel(rate)}
       </MenuButton>
-      <IconButton
-        className={styles.muteButton}
-        label={muted ? 'Unmute' : 'Mute'}
-        icon={muted ? 'speakerOff' : 'speaker'}
-        aria-pressed={muted}
-        onClick={playback.toggleMute}
-      />
-      <input
-        type="range"
-        className={styles.volume}
-        data-owns-arrows=""
-        aria-label="Volume"
-        aria-valuetext={muted ? 'Muted' : `${Math.round(volume * 100)}%`}
-        min={0}
-        max={100}
-        step={5}
-        value={Math.round(volume * 100)}
-        onChange={(event) => playback.setVolume(Number(event.target.value) / 100)}
-      />
+      {compact ? (
+        <VolumePopover playback={playback} />
+      ) : (
+        <>
+          <IconButton
+            className={styles.muteButton}
+            label={muted ? 'Unmute' : 'Mute'}
+            icon={muted ? 'speakerOff' : 'speaker'}
+            aria-pressed={muted}
+            onClick={playback.toggleMute}
+          />
+          <VolumeSlider playback={playback} />
+        </>
+      )}
       {playback.error && <span role="alert">{playback.error}</span>}
     </div>
   );
@@ -518,18 +673,19 @@ interface LoadedDetailProps {
   meeting: MeetingDetail;
   settings: AppSettings;
   initialJumpMs: number | undefined;
+  jumpNonce: number | undefined;
   onBack(notice?: string): void;
   onChanged(): void;
 }
 
 function LoadedDetail(props: LoadedDetailProps) {
-  const { meeting, settings, initialJumpMs, onBack, onChanged } = props;
+  const { meeting, settings, initialJumpMs, jumpNonce, onBack, onChanged } = props;
   const backend = useBackend();
   const meetingId = meeting.id;
   const [tab, setTab] = useState<Tab>(() =>
     initialJumpMs === undefined ? (readStored<Tab>(TAB_KEY) ?? 'Transcript') : 'Transcript',
   );
-  const [dialog, setDialog] = useState<'export' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'exportAudio' | 'delete' | null>(null);
   const [jump, setJump] = useState<JumpTarget | null>(
     initialJumpMs === undefined ? null : { ms: initialJumpMs, nonce: 0 },
   );
@@ -587,9 +743,28 @@ function LoadedDetail(props: LoadedDetailProps) {
     setJump({ ms: playback.positionMs, nonce: Date.now() });
   };
 
+  // A search result opens the match: the transcript scrolls to it and the playhead moves there.
+  // Choosing another result of the open meeting arrives as a new nonce, not a new mount.
+  const jumpedFor = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (initialJumpMs === undefined || jumpNonce === undefined || jumpedFor.current === jumpNonce)
+      return;
+    jumpedFor.current = jumpNonce;
+    selectTab('Transcript');
+    setJump({ ms: initialJumpMs, nonce: jumpNonce });
+    setPlaced(true);
+    if (playback.isPlaying) playback.play(initialJumpMs);
+    else playback.setPosition(initialJumpMs);
+    // Only a new result jumps; later playback changes must not pull the view back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialJumpMs, jumpNonce]);
+
   const live = meeting.status === 'recording' || meeting.status === 'paused';
   const canEdit = !live && meeting.status !== 'deleting';
   usePlayerKeys(meeting, playback, !live && dialog === null && !editorOpen);
+  const tabsRow = useRef<HTMLDivElement>(null);
+  const toolsBox = useRef<HTMLSpanElement>(null);
+  const collapseTabs = useCollapseTabs(tabsRow, toolsBox, tab);
   const { undo, redo } = undoState;
   useEffect(() => {
     if (!canEdit || tab !== 'Transcript' || dialog !== null) return;
@@ -616,12 +791,13 @@ function LoadedDetail(props: LoadedDetailProps) {
 
   const editing: TranscriptEditing | undefined = canEdit
     ? {
-        correctWord: async (wordId, text, remember) => {
+        correctWord: async (wordId, text, remember, applyToAll) => {
           const next = await backend.call('applyCorrection', {
             meetingId,
             range: { firstWordId: wordId, lastWordId: wordId },
             text,
             remember,
+            applyToAll,
           });
           undoState.record(next);
         },
@@ -640,6 +816,8 @@ function LoadedDetail(props: LoadedDetailProps) {
     noteOptionalDismiss();
   };
   const unfinished = isUnfinished(meeting.status);
+  const audioExport = useMemo(() => audioExportCommands(backend), [backend]);
+  const audioExportDisabled = unfinished || meeting.status === 'deleting';
   const canReprocess =
     canEdit && meeting.hasAudio && (meeting.status === 'ready' || meeting.status === 'recovered');
   const status = STATUS_LABELS[meeting.status];
@@ -685,26 +863,32 @@ function LoadedDetail(props: LoadedDetailProps) {
           </div>
         </div>
         <div className={styles.actions}>
-          <IconButton
+          <MenuButton
             label="Export"
+            tip="Export"
             icon="export"
             disabled={unfinished}
-            onClick={() => setDialog('export')}
+            items={[
+              { label: 'Transcript', onSelect: () => setDialog('export') },
+              {
+                label: 'Audio',
+                onSelect: () => setDialog('exportAudio'),
+                disabled: audioExportDisabled,
+                hint: 'Available after recording and processing finish',
+              },
+            ]}
           />
           <IconButton
             label="Open meeting folder"
             icon="folder"
             onClick={() => openFolder('meeting')}
           />
-          <IconButton
-            label="Open audio folder"
-            icon="audioFolder"
-            onClick={() => openFolder('audio')}
-          />
           {canReprocess && (
-            <Tooltip
-              interactive
-              label={
+            <IconButton
+              label="Re-process transcription"
+              icon="reprocess"
+              interactiveTip
+              tip={
                 <>
                   Re-process transcription. Recommended if the model in{' '}
                   <ScreenLink to="settings">Settings</ScreenLink> was upgraded from before. Edits
@@ -712,51 +896,66 @@ function LoadedDetail(props: LoadedDetailProps) {
                   outdated.
                 </>
               }
-            >
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => {
-                  setRetryError(null);
-                  void backend.call('retryFinalPass', { meetingId }).then(
-                    () => onChanged(),
-                    () => setRetryError('The transcript could not be re-processed.'),
-                  );
-                }}
-              >
-                Re-process
-              </button>
-            </Tooltip>
+              onClick={() => {
+                setRetryError(null);
+                void backend.call('retryFinalPass', { meetingId }).then(
+                  () => onChanged(),
+                  () => setRetryError('The transcript could not be re-processed.'),
+                );
+              }}
+            />
           )}
-          <IconButton
-            label="Delete"
-            icon="trash"
-            danger
-            disabled={unfinished || meeting.status === 'deleting'}
-            onClick={() => setDialog('delete')}
-          />
           <CopyTranscriptAction transcript={transcript} onError={setCopyError} />
+          <span className={styles.actionEnd}>
+            <IconButton
+              label="Delete"
+              icon="trash"
+              danger
+              disabled={unfinished || meeting.status === 'deleting'}
+              onClick={() => setDialog('delete')}
+            />
+          </span>
         </div>
       </header>
 
-      <div role="tablist" aria-label="Meeting" className={styles.tabs} onKeyDown={onTabKey}>
-        {TABS.map((name) => (
-          <button
-            key={name}
-            id={`meeting-tab-${name}`}
-            type="button"
-            role="tab"
-            aria-selected={name === tab}
-            aria-controls="meeting-panel"
-            tabIndex={name === tab ? 0 : -1}
-            className={name === tab ? styles.tabOn : styles.tab}
-            onClick={() => selectTab(name)}
+      <div
+        ref={tabsRow}
+        {...(collapseTabs ? {} : { role: 'tablist', 'aria-label': 'Meeting' })}
+        className={styles.tabs}
+        onKeyDown={collapseTabs ? undefined : onTabKey}
+      >
+        {collapseTabs ? (
+          <MenuButton
+            label={`Meeting section: ${tab}`}
+            className={`${styles.button} ${styles.tabMenu}`}
+            menuWidth="trigger"
+            items={TABS.map((name) => ({
+              label: name,
+              checked: name === tab,
+              onSelect: () => selectTab(name),
+            }))}
           >
-            {name}
-          </button>
-        ))}
+            {tab}
+          </MenuButton>
+        ) : (
+          TABS.map((name) => (
+            <button
+              key={name}
+              id={`meeting-tab-${name}`}
+              type="button"
+              role="tab"
+              aria-selected={name === tab}
+              aria-controls="meeting-panel"
+              tabIndex={name === tab ? 0 : -1}
+              className={name === tab ? styles.tabOn : styles.tab}
+              onClick={() => selectTab(name)}
+            >
+              {name}
+            </button>
+          ))
+        )}
         {tab === 'Transcript' && (
-          <span className={styles.fontControls}>
+          <span ref={toolsBox} className={styles.fontControls}>
             {canEdit && (
               <>
                 <IconButton
@@ -798,11 +997,16 @@ function LoadedDetail(props: LoadedDetailProps) {
 
       <div
         id="meeting-panel"
-        role="tabpanel"
-        aria-labelledby={`meeting-tab-${tab}`}
+        data-tab={tab}
+        // With the tabs collapsed into a dropdown there are no tab buttons to point at, so the
+        // panel is a labelled region named like the dropdown instead of an orphaned tabpanel.
+        {...(collapseTabs
+          ? { role: 'region', 'aria-label': `Meeting section: ${tab}` }
+          : { role: 'tabpanel', 'aria-labelledby': `meeting-tab-${tab}` })}
         className={styles.panel}
       >
         <PopupLayer stackRef={setPopupSlot}>
+          <ImportNotices />
           {undoState.error && (
             <PopupBanner role="alert" level="danger">
               <p>{undoState.error}</p>
@@ -922,22 +1126,29 @@ function LoadedDetail(props: LoadedDetailProps) {
       {!live && (
         <div className={styles.playerRow}>
           <PlayerBar meeting={meeting} playback={playback} />
-          <Tooltip label="Show in transcript">
+          <Tooltip label="Jump to playback">
             <button
               type="button"
               className={`${styles.button} ${styles.showButton}`}
-              aria-label="Show in transcript"
+              aria-label="Jump to playback"
               aria-disabled={tab === 'Transcript' && transcriptFollowing ? true : undefined}
               onClick={tab === 'Transcript' && transcriptFollowing ? undefined : showInTranscript}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.showIcon}>
-                <path d="M4 6h16M4 12h16M4 18h10" />
+                <path d={ICONS.locate} />
               </svg>
             </button>
           </Tooltip>
         </div>
       )}
 
+      {dialog === 'exportAudio' && (
+        <AudioExportDialog
+          meetingId={meetingId}
+          commands={audioExport}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'export' && (
         <ExportDialog
           meeting={meeting}
@@ -959,10 +1170,16 @@ function LoadedDetail(props: LoadedDetailProps) {
 interface MeetingDetailViewProps {
   meetingId: string;
   jumpMs: number | undefined;
+  jumpNonce?: number | undefined;
   onBack(notice?: string): void;
 }
 
-export function MeetingDetailView({ meetingId, jumpMs, onBack }: MeetingDetailViewProps) {
+export function MeetingDetailView({
+  meetingId,
+  jumpMs,
+  jumpNonce,
+  onBack,
+}: MeetingDetailViewProps) {
   const backend = useBackend();
   const load = useCallback(
     (client: Backend) => client.call('getMeeting', { meetingId }),
@@ -1000,6 +1217,7 @@ export function MeetingDetailView({ meetingId, jumpMs, onBack }: MeetingDetailVi
               meeting={meeting}
               settings={loaded}
               initialJumpMs={jumpMs}
+              jumpNonce={jumpNonce}
               onBack={onBack}
               onChanged={reload}
             />

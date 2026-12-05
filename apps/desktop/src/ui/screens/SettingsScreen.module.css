@@ -70,6 +70,56 @@
   font-weight: 400;
 }
 
+.benchmark {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+/* One width for Run, Re-run and Cancel, so the button never resizes when its label changes. */
+.benchmarkButton {
+  min-width: 16rem;
+}
+
+.benchmarkStatus {
+  flex: 1 1 16rem;
+  min-width: 0;
+  /* Room for two lines, so a result that wraps never pushes the controls below it. */
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+}
+
+.benchmarkMessage {
+  margin: 0;
+  color: var(--color-danger);
+}
+
+/* The same bar-and-percent row as the Recordings processing banner. */
+.benchmarkRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  max-width: 20rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmarkBar {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 136px;
+}
+
+.benchmarkPercent {
+  flex: none;
+  min-width: 6ch;
+  font-weight: 600;
+  text-align: end;
+}
+
 .afterHelp {
   margin-top: var(--space-3);
 }
@@ -130,7 +180,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  align-items: center;
+  /* Text beside a button lines up on its baseline; centring boxes leaves a mono path visibly high. */
+  align-items: baseline;
 }
 
 .path {
