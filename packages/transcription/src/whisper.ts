@@ -132,15 +132,23 @@ export function isFlat(words: WhisperWord[]): boolean {
 /**
  * Runs `decode`, and when a decode comes out flat, runs it once more with the style prompt and
  * keeps whichever result has more sentence endings.  `mayRetry` is false when the caller already
- * passes a hint, or the language is not English (the prompt is English).
+ * passes a hint, or the language is not English (the prompt is English).  A failed retry keeps the
+ * first result; a caller abort still stops everything.
  */
 export async function decodeWithoutFlatStyle(
   decode: (prompt?: string) => Promise<WhisperWord[]>,
   mayRetry: boolean,
+  signal?: AbortSignal,
 ): Promise<WhisperWord[]> {
   const first = await decode();
   if (!mayRetry || !isFlat(first)) return first;
-  const second = await decode(STYLE_PROMPT);
+  let second: WhisperWord[];
+  try {
+    second = await decode(STYLE_PROMPT);
+  } catch (failure) {
+    if (signal?.aborted) throw failure;
+    return first;
+  }
   return sentenceEnds(second) > sentenceEnds(first) ? second : first;
 }
 
@@ -166,6 +174,7 @@ export async function transcribeWholeFile(
         ...(prompt ? { prompt } : {}),
       }),
     !options.prompt && isEnglish(options.language),
+    options.signal,
   );
 }
 

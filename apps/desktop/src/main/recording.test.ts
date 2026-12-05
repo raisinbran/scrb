@@ -851,3 +851,34 @@ describe('Privacy banner flag per recording (Gate 4)', () => {
     await controller.shutdown();
   });
 });
+
+describe('voice profile setting for new recordings', () => {
+  it.each([true, false])('stores the current setting (%s) on the live meeting', async (enabled) => {
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: 0 });
+    const library = libraryStub();
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      () => enabled,
+    );
+
+    await controller.handlers.startRecording!({ title: 'Invented call' });
+
+    expect(library.createMeeting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Invented call',
+        source: 'recorded',
+        status: 'recording',
+        buildVoiceProfiles: enabled,
+      }),
+    );
+    await controller.shutdown();
+  });
+});

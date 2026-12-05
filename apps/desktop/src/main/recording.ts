@@ -123,6 +123,7 @@ export class RecordingController {
     private readonly liveSetup: LiveSetup | null | (() => LiveSetup | null) = null,
     private readonly beforeCaptureStart: () => Promise<void> = async () => undefined,
     private readonly echoCancellation: () => boolean = () => false,
+    private readonly buildVoiceProfiles: () => boolean = () => true,
   ) {
     this.micCheck = new MicCheckController(
       helper,
@@ -332,6 +333,7 @@ export class RecordingController {
       title: title ?? 'Meeting',
       source: 'recorded',
       status: 'recording',
+      buildVoiceProfiles: this.buildVoiceProfiles(),
     });
     this.health = { level: 'ok', warnings: [], diskFreeBytes: 0 };
     this.writeErrors.clear();
