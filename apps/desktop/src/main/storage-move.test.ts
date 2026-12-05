@@ -318,6 +318,8 @@ describe('storage location migration handler', () => {
     expect(warning).toContain('/old/library');
     expect(warning).toContain('/new/library');
     expect(warning).toContain('Nothing was deleted');
+    // Users pick any folder; the app is not tied to one sync provider.
+    expect(warning).not.toMatch(/onedrive|dropbox|icloud|google/i);
     const ask = useEarlierLibraryConfirmation('/old/library', '/new/library');
     expect(ask.detail).toContain('/old/library');
     expect(ask.detail).toContain('/new/library');

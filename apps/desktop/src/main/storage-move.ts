@@ -428,7 +428,7 @@ export async function useEarlierLibrary(userData: string): Promise<string> {
 
 /** Plain wording for the blocked start: where each library is and that nothing was lost. */
 export function storageMoveBlockedWarning(earlier: string, newer: string): string {
-  return `Scribe could not find your library in its new folder:\n${newer}\n\nYour earlier library is still safe at:\n${earlier}\n\nNothing was deleted. If the new folder is on OneDrive or another drive, reconnect it or let it finish syncing, then try again. Or switch back to the earlier library.`;
+  return `Scribe could not find your library in its new folder:\n${newer}\n\nYour earlier library is still safe at:\n${earlier}\n\nNothing was deleted. If the new folder is on an external, network or synced drive, reconnect it or let it finish syncing, then try again. Or switch back to the earlier library.`;
 }
 
 /** The confirmation shown before going back, naming both folders. */
