@@ -86,6 +86,7 @@ const MEETING_CALLS: ReadonlySet<CallName> = new Set([
   'retryFinalPass',
   'openMeetingFolder',
   'exportMeeting',
+  'exportAudio',
   'deleteMeeting',
 ]);
 const REAL_EVENTS: ReadonlySet<EventName> = new Set([
@@ -102,6 +103,7 @@ const REAL_EVENTS: ReadonlySet<EventName> = new Set([
   'summaryOutdated',
   'meetingChanged',
   'exportFinished',
+  'audioExportProgress',
   'playbackPosition',
   'importProgress',
   'importFinished',
@@ -197,7 +199,15 @@ export function createHybridBackend(
         await synced;
         return callMock(name, request);
       }
-      if (name === 'revealExport') {
+      if (name === 'cancelAudioExport') {
+        // The id may belong to either side; cancelling an unknown id does nothing.
+        await Promise.allSettled([
+          callReal(name, request),
+          synced.then(() => callMock(name, request)),
+        ]);
+        return undefined;
+      }
+      if (name === 'revealExport' || name === 'revealAudioExport') {
         // An export id belongs to whichever side saved it.
         try {
           return await callReal(name, request);

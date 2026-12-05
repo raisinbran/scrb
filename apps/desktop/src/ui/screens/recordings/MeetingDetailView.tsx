@@ -1,6 +1,6 @@
 import { TeachingToast } from '../../components/TeachingToast.tsx';
 import { noteOptionalDismiss, useNotificationEnabled } from '../../lib/notification-prefs.ts';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { AppSettings, Backend, MeetingDetail } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { formatDuration, formatElapsed, formatMeetingWhen } from '../../lib/format.ts';
@@ -8,6 +8,8 @@ import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { DataView } from '../Screen.tsx';
 import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
+import { AudioExportDialog } from './AudioExportDialog.tsx';
+import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
@@ -527,7 +529,7 @@ function LoadedDetail(props: LoadedDetailProps) {
   const [tab, setTab] = useState<Tab>(() =>
     initialJumpMs === undefined ? (readStored<Tab>(TAB_KEY) ?? 'Transcript') : 'Transcript',
   );
-  const [dialog, setDialog] = useState<'export' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'export' | 'exportAudio' | 'delete' | null>(null);
   const [jump, setJump] = useState<JumpTarget | null>(
     initialJumpMs === undefined ? null : { ms: initialJumpMs, nonce: 0 },
   );
@@ -638,6 +640,8 @@ function LoadedDetail(props: LoadedDetailProps) {
     noteOptionalDismiss();
   };
   const unfinished = isUnfinished(meeting.status);
+  const audioExport = useMemo(() => audioExportCommands(backend), [backend]);
+  const audioExportDisabled = unfinished || meeting.status === 'deleting';
   const canReprocess =
     canEdit && meeting.hasAudio && (meeting.status === 'ready' || meeting.status === 'recovered');
   const status = STATUS_LABELS[meeting.status];
@@ -689,6 +693,22 @@ function LoadedDetail(props: LoadedDetailProps) {
             disabled={unfinished}
             onClick={() => setDialog('export')}
           />
+          <Tooltip
+            label={
+              audioExportDisabled ? 'Available after recording and processing finish' : undefined
+            }
+          >
+            <button
+              type="button"
+              className={styles.button}
+              aria-disabled={audioExportDisabled}
+              onClick={() => {
+                if (!audioExportDisabled) setDialog('exportAudio');
+              }}
+            >
+              Export audio
+            </button>
+          </Tooltip>
           <IconButton
             label="Open meeting folder"
             icon="folder"
@@ -936,6 +956,13 @@ function LoadedDetail(props: LoadedDetailProps) {
         </div>
       )}
 
+      {dialog === 'exportAudio' && (
+        <AudioExportDialog
+          meetingId={meetingId}
+          commands={audioExport}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'export' && (
         <ExportDialog
           meeting={meeting}

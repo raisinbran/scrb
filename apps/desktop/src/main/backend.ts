@@ -17,6 +17,7 @@ import {
   privacyJurisdictions,
 } from '@scrb/app-core';
 import { createSharedLibraryNotice } from './library-notice.ts';
+import { makeAudioExportHandlers } from './export-audio-electron.ts';
 import { ensureSyntheticDevelopmentLocation } from './synthetic-location.ts';
 import { Library, readLibraryLocation, StorageError } from '@scrb/storage';
 import { LlamaServerWorker, extractItems, generateTitle, writeSummary } from '@scrb/summary';
@@ -545,6 +546,12 @@ export async function openBackend(
             });
             return picked.canceled ? null : (picked.filePath ?? null);
           },
+        }),
+        ...makeAudioExportHandlers({
+          library,
+          configPath: () => finalPassConfig,
+          parentWindow,
+          emitProgress: (event) => emit('audioExportProgress', event),
         }),
         ...recording?.handlers,
         ...performanceCheck.handlers,
