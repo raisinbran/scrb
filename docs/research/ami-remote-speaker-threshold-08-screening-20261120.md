@@ -9,7 +9,7 @@ and 0.8 using **public AMI** assets, identical models and relabel settings.
 The prior W10 PR reports four two-voice windows with dominant-voice alignment at
 0.8, three one-voice controls that stayed at one speaker, and one busy ES2004a
 counterexample: two output speakers did not align cleanly with four annotated
-speakers. Short-speaker merge line was 0.85. These are *limited observations*,
+speakers. Short-speaker merge line was 0.85. These are _limited observations_,
 not a validated diarization error rate or proof that 0.8 is safe across real
 meetings. Earlier Mac invented-voice examples are not independent public evidence.
 
@@ -69,7 +69,7 @@ INSUFFICIENT_DIVERSE_EVIDENCE; warnings yield REGRESSION_WARNINGS. Even a
 complete sample without warnings yields NO_REGRESSION_IN_THIS_SCREEN, never
 a claim of universal safety.
 
-These are speaker-label-invariant *screening metrics*, **not DER** or
+These are speaker-label-invariant _screening metrics_, **not DER** or
 overlap-aware error rates. AMI speech annotations may overlap, cluster
 counts are not definitive false-split evidence, and context length matters.
 A production recommendation needs representative long-context DER and
@@ -79,7 +79,6 @@ Preserve the original busy ES2004a counterexample.
 **Current disposition:** Production stays at 1.0. The expanded real-audio
 paired results are not yet available from this cloud environment. No new
 physical recording or unauthorized >20-minute inference was launched.
-
 
 ## Follow-up review hardening
 
