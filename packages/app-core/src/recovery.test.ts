@@ -461,6 +461,8 @@ describe('sealAudio', () => {
     const open = { event: 'open', wholeComputer: true, seq: 1 };
     const opened = { event: 'meetingOpened', seq: 2 };
     const possibly = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
+    // Failures stay visible: the display hides only short `possiblyMissing` marks.
+    const missing = [{ kind: 'audioMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
     const run = async (log: object[]) => {
       put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
       mkdirSync(join(audio, 'meeting'));
@@ -476,22 +478,22 @@ describe('sealAudio', () => {
       expect(readSealedGaps(audio, 2 * SECOND)).toEqual(possibly);
     });
 
-    it('still warns when the log has no proof the source opened (older helper, or failed open)', async () => {
-      expect((await run([open, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+    it('still warns, as missing, when the log has no proof the source opened (older helper, or failed open)', async () => {
+      expect((await run([open, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
     });
 
     it('still warns when the source failed to open, e.g. permission denied', async () => {
       const failed = { event: 'meetingFailed', seq: 2 };
-      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
     });
 
     it('still warns when the source died after opening', async () => {
       const died = { event: 'meetingFailed', seq: 3 };
-      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual(possibly);
+      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
     });
 
     it('still warns after a crash with no clean stop', async () => {
-      expect((await run([open, opened])).gaps).toEqual(possibly);
+      expect((await run([open, opened])).gaps).toEqual(missing);
     });
 
     it('still warns after a worker restart', async () => {
