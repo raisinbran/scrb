@@ -105,7 +105,7 @@ The radius change applies to the whole app, not only the preview; the tonal laye
 | Comment             | Change                                                                                                                                                                                                                |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Window width        | Minimum 720 px so a Windows half-screen snap is clean (768 px at 125% scaling). Checked at 720, 768, 800, 960, 1080 and 1920 in both themes                                                                           |
-| Player              | One row down to 720 px: the volume track hides at 1000 px or less; at 900 px or less Mute goes and Show in transcript becomes an icon with a tooltip. The seek track takes the spare room                             |
+| Player              | One row down to 720 px: the volume track hides at 1000 px or less; at 900 px or less Mute goes and Jump to playback becomes an icon with a tooltip. The seek track takes the spare room                               |
 | Compact lists       | Vocabulary terms and the Help and Settings group lists are 28 px rows                                                                                                                                                 |
 | Location            | A searchable Country control, then a searchable State control that is only enabled for the United States, then a fixed-height note area. Nothing grows, shrinks or moves. The first-launch dialog uses the same field |
 | Live consent banner | Pressing Start shows the standard banner over the transcript with the saved state's privacy wording, dismissible for that recording, and never over the controls. Live transcript uses the inset panel look           |
@@ -130,24 +130,24 @@ The radius change applies to the whole app, not only the preview; the tonal laye
 
 ## Owner comments, round 13
 
-| Comment | Change                                                                                                                                                                                                                          |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Player  | The seek track keeps at least 120 px. The player narrows by its own width, not the window's: the volume track goes first, then Show in transcript becomes an icon, then Mute goes, and last the seek track drops to its own row |
+| Comment | Change                                                                                                                                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Player  | The seek track keeps at least 120 px. The player narrows by its own width, not the window's: the volume track goes first, then Jump to playback becomes an icon, then Mute goes, and last the seek track drops to its own row |
 
 ## Owner comments, round 14
 
-| Comment        | Change                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Audio tab      | With no status banner showing, the Audio content starts at the card padding instead of under an empty banner strip                               |
-| Live header    | The card hugs its controls with equal padding; the reserved hint lines under the pickers now float over the bottom padding                       |
-| Player buttons | Play, skip back and skip forward are bare icons; a round fill shows on hover, focus and press. Speed and Show in transcript keep the normal fill |
-| Detail header  | The status tags sit on the date and duration line and wrap below only when the width cannot fit them                                             |
+| Comment        | Change                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Audio tab      | With no status banner showing, the Audio content starts at the card padding instead of under an empty banner strip                             |
+| Live header    | The card hugs its controls with equal padding; the reserved hint lines under the pickers now float over the bottom padding                     |
+| Player buttons | Play, skip back and skip forward are bare icons; a round fill shows on hover, focus and press. Speed and Jump to playback keep the normal fill |
+| Detail header  | The status tags sit on the date and duration line and wrap below only when the width cannot fit them                                           |
 
 ## Owner comments, round 15
 
 | Comment                | Change                                                                                                               |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Show in transcript     | Always visible as an icon in the same place on every tab; disabled while the transcript already follows the playhead |
+| Jump to playback       | Always visible as an icon in the same place on every tab; disabled while the transcript already follows the playhead |
 | Disabled cursor        | The default cursor, never the crossed-out circle                                                                     |
 | Banners                | Hug the content with 16 px side padding, 280 px minimum and 75% maximum; the dismiss button sits after the text      |
 | Settings Notifications | One checkbox per optional banner category with a one-line description; errors and data-safety notices always show    |

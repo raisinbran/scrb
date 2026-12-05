@@ -79,10 +79,10 @@ test('copies an invented saved transcript through the Electron clipboard', async
       has: page.getByRole('button', { name: 'Export', exact: true }),
     });
     await expect(header.getByRole('button', { name: 'Copy transcript' })).toBeVisible();
-    await expect(header.locator('[class*="actions"] button').last()).toHaveAttribute(
-      'aria-label',
-      'Copy transcript',
-    );
+    // Delete alone sits at the far right end; Copy transcript is the action just before it.
+    const actionButtons = header.locator('[class*="actions"] button');
+    await expect(actionButtons.last()).toHaveAttribute('aria-label', 'Delete');
+    await expect(actionButtons.nth(-2)).toHaveAttribute('aria-label', 'Copy transcript');
     await expect(
       page.locator('#meeting-panel').getByRole('button', { name: 'Copy transcript' }),
     ).toHaveCount(0);

@@ -10,7 +10,7 @@ function styles(dir: string): string[] {
   });
 }
 
-// A disabled button must not light up, animate or change tone on hover: Show in transcript
+// A disabled button must not light up, animate or change tone on hover: Jump to playback
 // (aria-disabled) once did, because its hover rule only checked :enabled. Hover rules on
 // buttons that can be disabled must exclude both forms. Rules for controls that are never
 // disabled (rows, menu items, links, tabs) are listed here on purpose.
@@ -50,7 +50,7 @@ describe('hover on disabled buttons', () => {
           const classes = [...selector.matchAll(/\.([\w-]+)/g)].map((c) => c[1] as string);
           const exempt = classes.some((c) => NEVER_DISABLED.includes(c));
           if (exempt || selector.includes('data-tip')) continue;
-          // aria-disabled buttons live in the Recordings screen (Show in transcript) and the
+          // aria-disabled buttons live in the Recordings screen (Jump to playback) and the
           // shared Button; their hover rules must exclude it too.
           const usesAria =
             /recordings\.module|components\/Button\.module/.test(file) &&
