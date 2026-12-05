@@ -1,4 +1,4 @@
-### A-1320 — 2026-12-02 — macOS local build preflight and FFmpeg recovery
+### A-1340 — 2026-12-02 — macOS local build preflight and FFmpeg recovery
 
 - **Agent:** Codex (GPT-6.2 Sol, Mac desktop)
 - **Status/attribution:** Confirmed setup errors plus host sandbox restrictions.

@@ -1,4 +1,4 @@
-### A-1321 — 2026-12-02 — macOS echo helper build flags and fixture paths
+### A-1341 — 2026-12-02 — macOS echo helper build flags and fixture paths
 
 - **Agent:** Unattributed (tracked helper configuration and test path assumption; Codex ran the build and test).
 - **Status/attribution:** Confirmed build portability and test-environment failures.

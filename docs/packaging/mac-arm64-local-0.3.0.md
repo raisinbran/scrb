@@ -28,7 +28,18 @@ shasum -a 256 "$image"
 Keep the disk image local. The build-only package script uses ad-hoc signing
 and keeps speech models separate.
 
+The package script writes `PROVENANCE.json`, `DEPENDENCY-AUDIT.json` and the
+license inventory for the standard build. They describe the standard build
+only.
+
 ## Build and bundle the echo helper
+
+The echo image is an experimental derivative of the standard app, not an
+audited package. Its helper, the notices copied beside it and the re-signature
+are not covered by the standard build's `PROVENANCE.json` or
+`DEPENDENCY-AUDIT.json`, which stay in the copy as standard-build-only records.
+Only the helper hash, written to `APM-BUILD.txt`, and the checks below cover
+the additions. Do not install or share the echo image as an audited release.
 
 Install Meson 1.12.1 in a temporary Python environment. Use the Ninja binary
 from the pinned native assets. From a fresh helper build directory, run the
@@ -65,7 +76,16 @@ app="$echo_dir/Scribe.app"
 helper="$PWD/native/apm-filter/build/scrb-apm-filter"
 image="$release/Scribe-0.3.0-arm64-echo.dmg"
 test "$(lipo -archs "$helper")" = arm64
-otool -L "$helper"
+# Fail closed: every linked library must be a system library or framework.
+if otool -L "$helper" | tail -n +2 | awk '{print $1}' \
+  | grep -vE '^(/usr/lib/|/System/Library/)'; then
+  echo 'unexpected non-system dependency in helper' >&2
+  exit 1
+fi
+# The built WebRTC source must match the revision pinned in the wrap file.
+pinned="$(awk -F' = ' '$1=="revision"{print $2}' native/apm-filter/subprojects/webrtc-audio-processing.wrap)"
+built="$(git -C native/apm-filter/subprojects/webrtc-audio-processing rev-parse HEAD)"
+test "$pinned" = "$built"
 mkdir "$echo_dir"
 ditto "$release/mac-arm64/Scribe.app" "$app"
 bin="$app/Contents/Resources/bin"
@@ -73,7 +93,7 @@ install -m 755 "$helper" "$bin/scrb-apm-filter"
 cp third_party/licenses/webrtc-*.txt third_party/licenses/abseil-cpp-Apache-2.0.txt "$bin/licenses/"
 codesign --force --sign - "$bin/scrb-apm-filter"
 (
-  printf 'Meson 1.12.1; WebRTC %s; Abseil 20240722.0\n' "$(git -C native/apm-filter/subprojects/webrtc-audio-processing rev-parse HEAD)"
+  printf 'Meson 1.12.1; WebRTC %s; Abseil 20240722.0\n' "$built"
   cd "$bin"
   shasum -a 256 scrb-apm-filter
 ) > "$bin/APM-BUILD.txt"
@@ -87,7 +107,10 @@ shasum -a 256 "$image"
 
 Verify that the mounted image contains Scribe 0.3.0 and the arm64 helper.
 The image built with these steps also passed bundle signature and helper
-checksum verification after being mounted read-only.
+checksum verification after being mounted read-only. These checks show the
+bundle is intact and ad-hoc signed. They are not a runtime provenance check:
+the installed echo comparison is still pending. The dependency and revision
+checks above were added after that build and have not been rerun on it.
 
 For the focused tests, use the signed bundled helper and canonicalize
 `TMPDIR` so that the scratch-path assertion compares paths under the same
