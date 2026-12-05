@@ -16,6 +16,9 @@ const SETTINGS_CALLS: ReadonlySet<CallName> = new Set(['getSettings', 'updateSet
 const REAL_CALLS: ReadonlySet<CallName> = new Set([
   ...SETTINGS_CALLS,
   'getSetupStatus',
+  // The blocked start's recovery is the real app's state; the mock only stands in for tests.
+  'getLibraryRecovery',
+  'resolveLibraryRecovery',
   // The packaged app downloads its models for real; the mock would only pretend.
   'startModelDownload',
   'cancelModelDownload',

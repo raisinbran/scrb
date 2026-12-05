@@ -52,7 +52,7 @@ describe('Recordings', () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
       expect(screen.queryByText(/Your edits and speaker names are kept/)).toBeNull();
-      const button = screen.getByRole('button', { name: 'Re-process' });
+      const button = screen.getByRole('button', { name: 'Re-process transcription' });
       fireEvent.focus(button);
       expect(screen.getByRole('tooltip').textContent).toBe(
         'Re-process transcription. Recommended if the model in Settings was upgraded from before. Edits and speaker names are kept where the words still match. The summary may become outdated.',
@@ -61,7 +61,7 @@ describe('Recordings', () => {
       expect(await screen.findByRole('progressbar', {}, SLOW)).toBeTruthy();
       // The library list has its own progress bar, so wait for the detail view to swap the button out.
       await waitFor(
-        () => expect(screen.queryByRole('button', { name: 'Re-process' })).toBeNull(),
+        () => expect(screen.queryByRole('button', { name: 'Re-process transcription' })).toBeNull(),
         SLOW,
       );
     });
@@ -523,7 +523,7 @@ describe('Recordings', () => {
       const reminder = /Voice-profile building (is|was) enabled for this import\./;
       expect(await screen.findByText(reminder)).toBeTruthy();
       fireEvent.click(
-        screen.getByRole('button', { name: /Dismiss voice-profile privacy reminder for/ }),
+        screen.getByRole('button', { name: 'Dismiss voice-profile privacy reminder' }),
       );
       expect(screen.queryByText(reminder)).toBeNull();
 
@@ -539,6 +539,17 @@ describe('Recordings', () => {
       await startImport(true);
       await screen.findByRole('button', { name: 'Open' }, SLOW);
       expect(screen.getByText('Voice-profile building was enabled for this import.')).toBeTruthy();
+    });
+
+    it('shows the import privacy reminder as an app banner, not inside the import card', async () => {
+      renderScreen();
+      await backend.call('updateSettings', { location: { country: 'US', usState: 'IL' } });
+      await startImport(true);
+      const reminder = await screen.findByText(
+        /Voice-profile building (is|was) enabled for this import\./,
+      );
+      expect(reminder.closest('li')).toBeNull();
+      expect(reminder.closest('[role="status"]')).not.toBeNull();
     });
 
     it('does not show the import privacy reminder when profiling is off', async () => {
@@ -710,10 +721,10 @@ describe('Recordings', () => {
       expect(time()).toMatch(/00:15/);
     });
 
-    it('always shows Show in transcript as an icon, disabled only while the transcript already follows', async () => {
+    it('always shows Jump to playback as an icon, disabled only while the transcript already follows', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      const show = () => screen.getByRole('button', { name: 'Show in transcript' });
+      const show = () => screen.getByRole('button', { name: 'Jump to playback' });
       expect(show().textContent).toBe('');
       expect(show().getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
@@ -760,13 +771,16 @@ describe('Recordings', () => {
       expect(screen.queryByRole('menu')).toBeNull();
     });
 
-    it('opens the speed menu with a fixed list width, matching the button', async () => {
+    it('opens the speed menu exactly as wide as the speed button', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
-      fireEvent.click(speedButton());
+      const button = speedButton();
+      // jsdom has no layout, so give the button a measured width.
+      button.getBoundingClientRect = () => ({ width: 54, left: 0, top: 0 }) as DOMRect;
+      fireEvent.click(button);
       const menu = screen.getByRole('menu');
-      expect(menu.style.width).toBe('96px');
-      expect(menu.style.minWidth).toBe('96px');
+      expect(menu.style.width).toBe('54px');
+      expect(menu.style.minWidth).toBe('54px');
     });
 
     it('closes the speed menu with Escape and returns focus to the button', async () => {
@@ -1241,23 +1255,28 @@ describe('Recordings', () => {
       );
     });
 
-    it('opens both folders', async () => {
+    it('opens the meeting folder, which holds the transcript and the audio folder', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
       const call = vi.spyOn(backend, 'call');
       fireEvent.click(screen.getByRole('button', { name: 'Open meeting folder' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
+      expect(screen.queryByRole('button', { name: 'Open audio folder' })).toBeNull();
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
         expect.objectContaining({
           folder: 'meeting',
         }),
       );
+    });
+
+    it('opens the audio folder from the Audio tab', async () => {
+      renderScreen();
+      await openTab(/Vendor call/, 'Audio');
+      const call = vi.spyOn(backend, 'call');
+      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
-        expect.objectContaining({
-          folder: 'audio',
-        }),
+        expect.objectContaining({ folder: 'audio' }),
       );
     });
 
@@ -1404,14 +1423,7 @@ describe('Recordings', () => {
     it('names every icon button', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
-      for (const name of [
-        'Export',
-        'Open meeting folder',
-        'Open audio folder',
-        'Delete',
-        'Undo',
-        'Redo',
-      ]) {
+      for (const name of ['Export', 'Open meeting folder', 'Delete', 'Undo', 'Redo']) {
         expect(screen.getByRole('button', { name })).toBeTruthy();
       }
       const mute = screen.getByRole('button', { name: 'Mute' });
@@ -1624,8 +1636,18 @@ describe('Recordings', () => {
     async function openExport(title: RegExp) {
       await openMeeting(title);
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Transcript' }));
       return screen.findByRole('dialog', { name: 'Export meeting' });
     }
+
+    it('offers Transcript and Audio under the one Export button', async () => {
+      renderScreen();
+      await openMeeting(/Depot rollout/);
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByRole('menuitem', { name: 'Transcript' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Audio' }));
+      expect(await screen.findByRole('dialog', { name: 'Export audio' })).toBeTruthy();
+    });
 
     it('exports and offers the folder', async () => {
       renderScreen();

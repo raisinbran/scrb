@@ -383,7 +383,7 @@ interface TranscriptTabProps {
   onEditorOpenChange?(open: boolean): void;
   /** Names the meeting whose reading position is kept while another tab is open. */
   restoreKey?: string;
-  /** Filled with the in-tab jump, so the player's Show in transcript can scroll to the playhead. */
+  /** Filled with the in-tab jump, so the player's Jump to playback can scroll to the playhead. */
   controlRef?: MutableRefObject<{ jumpToPosition(): void } | null>;
   /** Reports whether the list is already following the playhead (or has none to follow). */
   onFollowChange?(following: boolean): void;

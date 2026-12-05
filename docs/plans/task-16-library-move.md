@@ -19,4 +19,8 @@ The `pickStorageLocation(): AppSettings` contract already exists but no real mai
 - Inject crash at copy, manifest check, index backup, pointer switch, and app restart: no lost files or ambiguous active library; restart resumes or safely aborts.
 - Symlink/junction, Windows locked file, cross-volume moves, and large-library progress tested on respective OSes; `npm run check` and smoke tests.
 
-**Status:** Source selection code exists and explicit mic-switch test added. Storage picker/move implementation and its integration tests are **outstanding**, pending reviewed UX/IPC decisions above. No native or npm checks run.
+**Status:** The owner-approved Windows-first storage move is implemented in the backend and storage layer; its verification is in the current pull request. The Settings UI remains disabled until its separate UI change lands. No contract or preload changes were needed.
+
+## Result
+
+The existing `pickStorageLocation` call now opens a native folder picker and confirmation, copies the library through a marked staging directory, verifies the SQLite backup, file sizes and audio chunks, then atomically switches the saved library location and requests a guarded relaunch. The old library is retained. Models, logs and cache are skipped. A cloud-folder confirmation explains that the provider will upload the database and audio and that Scribe must not be open on two computers at once. A separate “index stays local, meetings sync” design remains a follow-up option.

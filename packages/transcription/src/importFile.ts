@@ -15,7 +15,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { probe, type ProbeResult } from './audio.js';
 import type { ModelPaths, ToolPaths } from './config.js';
-import { clearPreSkip, readOpusPreSkip } from './ogg.js';
+import { clearPreSkip, readOpusPlayedSamples, readOpusPreSkip } from './ogg.js';
 import { runFinalPass, type FinalPassOptions } from './finalPass.js';
 import type { AudioChunk, FinalPhase, FinalTranscript, Progress, RecordingGuard } from './types.js';
 import { WorkerFailed, WorkerProcess } from './worker.js';
@@ -142,6 +142,57 @@ export function decodeArgs(
     'pcm_s16le',
     wavPath,
   ];
+}
+
+/**
+ * Puts each chunk where a decoder really plays it: the sum of the lengths before it. The muxer's
+ * own list inflates every chunk by the encoder pre-skip (6.5 ms), which adds up to seconds over
+ * a long file and moves the audio away from the words, whose times come from the decoded WAV.
+ */
+export async function chunksOnDecodedTimeline(
+  chunks: readonly AudioChunk[],
+): Promise<AudioChunk[]> {
+  const placed: AudioChunk[] = [];
+  let samples = 0;
+  for (const chunk of chunks) {
+    const startMs = Math.round(samples / 48);
+    samples += await readOpusPlayedSamples(chunk.path);
+    placed.push({ ...chunk, startMs, durationMs: Math.round(samples / 48) - startMs });
+  }
+  return placed;
+}
+
+/**
+ * Corrects the timeline of an import made before chunks were placed by their decoded length.
+ * Only the times in `chunks.json` change, and only when they are off by more than a millisecond,
+ * so it is safe to call on every read. Returns whether the file was rewritten.
+ */
+export async function correctImportedChunkTiming(chunkDir: string): Promise<boolean> {
+  const path = join(chunkDir, CHUNK_MANIFEST);
+  const manifest = JSON.parse(await readFile(path, 'utf8')) as {
+    origin?: unknown;
+    endNs?: number;
+    chunks?: Array<{ file: string; startNs: number; endNs: number }>;
+  };
+  if (manifest.origin !== 'imported' || !Array.isArray(manifest.chunks)) return false;
+  const placed = await chunksOnDecodedTimeline(
+    manifest.chunks.map((c) => ({ path: join(chunkDir, c.file), startMs: 0, durationMs: 0 })),
+  );
+  const off = placed.some(
+    (c, i) =>
+      Math.abs(c.startMs * 1e6 - manifest.chunks![i]!.startNs) > 1e6 ||
+      Math.abs((c.startMs + c.durationMs) * 1e6 - manifest.chunks![i]!.endNs) > 1e6,
+  );
+  if (!off) return false;
+  placed.forEach((c, i) => {
+    manifest.chunks![i]!.startNs = c.startMs * 1e6;
+    manifest.chunks![i]!.endNs = (c.startMs + c.durationMs) * 1e6;
+  });
+  manifest.endNs = Math.max(...manifest.chunks.map((c) => c.endNs));
+  const temp = `${path}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(temp, JSON.stringify(manifest));
+  await retryWhileLocked(() => rename(temp, path));
+  return true;
 }
 
 export function parseChunkList(csv: string, dir: string): AudioChunk[] {
@@ -282,8 +333,9 @@ export async function importAudioFile(o: ImportOptions): Promise<ImportResult> {
 
     await decode(o, stop.signal, stagedChunks, listPath, wavPath, info.durationMs);
 
-    const staged = parseChunkList(await readFile(listPath, 'utf8'), stagedChunks);
-    for (const chunk of staged.slice(1)) await clearPreSkip(chunk.path);
+    const listed = parseChunkList(await readFile(listPath, 'utf8'), stagedChunks);
+    for (const chunk of listed.slice(1)) await clearPreSkip(chunk.path);
+    const staged = await chunksOnDecodedTimeline(listed);
     const wavBytes = (await stat(wavPath)).size - 44;
     const durationMs = Math.round((wavBytes / 2 / MODEL_RATE) * 1000);
     if (staged.length === 0 || durationMs <= 0)

@@ -3,6 +3,8 @@ import { readStored, writeStored } from '../lib/stored-value.ts';
 import { LibraryView } from './recordings/LibraryView.tsx';
 import { MeetingDetailView } from './recordings/MeetingDetailView.tsx';
 import { EmptyState } from './Screen.tsx';
+import { PopupLayer } from '../components/PopupBanner.tsx';
+import { ImportNotices } from './recordings/ImportPanel.tsx';
 import styles from './recordings/recordings.module.css';
 
 export const OPEN_MEETING_KEY = 'scrb.recordings.open';
@@ -41,10 +43,15 @@ export function RecordingsScreen() {
           }}
         />
       ) : (
-        <div className={styles.emptyPanel}>
-          <EmptyState title="Select a recording">
-            Choose a recording from the list to read, play or edit it.
-          </EmptyState>
+        <div className={styles.emptyPanelWrap}>
+          <PopupLayer>
+            <ImportNotices />
+          </PopupLayer>
+          <div className={styles.emptyPanel}>
+            <EmptyState title="Select a recording">
+              Choose a recording from the list to read, play or edit it.
+            </EmptyState>
+          </div>
         </div>
       )}
     </LibraryView>
