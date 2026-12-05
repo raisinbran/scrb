@@ -977,8 +977,12 @@ function LoadedDetail(props: LoadedDetailProps) {
 
       <div
         id="meeting-panel"
-        role="tabpanel"
-        aria-labelledby={`meeting-tab-${tab}`}
+        data-tab={tab}
+        // With the tabs collapsed into a dropdown there are no tab buttons to point at, so the
+        // panel is a labelled region named like the dropdown instead of an orphaned tabpanel.
+        {...(collapseTabs
+          ? { role: 'region', 'aria-label': `Meeting section: ${tab}` }
+          : { role: 'tabpanel', 'aria-labelledby': `meeting-tab-${tab}` })}
         className={styles.panel}
       >
         <PopupLayer stackRef={setPopupSlot}>

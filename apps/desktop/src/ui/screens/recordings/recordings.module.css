@@ -1156,7 +1156,7 @@ div.editHint button {
   background: var(--btn-fill);
 }
 
-:global([data-design='tonal']) .panel[aria-labelledby='meeting-tab-Transcript'] {
+:global([data-design='tonal']) .panel[data-tab='Transcript'] {
   display: flex;
   flex-direction: column;
 }

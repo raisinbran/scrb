@@ -18,6 +18,8 @@ const REAL_CALLS: ReadonlySet<CallName> = new Set([
   'getSetupStatus',
   // The blocked start's recovery is the real app's state; the mock only stands in for tests.
   'getLibraryRecovery',
+  // The real picker copies, verifies and repoints the library; the mock would only rename a path.
+  'pickStorageLocation',
   'resolveLibraryRecovery',
   // The packaged app downloads its models for real; the mock would only pretend.
   'startModelDownload',
