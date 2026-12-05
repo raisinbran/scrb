@@ -7,9 +7,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { decodeChunk, toolsIn } from '@scrb/transcription';
 import { chunk } from './chunk-fixture.ts';
 import {
   lateStartNsFor,
@@ -22,6 +24,7 @@ import {
 
 const dead = async () => false;
 const SECOND = 1_000_000_000;
+const decoderTools = toolsIn(join(import.meta.dirname, '../../transcription/.bin'));
 const stopEvent = (atNs: number) => ({ event: 'stop', commandId: 'stop-1', atNs, seq: 4 });
 
 function flipped(data: Buffer, at: number): Buffer {
@@ -187,6 +190,116 @@ describe('sealAudio', () => {
       endNs: 10 * SECOND,
     });
   });
+
+  it('retains silence spans around an overlapping known fault gap', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 12, 'start'));
+    logLine('microphone', [{ file: '000000.opus', closeReason: 'stop' }]);
+    const sealed = await sealAudio(audio, dead);
+    const manifestPath = join(audio, 'microphone', 'chunks.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+      gaps: { kind: string; track: string; startNs: number; endNs: number }[];
+    };
+    manifest.gaps.push({
+      kind: 'audioMissing',
+      track: 'microphone',
+      startNs: 4 * SECOND,
+      endNs: 6 * SECOND,
+    });
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+
+    const status = await scanDigitalSilenceBatch(
+      audio,
+      async () => new Int16Array(12 * 16_000),
+      new AbortController().signal,
+    );
+    expect(status).toBe('complete');
+    expect(readSealedGaps(audio, sealed.endNs)).toEqual([
+      { kind: 'audioMissing', track: 'microphone', startNs: 0, endNs: 4 * SECOND },
+      { kind: 'audioMissing', track: 'microphone', startNs: 4 * SECOND, endNs: 6 * SECOND },
+      { kind: 'audioMissing', track: 'microphone', startNs: 6 * SECOND, endNs: 12 * SECOND },
+    ]);
+  });
+
+  it.skipIf(!existsSync(decoderTools.ffmpeg))(
+    'scans a generated saved Opus chunk through the real decoder',
+    async () => {
+      const sampleRate = 16_000;
+      const samples = new Int16Array(12 * sampleRate);
+      for (let i = 0; i < sampleRate / 2; i += 1) {
+        samples[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 10_000;
+      }
+      for (let i = 11.5 * sampleRate; i < samples.length; i += 1) {
+        samples[i] = Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 10_000;
+      }
+
+      const wav = Buffer.alloc(44 + samples.byteLength);
+      wav.write('RIFF', 0);
+      wav.writeUInt32LE(36 + samples.byteLength, 4);
+      wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(sampleRate, 24);
+      wav.writeUInt32LE(sampleRate * 2, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write('data', 36);
+      wav.writeUInt32LE(samples.byteLength, 40);
+      Buffer.from(samples.buffer).copy(wav, 44);
+      const source = join(audio, 'invented.wav');
+      const file = '000000.opus';
+      const opus = join(audio, 'microphone', file);
+      mkdirSync(join(audio, 'microphone'), { recursive: true });
+      writeFileSync(source, wav);
+      execFileSync(decoderTools.ffmpeg, [
+        '-nostdin',
+        '-v',
+        'error',
+        '-i',
+        source,
+        '-c:a',
+        'libopus',
+        '-application',
+        'voip',
+        '-b:a',
+        '64k',
+        '-vbr',
+        'off',
+        '-metadata',
+        'START_NS=0',
+        '-metadata',
+        'RATE=16000',
+        '-metadata',
+        'SEQUENCE=0',
+        '-metadata',
+        'OPEN_REASON=start',
+        '-y',
+        opus,
+      ]);
+      logLine('microphone', [{ file, closeReason: 'stop' }]);
+
+      const sealed = await sealAudio(audio, dead);
+      const started = performance.now();
+      const status = await scanDigitalSilenceBatch(
+        audio,
+        (path, signal) => decodeChunk(decoderTools, path, signal),
+        new AbortController().signal,
+      );
+      const scanMs = performance.now() - started;
+      expect(status).toBe('complete');
+      expect(readSealedGaps(audio, sealed.endNs)).toContainEqual(
+        expect.objectContaining({
+          kind: 'audioMissing',
+          track: 'microphone',
+          startNs: expect.any(Number),
+          endNs: expect.any(Number),
+        }),
+      );
+      const note = readSealedGaps(audio, sealed.endNs).find((gap) => gap.track === 'microphone');
+      expect(note && note.endNs - note.startNs).toBeGreaterThanOrEqual(10 * SECOND);
+      expect(scanMs).toBeLessThan(5_000);
+    },
+  );
 
   it('counts decoded samples across rollover timestamp jitter and enforces the exact threshold', async () => {
     const addPair = (secondSamples: number) => {
