@@ -804,7 +804,7 @@ describe('screens', () => {
     });
 
     it.each(['mock', 'hybrid'] as const)(
-      'does not expose fake model actions or library relocation in %s mode',
+      'does not expose fake model actions and offers a real library move in %s mode',
       async (mode) => {
         const source = mode === 'hybrid' ? createHybridBackend(backend, backend) : backend;
         const original = await backend.call('getSettings');
@@ -819,9 +819,10 @@ describe('screens', () => {
         expect(screen.queryByText(/Version mock-2 is available/)).toBeNull();
 
         const location = screen.getByRole('button', { name: 'Change location…' });
-        expect((location as HTMLButtonElement).disabled).toBe(true);
+        expect((location as HTMLButtonElement).disabled).toBe(false);
         expect(location.getAttribute('aria-describedby')).toBe('settings-storage-move-help');
-        expect(screen.getByText(/Moving a saved library is not available yet/)).toBeTruthy();
+        const help = screen.getByText(/Choose any folder\. Scribe copies your library there/);
+        expect(help.textContent).not.toMatch(/onedrive|dropbox|icloud|google/i);
         expect(screen.getByText(original.storageLocation)).toBeTruthy();
         expect(screen.queryByText('You have unsaved changes.')).toBeNull();
 
@@ -836,5 +837,29 @@ describe('screens', () => {
         expect(screen.getByRole('combobox', { name: 'Microphone' })).toBeTruthy();
       },
     );
+
+    it('starts a library move from Change location and shows the chosen folder', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Change location…' }));
+      expect(await screen.findByText('/Users/example/Documents/Scribe')).toBeTruthy();
+    });
+
+    it('shows why a library move failed and leaves the old folder shown', async () => {
+      const original = await backend.call('getSettings');
+      const failing = {
+        ...backend,
+        call: async (name: string, request?: unknown) => {
+          if (name === 'pickStorageLocation') {
+            throw new Error('The library cannot move while a recording is in progress.');
+          }
+          return (backend.call as (n: string, r?: unknown) => Promise<unknown>)(name, request);
+        },
+        on: backend.on.bind(backend),
+      } as unknown as typeof backend;
+      renderScreen(failing, <SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Change location…' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/recording is in progress/);
+      expect(screen.getByText(original.storageLocation)).toBeTruthy();
+    });
   });
 });

@@ -47,6 +47,45 @@ describe('Recordings', () => {
     backend.dispose();
   });
 
+  describe('tab accessibility', () => {
+    it('labels the panel with its tab while the tabs fit', async () => {
+      renderScreen();
+      await openMeeting(/Vendor call/);
+      const panel = screen.getByRole('tabpanel');
+      expect(panel.getAttribute('aria-labelledby')).toBe('meeting-tab-Transcript');
+      expect(document.getElementById('meeting-tab-Transcript')).toBeTruthy();
+    });
+
+    it('never points the panel at tab buttons that are not rendered when the tabs collapse', async () => {
+      // Only the tab row measures itself here; every other observer stays silent.
+      class FakeObserver {
+        constructor(private readonly callback: () => void) {}
+        observe(target: Element) {
+          if (target.getAttribute('role') === 'tablist') this.callback();
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('ResizeObserver', FakeObserver);
+      const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+      const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(10);
+      try {
+        renderScreen();
+        fireEvent.click(await button(/Vendor call/));
+        const dropdown = await screen.findByRole('button', { name: /Meeting section: Transcript/ });
+        expect(dropdown).toBeTruthy();
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(screen.queryByRole('tabpanel')).toBeNull();
+        const panel = screen.getByRole('region', { name: 'Meeting section: Transcript' });
+        expect(panel.hasAttribute('aria-labelledby')).toBe(false);
+      } finally {
+        width.mockRestore();
+        client.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   describe('re-process', () => {
     it('re-runs a finished meeting and shows the processing banner', async () => {
       renderScreen();
