@@ -29,9 +29,11 @@ export type ProfileMatchingJob = (
   signal: AbortSignal,
 ) => Promise<ProfileAssignmentEdit | undefined>;
 
-export async function hashModel(path: string): Promise<string> {
+export async function hashModel(path: string, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   const hash = createHash('sha256');
-  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  for await (const bytes of createReadStream(path, { signal })) hash.update(bytes);
+  signal?.throwIfAborted();
   return hash.digest('hex');
 }
 

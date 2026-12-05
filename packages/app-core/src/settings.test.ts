@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isValidRequest } from '@scrb/contracts';
 import type { AutoDeleteSettings } from '@scrb/storage';
 import { createSettingsHandlers, type SettingsBackingStore } from './settings.ts';
 
@@ -50,6 +51,18 @@ describe('settings handlers', () => {
     expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(true);
     createSettingsHandlers(store, '/lib').updateSettings({ voiceProfiles: false });
     expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(false);
+  });
+
+  it('reads voice profiles as on from a saved settings blob without that key', () => {
+    const settings = createSettingsHandlers(
+      memoryStore({ 'app.settings': { theme: 'dark' } }),
+      '/lib',
+    ).getSettings();
+    expect(settings.voiceProfiles).toBe(true);
+  });
+
+  it('rejects a non-boolean voiceProfiles patch', () => {
+    expect(isValidRequest('updateSettings', { voiceProfiles: 'on' })).toBe(false);
   });
 
   it('merges nested groups without losing their other values', () => {

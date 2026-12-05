@@ -26,7 +26,9 @@ import {
 } from './suggestions-file.ts';
 import { desiredContributions, touchedSpeakers } from './voice-contributions.ts';
 import {
+  readStagedVoices,
   readVoicesFile,
+  writeStagedVoices,
   writeVoicesFile,
   type VoiceEntry,
   type VoicesFile,
@@ -342,6 +344,35 @@ export type RenameLearning = (context: {
   profiles: VoiceProfile[];
 }) => { unlink: boolean; target: { profileId: string } | { create: string } | null };
 
+/** Incoming final segments keep their IDs through correction replay, even when speakers are rekeyed. */
+export function finalPassSpeakerIds(
+  incoming: ModelReplacement,
+  saved: TranscriptFile,
+): Map<string, string> {
+  const source = new Map(incoming.segments.map((segment) => [segment.id, segment.speakerId]));
+  const candidates = new Map<string, Set<string>>();
+  for (const segment of saved.segments) {
+    const id = source.get(segment.id);
+    if (id === undefined) continue;
+    const ids = candidates.get(id) ?? new Set<string>();
+    ids.add(segment.speakerId);
+    candidates.set(id, ids);
+  }
+  const result = new Map<string, string>();
+  for (const [id, ids] of candidates) {
+    const target = [...ids][0];
+    if (
+      ids.size === 1 &&
+      target !== undefined &&
+      [...candidates.values()].filter((other) => other.has(target)).length === 1 &&
+      saved.speakers.some((speaker) => speaker.id === target)
+    ) {
+      result.set(id, target);
+    }
+  }
+  return result;
+}
+
 export class Library {
   readonly paths: LibraryPaths;
   /** True when the user-selected root appears readable by other local users. */
@@ -426,6 +457,11 @@ export class Library {
       rootMayBeShared,
     );
     Object.assign(library.openReport, await library.reconcile());
+    // Resolve staged voice evidence before callers can inspect profiles or meetings. Recovery
+    // never runs an embedding model; it only restores or discards interrupted file/row updates.
+    for (const row of library.listMeetings()) {
+      await library.recoverInterruptedVoices(row.id);
+    }
     if (process.platform !== 'win32') await library.secureMeetingDirectories();
     await library.repairVocabulary();
     await logger.prune();
@@ -615,6 +651,7 @@ export class Library {
       expectedRevision?: number;
       write?: AtomicWriteOptions;
       beforeSave?: () => void;
+      finalVoices?: { incoming: ModelReplacement; voices: VoicesFile | null };
     },
   ): Promise<TranscriptFile> {
     return this.withLock(meetingId, async () => {
@@ -633,7 +670,74 @@ export class Library {
       const learningChanged = current.corrections !== next.corrections;
       if (learningChanged) this.settings.set(`vocabulary.pending.${meetingId}`, true);
       options.beforeSave?.();
-      await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
+      let stash: (() => Promise<void>) | undefined;
+      if (options.finalVoices) {
+        // Positional speaker IDs are not evidence of identity across final passes. The old
+        // evidence moves to a revision-stamped stash first, so a save that provably did not
+        // happen can put it back, and a crash is settled by `recoverInterruptedVoices`.
+        const files = this.meetingPaths(meetingId);
+        await fs.rm(files.suggestions, { force: true });
+        const old = await readVoicesFile(files.voices).catch(() => null);
+        if (old) {
+          await writeStagedVoices(`${files.voices}.invalidated`, old, {
+            invalidatedRevision: current.revision,
+          });
+          stash = async () => {
+            await fs.rename(`${files.voices}.invalidated`, files.voices);
+          };
+        }
+        await fs.rm(files.voices, { force: true });
+      }
+      try {
+        await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
+      } catch (error) {
+        if (options.finalVoices) {
+          // Restore only when the old transcript is proven still in place; otherwise fail closed.
+          const after = await loadDocument(TRANSCRIPT_FORMAT, file).catch(() => null);
+          if (after?.doc.revision === current.revision && stash) {
+            const restored = await stash().then(
+              () => readVoicesFile(this.meetingPaths(meetingId).voices).catch(() => null),
+              () => null,
+            );
+            if (restored) this.reconcileVoiceRows(meetingId, current, restored);
+          } else {
+            // The replacement transcript may already be authoritative. Remove any old
+            // contribution rows before returning the ambiguous write failure.
+            const authoritative = after?.doc ?? next;
+            this.settleRows(meetingId, authoritative, null);
+            await fs.rm(`${this.meetingPaths(meetingId).voices}.invalidated`, { force: true });
+          }
+        }
+        throw error;
+      }
+      let freshEvidenceSaved = false;
+      if (options.finalVoices?.voices) {
+        try {
+          const meeting = await this.getMeeting(meetingId);
+          if (meeting.buildVoiceProfiles && meeting.audioDeletedAt === null) {
+            const { incoming, voices } = options.finalVoices;
+            const ids = finalPassSpeakerIds(incoming, next);
+            const freshVoices = {
+              modelId: voices.modelId,
+              speakers: voices.speakers.flatMap((voice) => {
+                const speakerId = ids.get(voice.speakerId);
+                return speakerId === undefined ? [] : [{ ...voice, speakerId }];
+              }),
+            };
+            await writeVoicesFile(this.meetingPaths(meetingId).voices, freshVoices);
+            this.reconcileVoiceRows(meetingId, next, freshVoices);
+            freshEvidenceSaved = true;
+          }
+        } catch (error) {
+          this.logger.log('warn', 'voices-not-saved', errorFields(error));
+        }
+      }
+      if (options.finalVoices) {
+        // The invalidation marker stays until the new evidence is reconciled, or old
+        // contribution embeddings are cleared. A restart can repeat either settlement.
+        if (!freshEvidenceSaved) this.settleRows(meetingId, next, null);
+        await fs.rm(`${this.meetingPaths(meetingId).voices}.invalidated`, { force: true });
+      }
       if (learningChanged) {
         try {
           this.syncVocabulary(meetingId, current, next);
@@ -704,11 +808,16 @@ export class Library {
   }
 
   /** Reads the latest file under the lock, so corrections made during the pass are kept too. */
-  applyFinalPass(meetingId: string, incoming: ModelReplacement): Promise<TranscriptFile> {
+  applyFinalPass(
+    meetingId: string,
+    incoming: ModelReplacement,
+    voices: VoicesFile | null = null,
+  ): Promise<TranscriptFile> {
     return this.transcriptEdit(meetingId, () =>
       this.changeTranscript(meetingId, (current) => corrections.applyFinalPass(current, incoming), {
         userEdit: true,
         reprocessed: true,
+        finalVoices: { incoming, voices },
       }),
     );
   }
@@ -1092,8 +1201,7 @@ export class Library {
   private reconcileLocked(meetingId: string, relink = false): Promise<void> {
     return this.withLock(meetingId, async () => {
       if (getMeetingRow(this.db, meetingId) === null) return;
-      const store = this.voiceProfiles;
-      const existing = store.meetingContributions(meetingId);
+      await this.recoverVoicesLocked(meetingId);
       let voices: VoicesFile | null;
       try {
         voices = await readVoicesFile(this.meetingPaths(meetingId).voices);
@@ -1103,6 +1211,19 @@ export class Library {
         return;
       }
       const transcript = await this.readTranscript(meetingId);
+      this.reconcileVoiceRows(meetingId, transcript, voices, relink);
+    });
+  }
+
+  private reconcileVoiceRows(
+    meetingId: string,
+    transcript: TranscriptFile,
+    voices: VoicesFile | null,
+    relink = false,
+  ): void {
+    const store = this.voiceProfiles;
+    const existing = store.meetingContributions(meetingId);
+    store.withContributionTransaction(() => {
       // After undo or redo, a speaker that points at a profile gets its link back (a rename-away
       // removed it). Other edits never add links.
       for (const speaker of relink ? transcript.speakers : []) {
@@ -1134,6 +1255,154 @@ export class Library {
         if (!same) store.setContribution({ profileId, meetingId, ...want });
       }
     });
+  }
+
+  /** Rows follow the stored evidence; with none, this meeting contributes nothing. */
+  private settleRows(meetingId: string, transcript: TranscriptFile, voices: VoicesFile | null) {
+    if (voices?.speakers.length) {
+      this.reconcileVoiceRows(meetingId, transcript, voices);
+      return;
+    }
+    const affected = this.voiceProfiles.dropMeetingContributions(meetingId);
+    this.voiceProfiles.recomputeProfiles(affected);
+  }
+
+  /**
+   * Settles an interrupted voice-evidence update. Staged files are never read as evidence, so a
+   * stop leaves the committed file as it was: an uncommitted rebuild is discarded and its opt-in
+   * undone; evidence set aside for a transcript replacement returns only when the transcript
+   * still has the revision it matched. The caller holds the profile and meeting locks.
+   */
+  private async recoverVoicesLocked(meetingId: string): Promise<void> {
+    if (getMeetingRow(this.db, meetingId) === null) return;
+    const voices = this.meetingPaths(meetingId).voices;
+    const pending = `${voices}.pending`;
+    const invalidated = `${voices}.invalidated`;
+    let pendingTouched = false;
+    let invalidatedTouched = false;
+    let restoreInvalidated = false;
+    const meeting = await this.getMeeting(meetingId);
+    const staged = await readStagedVoices(pending);
+    if (staged || (await fs.stat(pending).catch(() => null))) {
+      if (staged?.note.wasEnabled !== undefined) {
+        await this.writeMeta(meetingId, { buildVoiceProfiles: staged.note.wasEnabled });
+      }
+      pendingTouched = true;
+    }
+    const old = await readStagedVoices(invalidated);
+    if (old || (await fs.stat(invalidated).catch(() => null))) {
+      const transcript = await this.readTranscript(meetingId);
+      const present = await fs.stat(voices).catch(() => null);
+      restoreInvalidated =
+        meeting.audioDeletedAt === null &&
+        old !== null &&
+        !present &&
+        old.note.invalidatedRevision === transcript.revision;
+      invalidatedTouched = true;
+    }
+    if (pendingTouched || invalidatedTouched) {
+      const transcript = await this.readTranscript(meetingId);
+      let current: VoicesFile | null;
+      try {
+        current = restoreInvalidated ? (old?.voices ?? null) : await readVoicesFile(voices);
+      } catch {
+        return;
+      }
+      this.settleRows(meetingId, transcript, current);
+      // Keep each marker until metadata and contribution repair have both completed. Repeating
+      // the settlement after another stop is idempotent.
+      if (pendingTouched) await fs.rm(pending, { force: true });
+      if (invalidatedTouched) {
+        if (restoreInvalidated) await fs.rename(invalidated, voices);
+        else await fs.rm(invalidated, { force: true });
+      }
+    }
+  }
+
+  recoverInterruptedVoices(meetingId: string): Promise<void> {
+    return this.withLock(PROFILE_LOCK, () =>
+      this.withLock(meetingId, () => this.recoverVoicesLocked(meetingId)),
+    );
+  }
+
+  /**
+   * Commit a rebuild only while its source, consent and revision still match. `baseSpeakerIds`
+   * are the speakers already stored, which the new file keeps. Order: stage the new file,
+   * update contribution rows, set opt-in, then rename the staged file into place; the rename is
+   * the commit. A stop before it leaves the old file, and recovery removes the leftovers.
+   */
+  commitRebuiltVoices(
+    meetingId: string,
+    revision: number,
+    wasEnabled: boolean,
+    voices: VoicesFile,
+    stillAllowed: () => Promise<boolean>,
+    signal: AbortSignal,
+    baseSpeakerIds: string[] = [],
+  ): Promise<boolean> {
+    return this.withLock(
+      PROFILE_LOCK,
+      () =>
+        this.withLock(
+          meetingId,
+          async () => {
+            if (getMeetingRow(this.db, meetingId) === null) return false;
+            await this.recoverVoicesLocked(meetingId);
+            const meeting = await this.getMeeting(meetingId);
+            const transcript = await this.readTranscript(meetingId);
+            if (
+              meeting.status !== 'ready' ||
+              meeting.audioDeletedAt !== null ||
+              meeting.buildVoiceProfiles !== wasEnabled ||
+              transcript.revision !== revision
+            ) {
+              return false;
+            }
+            const previous = await this.readVoices(meetingId);
+            const stored = (previous?.speakers ?? []).map((voice) => voice.speakerId).sort();
+            if (JSON.stringify(stored) !== JSON.stringify([...baseSpeakerIds].sort())) {
+              return false;
+            }
+            const allowed = async () => {
+              signal.throwIfAborted();
+              const valid = await stillAllowed();
+              signal.throwIfAborted();
+              return valid;
+            };
+            if (!(await allowed())) return false;
+            const file = this.meetingPaths(meetingId).voices;
+            const pending = `${file}.pending`;
+            let committed = false;
+            let changedFlag = false;
+            try {
+              await writeStagedVoices(pending, voices, { wasEnabled });
+              this.reconcileVoiceRows(meetingId, transcript, voices);
+              if (!(await allowed())) return false;
+              if (voices.speakers.length > 0 && !wasEnabled) {
+                changedFlag = true;
+                await this.writeMeta(meetingId, { buildVoiceProfiles: true });
+              }
+              if (!(await allowed())) return false;
+              await fs.rename(pending, file);
+              committed = true;
+              return true;
+            } finally {
+              if (!committed) {
+                try {
+                  await fs.rm(pending, { force: true });
+                  this.settleRows(meetingId, transcript, previous);
+                } finally {
+                  if (changedFlag) {
+                    await this.writeMeta(meetingId, { buildVoiceProfiles: wasEnabled });
+                  }
+                }
+              }
+            }
+          },
+          signal,
+        ),
+      signal,
+    );
   }
 
   /** Null when the meeting has none. Throws `VOICES_CORRUPT` when the file is unusable. */
@@ -1797,8 +2066,8 @@ export class Library {
 
   /** Removes a meeting's audio and anything derived from it. Transcript and summary stay. */
   async deleteAudio(meetingId: string): Promise<DeleteReport> {
-    const { report, contributed } = await this.withLock(meetingId, () =>
-      this.deleteAudioLocked(meetingId),
+    const { report, contributed } = await this.withLock(PROFILE_LOCK, () =>
+      this.withLock(meetingId, () => this.deleteAudioLocked(meetingId)),
     );
     await this.settleProfiles(contributed);
     return report;
@@ -1814,16 +2083,22 @@ export class Library {
       // is touched, so voice data never outlives its audio. Each step is tried even if the other
       // fails; any failure stops the delete with ok=false and leaves the audio for a retry.
       const voicesPath = this.meetingPaths(meetingId).voices;
+      const derivedPaths = [
+        this.meetingPaths(meetingId).suggestions,
+        voicesPath,
+        `${voicesPath}.pending`,
+        `${voicesPath}.invalidated`,
+      ];
       let contributed: string[] = [];
       let voiceLeft = false;
-      try {
-        await fs.rm(this.meetingPaths(meetingId).suggestions, { force: true });
-        await fs.rm(voicesPath, { force: true });
-      } catch (error) {
-        this.logger.log('error', 'voices-delete-failed', errorFields(error));
-      }
-      if ((await exists(voicesPath)) || (await exists(this.meetingPaths(meetingId).suggestions))) {
-        voiceLeft = true;
+      for (const target of derivedPaths) {
+        try {
+          await fs.rm(target, { force: true });
+        } catch (error) {
+          voiceLeft = true;
+          this.logger.log('error', 'voices-delete-failed', errorFields(error));
+        }
+        if (await exists(target)) voiceLeft = true;
       }
       try {
         contributed = this.voiceProfiles.dropMeetingContributions(meetingId);
