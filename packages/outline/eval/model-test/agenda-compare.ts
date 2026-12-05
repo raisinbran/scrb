@@ -142,7 +142,14 @@ async function main(): Promise<void> {
   const seeds = (arg('seeds') ?? '1,2,3').split(',').map(Number);
   const out = arg('out');
   const mode = arg('mode') ?? 'single';
-  const inner = httpBackend(url, arg('model-label') ?? 'qwen2.5-7b-instruct-q4_k_m');
+  const maxTokens = arg('max-tokens') ? Number(arg('max-tokens')) : undefined;
+  const inner = httpBackend(url, arg('model-label') ?? 'qwen2.5-7b-instruct-q4_k_m', {
+    ...(maxTokens ? { maxTokens } : {}),
+    // A thinking model (Qwen3.5) otherwise spends its whole reply budget reasoning (incident A-1530).
+    ...(process.argv.includes('--no-think')
+      ? { extraBody: { chat_template_kwargs: { enable_thinking: false } } }
+      : {}),
+  });
   const raws: { agenda: boolean; text: string; total: number }[] = [];
   let totalLines = 0;
   const backend: Backend = {
@@ -178,6 +185,8 @@ async function main(): Promise<void> {
   }, 5000);
   const rows: object[] = [];
   const dump: object[] = [];
+  /** Kept facts with text, for independent review. Written to --out only; stdout drops every `texts` key. */
+  const texts: object[] = [];
   const t0 = Date.now();
   const todo: { label: string; m: AgendaMeeting }[] = [
     ...(arg('seeds') === 'none' ? [] : seeds).map((seed) => ({
@@ -236,6 +245,17 @@ async function main(): Promise<void> {
               .join(' | ')
           : null,
       });
+    });
+    g.facts.forEach((f, i) => {
+      if (tp && f.cite)
+        texts.push({
+          seed,
+          kind: f.kind,
+          verdict: g.verdicts[i],
+          cite: f.cite,
+          claim: f.text,
+          evidence: m.lines.slice(f.cite.from - 1, f.cite.to).map((l) => l.text),
+        });
     });
     const modelOnly = g.verdicts.map((v, i) => (g.facts[i]!.resolved ? ('badCite' as const) : v));
     const gModel = await scoreAgenda(m, g.facts, modelOnly, embed, opt);
@@ -330,6 +350,7 @@ async function main(): Promise<void> {
     citeStats,
     rejected,
     dump,
+    texts,
     rows,
   };
   // Text diagnostics go to the --out file only, never to stdout.
