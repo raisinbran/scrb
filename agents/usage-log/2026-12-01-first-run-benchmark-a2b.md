@@ -1,0 +1,1 @@
+| 2026-12-01 | Claude Code / Sonnet 5.5 / cloud | First-run benchmark slice A2b: staged runner, real tool timers (stand-in tools only), save-result helper; unit tests | unavailable | unavailable | unavailable | unavailable | unavailable | Implementation / Sonnet 5.5 / Medium effort | none | Review pending | allowance not read in cloud; other sessions run. |

@@ -4,8 +4,9 @@ import { basename, join } from 'node:path';
 import { errorFields, type Library } from '@scrb/storage';
 import {
   toModelReplacement,
+  saveFinalVoices,
   startProfileMatching,
-  vocabularyHint,
+  jobVocabularyHint,
   type LargeModelGate,
   type ImportResult,
   type ImportPhase,
@@ -41,6 +42,8 @@ export interface ImportDependencies {
   removeStaging?: ((folder: string) => Promise<void>) | undefined;
   modelGate?: LargeModelGate;
   startMatching?: typeof startProfileMatching;
+  /** Test seam: the embedding model's fingerprint. */
+  fingerprint?: (path: string) => Promise<string>;
 }
 
 const IMPORT_STAGE_NAME =
@@ -189,7 +192,7 @@ export class ImportCoordinator {
           sourcePath,
           meetingDir: staging,
           signal: abort.signal,
-          vocabularyHint: vocabularyHint(library.vocabulary.enabledTerms()),
+          vocabularyHint: jobVocabularyHint(library.vocabulary.enabledTerms()),
           onEmbeddingModel: (path) => {
             modelPath = path;
           },
@@ -223,6 +226,13 @@ export class ImportCoordinator {
       await cp(from, target, { recursive: true });
       if (abort.signal.aborted) throw new Error('cancelled');
       await library.applyFinalPass(meetingId, toModelReplacement(result.transcript));
+      await saveFinalVoices(
+        library,
+        meetingId,
+        result.transcript,
+        modelPath,
+        this.deps.fingerprint,
+      );
       if (abort.signal.aborted) throw new Error('cancelled');
       await library.updateMeeting(meetingId, { status: 'ready' });
       coreCommitted = true;

@@ -1,6 +1,7 @@
 import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
+import { noteOptionalDismiss, useNotificationEnabled } from '../../lib/notification-prefs.ts';
 import { Button } from '../../components/Button.tsx';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type {
   ActionItem,
@@ -30,6 +31,7 @@ import {
   isUnfinished,
 } from './labels.ts';
 import { Progress } from '../../components/Progress.tsx';
+import { formatPercent } from '../../lib/progress-format.ts';
 import styles from './recordings.module.css';
 
 const loadSetupStatus = (backend: Backend) => backend.call('getSetupStatus');
@@ -420,6 +422,9 @@ interface SummaryTabProps {
   onPlay(ms: number): void;
 }
 
+/** Meetings whose outdated-summary banner was dismissed; it stays gone until the app restarts. */
+const outdatedDismissals = new Set<string>();
+
 export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: SummaryTabProps) {
   const backend = useBackend();
   const openModels = useOpenModels();
@@ -432,6 +437,28 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
   const { state: setupState } = useBackendData(loadSetupStatus);
   const [length, setLength] = useState(defaultLength);
   const [dismissedWarnings, setDismissedWarnings] = useState<string[]>([]);
+  const summaryNoticesOn = useNotificationEnabled('summary');
+  const [, bumpOutdated] = useReducer((count: number) => count + 1, 0);
+  // Banners float over the panel; while any show, the content starts below them instead of under them.
+  const [bannerReserve, setBannerReserve] = useState(0);
+  useEffect(() => {
+    if (!popupSlot || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const height = popupSlot.getBoundingClientRect().height;
+      setBannerReserve(height > 0 ? Math.ceil(height) : 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(popupSlot);
+    return () => observer.disconnect();
+  }, [popupSlot]);
+  const outdatedDismissed = outdatedDismissals.has(meetingId);
+  const dismissOutdated = () => {
+    outdatedDismissals.add(meetingId);
+    bumpOutdated();
+    noteOptionalDismiss();
+  };
+  const pausedNoticesOn = useNotificationEnabled('paused');
   const [saved, setSaved] = useState<MeetingSummaryDoc | null>(null);
   const [progress, setProgress] = useState<SummaryProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -483,7 +510,14 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
     !setupState.data.models.some((model) => model.role === 'summary' && model.installed);
 
   return (
-    <div className={styles.summary}>
+    <div
+      className={styles.summary}
+      style={
+        bannerReserve > 0
+          ? { paddingBlockStart: `calc(var(--space-card-pad) + ${bannerReserve}px)` }
+          : undefined
+      }
+    >
       {error && (
         <p role="alert" className={styles.bannerDanger}>
           {error}
@@ -508,8 +542,9 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
               <div role="status" className={styles.generating}>
                 <p className={styles.fileName}>
                   {progress ? SUMMARY_STAGE_LABELS[progress.stage] : 'Generating the summary'}
+                  {progress ? ` · ${formatPercent(progress.fraction)}` : ''}
                 </p>
-                <Progress label="Summary progress" fraction={progress?.fraction} />
+                <Progress label="Summary progress" fraction={progress?.fraction ?? 0} />
                 <p className={styles.muted}>
                   You can keep working. The summary appears here when it is ready.
                 </p>
@@ -517,6 +552,9 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
             );
           }
           if (doc.state === 'notGenerated') {
+            // Until the model check answers, the Generate controls would show and then be swapped
+            // for the "model not installed" notice, which flickers. Show nothing until it is known.
+            if (setupState.status === 'loading') return null;
             return (
               <div className={styles.generating}>
                 <p className={styles.fileName}>No summary yet</p>
@@ -546,11 +584,11 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
           const sections = doc.narrative[length];
           const banners = (
             <>
-              {doc.state === 'outdated' && (
-                <PopupBanner level="warning">
+              {doc.state === 'outdated' && summaryNoticesOn && !outdatedDismissed && (
+                <PopupBanner level="warning" onDismiss={dismissOutdated}>
                   <p>
                     {doc.outdatedByReprocess
-                      ? 'This transcript was recently re-processed. This summary may be outdated. Recommend generating the summary again.'
+                      ? 'Transcript was re-processed. The summary may be outdated.'
                       : 'May be outdated — regenerate?'}
                   </p>
                   <div>
@@ -566,11 +604,15 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
               )}
               {doc.warnings
                 .filter((warning) => !dismissedWarnings.includes(warning))
+                .filter((warning) => (/\bpaused\b/i.test(warning) ? pausedNoticesOn : true))
                 .map((warning) => (
                   <PopupBanner
                     key={warning}
                     level="warning"
-                    onDismiss={() => setDismissedWarnings([...dismissedWarnings, warning])}
+                    onDismiss={() => {
+                      setDismissedWarnings([...dismissedWarnings, warning]);
+                      if (/\bpaused\b/i.test(warning)) noteOptionalDismiss();
+                    }}
                   >
                     <p>{warning}</p>
                   </PopupBanner>
@@ -579,11 +621,7 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
           );
           return (
             <>
-              {popupSlot ? (
-                createPortal(banners, popupSlot)
-              ) : (
-                <PopupLayer inline>{banners}</PopupLayer>
-              )}
+              {popupSlot ? createPortal(banners, popupSlot) : <PopupLayer>{banners}</PopupLayer>}
               <div className={styles.summaryBar}>
                 <LengthToggle length={length} onChange={setLength} />
                 {doc.state === 'edited' && <span className={styles.badge}>Edited</span>}

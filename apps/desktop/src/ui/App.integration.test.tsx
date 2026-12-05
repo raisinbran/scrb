@@ -41,6 +41,7 @@ async function correctFirstWord(text: string) {
   await advance(0);
   fireEvent.change(screen.getByLabelText('Correct text'), { target: { value: text } });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Remember correction' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Apply to all identical misspellings' }));
   const form = screen.getByRole('form', { name: 'Correct transcript' });
   fireEvent.submit(form);
   await advance(0);

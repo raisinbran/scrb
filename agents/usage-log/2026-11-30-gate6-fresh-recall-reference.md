@@ -1,0 +1,1 @@
+| 2026-11-30 | Claude Code / Sonnet 5.5 / Windows desktop | Gate 6 fresh-set recall reference: 8 AMI fixtures and 108 hand-judged items (docs note only) | unavailable | unavailable | unavailable | unavailable | unavailable | Documentation / Sonnet 5.5 / default effort | none | Review pending | allowance not read in this task; other sessions run. No incidents. |

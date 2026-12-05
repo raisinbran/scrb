@@ -6,9 +6,12 @@ import { useBackend } from '../lib/backend-context.tsx';
 import { useSetupBlocked } from '../lib/mock-mode.tsx';
 import { useModelsNeeded, useOpenModels } from '../lib/models-missing.tsx';
 import { formatFileSize } from '../lib/format.ts';
+import { useLagNotice } from '../lib/use-lag-notice.ts';
 import { useRecordingStatus } from '../shell/use-recording-status.ts';
 import { LevelMeters } from './live/LevelMeters.tsx';
 import { FinishedNotice } from './live/FinishedNotice.tsx';
+import { PrivacyBanner } from '../components/PrivacyBanner.tsx';
+import { TeachingToast } from '../components/TeachingToast.tsx';
 import { LiveAlerts } from './live/LiveAlerts.tsx';
 import { RecordingControls } from './live/RecordingControls.tsx';
 import { SourcePickers } from './live/SourcePickers.tsx';
@@ -65,6 +68,8 @@ export function LiveScreen() {
     setLastMeetingId(recording.meetingId);
   }
 
+  const dismissDevice = useCallback(() => setDevice(null), []);
+
   const run = useCallback((action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -75,6 +80,8 @@ export function LiveScreen() {
 
   const { status } = recording;
   const active = status === 'recording' || status === 'paused';
+  const lagNotice = useLagNotice(lag, active);
+  const lagging = lag?.status !== 'failed' && lag?.status !== 'restarting' && lagNotice.visible;
   const start = useCallback(() => {
     run(() => backend.call('startRecording', {}));
   }, [backend, run]);
@@ -129,87 +136,97 @@ export function LiveScreen() {
 
   return (
     <div className={styles.live}>
-      <div className={styles.header}>
-        <h1 className={styles.title}>Live</h1>
-        <RecordingControls
-          status={status}
-          elapsedMs={recording.elapsedMs}
-          pauseReason={recording.pauseReason}
-          busy={busy}
-          transcribing={isTranscribing(lag)}
-          startBlocked={startBlocked}
-          startBlockedReason={models.startBlockedReason ?? undefined}
-          onStart={start}
-          onPause={pause}
-          onResume={resume}
-          onStop={stop}
-        />
-      </div>
-      <div className={styles.sources}>
-        {/* Until the lists arrive the pickers take their final room but stay invisible, so nothing moves. */}
-        <div className={selection && sourcesReady ? undefined : styles.pickersPending}>
-          <SourcePickers
-            devices={sources.devices}
-            apps={sources.apps}
-            selection={selection ?? { micDeviceId: null, meetingAppId: WHOLE_COMPUTER_SOURCE_ID }}
-            switching={switching}
-            onSelect={selectSources}
+      <div className={styles.headCard}>
+        <div className={styles.header}>
+          <h1 className={styles.title}>Live</h1>
+          <RecordingControls
+            status={status}
+            elapsedMs={recording.elapsedMs}
+            pauseReason={recording.pauseReason}
+            busy={busy}
+            transcribing={isTranscribing(lag)}
+            catchingUpSeconds={lagging ? lagNotice.seconds : null}
+            startBlocked={startBlocked}
+            startBlockedReason={models.startBlockedReason ?? undefined}
+            onStart={start}
+            onPause={pause}
+            onResume={resume}
+            onStop={stop}
           />
         </div>
-        <LevelMeters active={status === 'recording'} />
-      </div>
-      <div className={styles.alertsSlot}>
-        <LiveAlerts
-          health={health}
-          lag={lag}
-          active={active}
-          device={device}
-          error={error}
-          onUseDevice={(chosen) => {
-            if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
-            setDevice(null);
-          }}
-          onDismissDevice={() => setDevice(null)}
-        />
-      </div>
-      {status === 'idle' && lastMeetingId && (
-        <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
-      )}
-      {meetingId ? (
-        <TranscriptView
-          key={meetingId}
-          ref={transcriptRef}
-          meetingId={meetingId}
-          fontPx={fontPx ?? 15}
-          onFontChange={changeFont}
-        />
-      ) : (
-        <div className={styles.idle}>
-          <p className={styles.idleTitle}>
-            {models.missing
-              ? 'Models needed'
-              : models.restartNeeded
-                ? 'Restarting'
-                : models.setup !== 'ready'
-                  ? 'Checking setup'
-                  : setupBlocked
-                    ? 'Cannot record yet'
-                    : 'Ready to record'}
-          </p>
-          <p className={styles.idleBody}>
-            {models.missing
-              ? `Scribe needs to download its speech models (${formatFileSize(models.bytes)}) before it can record.`
-              : models.startBlockedReason
-                ? `${models.startBlockedReason}.`
-                : (setupBlocked ?? 'Choose your sources, then press Start.')}
-          </p>
-          {models.missing && (
-            <button type="button" className={styles.button} onClick={openModels}>
-              Download models
-            </button>
-          )}
+        <div className={styles.sources}>
+          {/* Until the lists arrive the pickers take their final room but stay invisible, so nothing moves. */}
+          <div className={selection && sourcesReady ? undefined : styles.pickersPending}>
+            <SourcePickers
+              devices={sources.devices}
+              apps={sources.apps}
+              selection={selection ?? { micDeviceId: null, meetingAppId: WHOLE_COMPUTER_SOURCE_ID }}
+              switching={switching}
+              onSelect={selectSources}
+            />
+          </div>
+          <LevelMeters active={status === 'recording'} />
         </div>
-      )}
+      </div>
+      <div className={styles.body}>
+        <div className={styles.alertsSlot}>
+          <LiveAlerts
+            health={health}
+            lag={lag}
+            active={active}
+            device={device}
+            error={error}
+            onUseDevice={(chosen) => {
+              if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
+              setDevice(null);
+            }}
+            onDismissDevice={dismissDevice}
+          >
+            <PrivacyBanner />
+            <TeachingToast />
+          </LiveAlerts>
+        </div>
+        {status === 'idle' && lastMeetingId && (
+          <div className={styles.alertsSlot}>
+            <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+          </div>
+        )}
+        {meetingId ? (
+          <TranscriptView
+            key={meetingId}
+            ref={transcriptRef}
+            meetingId={meetingId}
+            fontPx={fontPx ?? 15}
+            onFontChange={changeFont}
+          />
+        ) : (
+          <div className={styles.idle}>
+            <p className={styles.idleTitle}>
+              {models.missing
+                ? 'Models needed'
+                : models.restartNeeded
+                  ? 'Restarting'
+                  : models.setup !== 'ready'
+                    ? 'Checking setup'
+                    : setupBlocked
+                      ? 'Cannot record yet'
+                      : 'Ready to record'}
+            </p>
+            <p className={styles.idleBody}>
+              {models.missing
+                ? `Scribe needs to download its speech models (${formatFileSize(models.bytes)}) before it can record.`
+                : models.startBlockedReason
+                  ? `${models.startBlockedReason}.`
+                  : (setupBlocked ?? 'Choose your sources, then press Start.')}
+            </p>
+            {models.missing && (
+              <button type="button" className={styles.button} onClick={openModels}>
+                Download models
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

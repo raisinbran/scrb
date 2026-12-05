@@ -9,6 +9,7 @@ import {
   NOT_ENABLED_MESSAGE,
   WORKER_FAILED_MESSAGE,
   YOU_ID,
+  renameLearning,
   sealedTracks,
   type FinalPassQueue,
   type SegmentSpan,
@@ -21,6 +22,7 @@ import {
   type WordRange,
   type MeetingDetail,
   type MeetingFilter,
+  type FinalPassProgress,
   type MeetingListItem,
   type MeetingStatus,
   type ProfileClip,
@@ -225,6 +227,7 @@ function toListItem(
   meeting: MeetingFacts,
   summaryState: SummaryState = 'notGenerated',
   speakerCount = 0,
+  progress?: FinalPassProgress,
 ): MeetingListItem {
   return {
     id: meeting.id,
@@ -235,6 +238,16 @@ function toListItem(
     status: toContractStatus(meeting.status),
     summaryState,
     speakerCount,
+    ...(progress && meeting.status === 'finalPassRunning'
+      ? {
+          finalPassProgress: {
+            meetingId: progress.meetingId,
+            stage: progress.stage,
+            fraction: progress.fraction,
+            startedAt: progress.startedAt,
+          },
+        }
+      : {}),
   };
 }
 
@@ -356,6 +369,12 @@ function toTranscriptPage(
   };
 }
 
+// The contract has no overlap code, so the UI recognises this exact message (see docs/handoffs).
+const OVERLAP_MESSAGE = 'These words overlap other speech.';
+const isOverlapRefusal = (error: CorrectionConflictError) =>
+  error.message === 'The selected words overlap other speech.';
+const overlapError = () => new ContractError({ code: 'conflict', message: OVERLAP_MESSAGE });
+
 /** Real meetings for the Recordings screen. A meeting not in the library is `notFound`. */
 export function createMeetingHandlers(
   library: Library,
@@ -370,7 +389,12 @@ export function createMeetingHandlers(
       readSummaryState(library, meeting.id, summaryRunning),
       readSpeakerCount(library, meeting.id),
     ]);
-    return toListItem(meeting, summaryState, speakerCount);
+    return toListItem(
+      meeting,
+      summaryState,
+      speakerCount,
+      finalPasses?.currentProgress?.(meeting.id),
+    );
   };
   return {
     listMeetings: async (request) => {
@@ -476,11 +500,12 @@ export function createMeetingHandlers(
       return editState(await library.readTranscript(meetingId));
     },
     applyCorrection: async (request) => {
-      const { meetingId, range, text, remember } = request as {
+      const { meetingId, range, text, remember, applyToAll } = request as {
         meetingId: string;
         range: WordRange;
         text: string;
         remember: boolean;
+        applyToAll?: boolean;
       };
       await requireMeeting(library, meetingId);
       const before = await library.readTranscript(meetingId);
@@ -489,6 +514,7 @@ export function createMeetingHandlers(
           wordIds: selectedWordIds(before, range),
           replacement: text,
           remember,
+          applyToAll: applyToAll === true,
         });
         publishEdit(before, after, emit);
         await publishOutdated(library, before, after, emit);
@@ -530,6 +556,9 @@ export function createMeetingHandlers(
         await publishOutdated(library, before, after, emit);
         return { speakerId: speaker.id };
       } catch (error) {
+        if (error instanceof CorrectionConflictError && isOverlapRefusal(error)) {
+          throw overlapError();
+        }
         if (error instanceof CorrectionConflictError || error instanceof StaleRevisionError) {
           throw new ContractError({ code: 'conflict', message: 'The selected text changed.' });
         }
@@ -554,6 +583,9 @@ export function createMeetingHandlers(
         await publishOutdated(library, before, after, emit);
         return editState(after);
       } catch (error) {
+        if (error instanceof CorrectionConflictError && isOverlapRefusal(error)) {
+          throw overlapError();
+        }
         if (error instanceof CorrectionConflictError) {
           throw new ContractError({
             code: 'conflict',
@@ -584,8 +616,39 @@ export function createMeetingHandlers(
     listSpeakerSuggestions: async (request) => {
       const { meetingId } = request as { meetingId?: string };
       if (meetingId) await requireMeeting(library, meetingId);
-      // No suggestion store exists yet: do not invent a voice match.
-      return [];
+      return library.listSuggestions(meetingId);
+    },
+    answerSpeakerSuggestion: async (request) => {
+      const { meetingId, speakerId, profileId, accepted } = request as {
+        meetingId: string;
+        speakerId: string;
+        profileId: string;
+        accepted: boolean;
+      };
+      await requireMeeting(library, meetingId);
+      const stale = new ContractError({ code: 'conflict', message: 'That suggestion changed.' });
+      if (!accepted) {
+        // Declining twice (a double click) is a no-op, not an error.
+        if (!(await library.declineSuggestion(meetingId, speakerId, profileId))) throw stale;
+        return;
+      }
+      if (!(await library.hasSuggestion(meetingId, speakerId, profileId))) throw stale;
+      const profile = library.voiceProfiles.get(profileId);
+      if (!profile?.name) throw stale;
+      const before = await library.readTranscript(meetingId);
+      try {
+        const after = await library.renameSpeaker(
+          meetingId,
+          speakerId,
+          profile.name,
+          renameLearning({ acceptProfileId: profileId }),
+        );
+        publishEdit(before, after, emit);
+        await publishOutdated(library, before, after, emit);
+      } catch (error) {
+        if (error instanceof CorrectionConflictError) throw stale;
+        throw error;
+      }
     },
     getProfileClips: async (request) => {
       const { profileId } = request as { profileId: string };
@@ -693,7 +756,12 @@ export function createMeetingHandlers(
       await requireMeeting(library, target.meetingId);
       const before = await library.readTranscript(target.meetingId);
       try {
-        const after = await library.renameSpeaker(target.meetingId, target.speakerId, name);
+        const after = await library.renameSpeaker(
+          target.meetingId,
+          target.speakerId,
+          name,
+          renameLearning(),
+        );
         publishEdit(before, after, emit);
         await publishOutdated(library, before, after, emit);
       } catch (error) {

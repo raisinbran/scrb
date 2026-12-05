@@ -9,7 +9,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temps = [];
 afterEach(() => temps.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-function fixture({ licenseText = true, license = 'MIT' } = {}) {
+function fixture({ licenseText = true, license = 'MIT', chromium = true } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'scrb-genlic-'));
   temps.push(root);
   mkdirSync(path.join(root, 'apps/desktop'), { recursive: true });
@@ -31,6 +31,17 @@ function fixture({ licenseText = true, license = 'MIT' } = {}) {
     JSON.stringify({ name: 'electron', version: '1.0.0', license: 'MIT' }),
   );
   writeFileSync(path.join(electron, 'LICENSE'), 'electron text');
+  if (chromium) {
+    mkdirSync(path.join(electron, 'dist'), { recursive: true });
+    const block = (i, lic) =>
+      `<div class="product">\n<span class="title">Proj &amp; ${i}</span>\n<div class="license">\n<pre>${lic}\n</pre>\n</div>\n</div>\n`;
+    writeFileSync(
+      path.join(electron, 'dist/LICENSES.chromium.html'),
+      Array.from({ length: 120 }, (_, i) =>
+        block(i, i % 2 ? 'Same &lt;text&gt;' : `Unique ${i}`),
+      ).join(''),
+    );
+  }
   mkdirSync(path.join(root, 'third_party'), { recursive: true });
   writeFileSync(
     path.join(root, 'third_party/license-catalog.json'),
@@ -44,13 +55,28 @@ function fixture({ licenseText = true, license = 'MIT' } = {}) {
 describe('generateLicenses', () => {
   it('lists every shipped dependency with name, version, license and text', () => {
     const list = generateLicenses(fixture());
-    expect(list.map((e) => e.name)).toEqual(['dep', 'electron']);
-    expect(list[0]).toEqual({
+    expect(list.map((e) => e.name)).toEqual(['Chromium (bundled in Electron)', 'dep', 'electron']);
+    expect(list[1]).toEqual({
       name: 'dep',
       version: '1.0.0',
       license: 'MIT',
       text: 'dep license text',
     });
+  });
+
+  it('lists Chromium once, with identical license texts merged and the real text kept', () => {
+    const chromium = generateLicenses(fixture()).find((e) => e.name.startsWith('Chromium'));
+    expect(chromium.version).toBe('Electron 1.0.0');
+    expect(chromium.text).toContain('Same <text>');
+    expect(chromium.text.split('Same <text>').length - 1).toBe(1);
+    expect(chromium.text).toContain('Proj & 1');
+    expect(chromium.text).toContain('Unique 0');
+  });
+
+  it('fails closed when Electron does not ship the Chromium notices', () => {
+    expect(() => generateLicenses(fixture({ chromium: false }))).toThrow(
+      /LICENSES\.chromium\.html/,
+    );
   });
 
   it('fails when a shipped dependency has no license text', () => {
@@ -86,5 +112,8 @@ describe('generateLicenses', () => {
       expect(names).toContain(n);
     }
     expect(names.some((n) => /Qwen3\.5/.test(n))).toBe(true);
+    const chromium = list.find((e) => e.name.startsWith('Chromium'));
+    expect(chromium.text.length).toBeGreaterThan(500000);
+    expect(chromium.text).toMatch(/Applies to:/);
   });
 });

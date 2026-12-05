@@ -56,6 +56,9 @@ async function connectPipe(args: string[]) {
   const name = args[1];
   if (!name) throw new Error('Missing native live pipe name');
   const socket = createConnection(name);
+  // The session tears its end of the pipe down on stop; on Windows that can surface here as
+  // ECONNRESET or EPIPE, which these tests do not assert on and must not fail the run.
+  socket.on('error', () => undefined);
   await once(socket, 'connect');
   return socket;
 }
@@ -392,6 +395,23 @@ describe('applyLivePerformance', () => {
   it('sets threads from the preset and keeps the other whisper values', () => {
     const out = applyLivePerformance(base, { live: true, liveThreads: 3 }, false);
     expect(out?.whisper).toEqual({ threads: 3, audioContext: 768, language: 'en' });
+  });
+
+  it('applies the measured GPU choice, but never over a useGpu the file states', () => {
+    expect(
+      applyLivePerformance(base, { live: true, liveThreads: 3, liveGpu: true }, false)?.whisper,
+    ).toEqual({
+      threads: 3,
+      audioContext: 768,
+      language: 'en',
+      useGpu: true,
+    });
+    const stated = { ...base, whisper: { ...base.whisper, useGpu: false } } as unknown as LiveSetup;
+    expect(
+      applyLivePerformance(stated, { live: true, liveThreads: 3, liveGpu: true }, false)?.whisper,
+    ).toMatchObject({
+      useGpu: false,
+    });
   });
 
   it('keeps the file as written under a developer override, but Fast still turns live off', () => {

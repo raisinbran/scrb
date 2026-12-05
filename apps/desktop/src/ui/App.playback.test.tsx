@@ -70,7 +70,6 @@ describe('playback across tabs', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Vendor call/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Play' }));
     await screen.findByRole('button', { name: 'Pause' });
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Recordings' }));
     const row = (await screen.findByRole('button', { name: /Vendor call/ })).closest('li');
     expect(within(row as HTMLElement).getByRole('img', { name: 'Playing audio' })).toBeTruthy();
     const others = screen
@@ -91,10 +90,42 @@ describe('playback across tabs', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Play' }));
     await screen.findByRole('button', { name: 'Pause' });
     const call = vi.spyOn(backend, 'call');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Recordings' }));
     fireEvent.click(await screen.findByRole('button', { name: /Weekly project sync/ }));
     await screen.findByRole('tab', { name: 'Transcript' });
     expect(call).toHaveBeenCalledWith('pauseAudio', expect.objectContaining({}));
     expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it('resumes a meeting where it was left after another meeting or page was open', async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Recordings/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Vendor call/ }));
+    const words = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-ms]')];
+      expect(found.length).toBeGreaterThan(3);
+      return found;
+    });
+    const word = words.find((el) => Number(el.dataset['ms']) > 0) as HTMLElement;
+    const placed = Number(word.dataset['ms']);
+    fireEvent.click(word);
+    const slider = () => screen.getByLabelText('Playback position') as HTMLInputElement;
+    await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
+
+    fireEvent.click(await screen.findByRole('button', { name: /Weekly project sync/ }));
+    await screen.findByRole('tab', { name: 'Transcript' });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    fireEvent.click(screen.getByRole('button', { name: /^Recordings/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Vendor call/ }));
+    await screen.findByRole('tab', { name: 'Transcript' });
+    await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
+
+    const call = vi.spyOn(backend, 'call');
+    fireEvent.keyDown(window, { key: ' ' });
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith('seekAudio', {
+        meetingId: expect.any(String),
+        positionMs: placed,
+      }),
+    );
   });
 });

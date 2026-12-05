@@ -1,6 +1,8 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { assembleChunks } from './audio.js';
+import { filterMicCopy, type NoiseFilterSettings } from './noiseFilter.js';
+import { removedEchoWords } from './echoRemoved.js';
 import {
   echoLikeness,
   estimateLagMs,
@@ -10,6 +12,13 @@ import {
   type EchoLikeness,
 } from './echoEnvelope.js';
 import type { ModelPaths, ToolPaths } from './config.js';
+import {
+  decideMicSpeakers,
+  MIC_SEPARATION,
+  micShortTurns,
+  type MicDecision,
+  type MicDiagnostics,
+} from './micSeparation.js';
 import { SherpaWorker, type RawSegment } from './sherpa.js';
 import {
   assignSpeakers,
@@ -67,14 +76,42 @@ export interface FinalPassOptions {
   /** Scratch space; removed when the pass ends. */
   workDir: string;
   threads?: number;
+  /** Threads for the speaker tool (sherpa); defaults to `threads`. */
+  sherpaThreads?: number;
   useGpu?: boolean;
   language?: string;
   vocabularyHint?: string;
   relabel?: RelabelOptions;
   /** Explicit override for bounded threshold evaluation; normal app calls keep the default. */
   finalDiarizationThreshold?: number;
+  /** Overrides the `MIC_SEPARATION` kill switch (tests and evaluation only). */
+  micSeparation?: boolean;
+  /** The transcript holds user edits on mic voices: keep them, skip separation. */
+  micEdited?: boolean;
+  /** Mic-stage diagnostics: counts and similarities only. */
+  onMicDiagnostics?: (fields: MicDiagnostics) => void;
   /** Called once per pass with counts and similarities only: no audio, text or names. */
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
+  /**
+   * Off unless set. Recognition then runs on a disposable filtered copy of the mic track; the saved
+   * tracks are never changed, and any problem falls back to the unfiltered mic copy.
+   */
+  noiseFilter?: {
+    helperPath: string | undefined;
+    settings: NoiseFilterSettings;
+    /** Outcome only: no audio, text or paths. */
+    onResult?: (r: { filtered: boolean; bypassReason?: string }) => void;
+  };
+  /**
+   * Off unless set.  The echo canceller runs on a scratch copy of the mic and is only measured:
+   * mic words whose loudness it removes count as echo.  Recognition and the saved tracks are
+   * untouched, and any problem leaves today's result.
+   */
+  echoRemoval?: {
+    helperPath: string | undefined;
+    /** Outcome only: no audio, text or paths. */
+    onResult?: (r: { applied: boolean; bypassReason?: string }) => void;
+  };
   signal?: AbortSignal;
   onProgress?: (p: Progress<FinalPhase>) => void;
 }
@@ -109,27 +146,62 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
       prepared.push({ kind: track.kind, wavPath });
     }
 
+    const meetingWav = prepared.find((t) => t.kind === 'meeting')?.wavPath;
+    const recognitionPath = new Map<string, string>();
+    if (o.noiseFilter) {
+      for (const track of prepared) {
+        if (track.kind !== 'mic') continue;
+        const r = await filterMicCopy({
+          helperPath: o.noiseFilter.helperPath,
+          micWav: track.wavPath,
+          meetingWav,
+          workDir: o.workDir,
+          settings: o.noiseFilter.settings,
+          ...(o.signal ? { signal: o.signal } : {}),
+        });
+        if (r.kind === 'filtered') recognitionPath.set(track.wavPath, r.wavPath);
+        o.noiseFilter.onResult?.(
+          r.kind === 'filtered' ? { filtered: true } : { filtered: false, bypassReason: r.reason },
+        );
+      }
+    }
+
     const transcribeStart = Date.now();
     const results: TrackResult[] = [];
     for (const [i, track] of prepared.entries()) {
-      const words = await transcribeWholeFile(o.tools, track.wavPath, o.workDir, {
-        model: o.models.speechFinal,
-        vadModel: o.models.vad,
-        threads,
-        ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
-        ...(o.language ? { language: o.language } : {}),
-        ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
-        ...(o.signal ? { signal: o.signal } : {}),
-        onFraction: (f) => report('transcribing', (i + f) / prepared.length),
-      });
+      const words = await transcribeWholeFile(
+        o.tools,
+        recognitionPath.get(track.wavPath) ?? track.wavPath,
+        o.workDir,
+        {
+          model: o.models.speechFinal,
+          vadModel: o.models.vad,
+          threads,
+          ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
+          ...(o.language ? { language: o.language } : {}),
+          ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
+          ...(o.signal ? { signal: o.signal } : {}),
+          onFraction: (f) => report('transcribing', (i + f) / prepared.length),
+        },
+      );
       results.push({ kind: track.kind, wavPath: track.wavPath, words });
     }
     const transcribeMs = Date.now() - transcribeStart;
 
     const diarizeStart = Date.now();
     const meeting = results.find((r) => r.kind === 'meeting');
+    const micTrack = results.find((r) => r.kind === 'mic');
+    const micSeparates =
+      (o.micSeparation ?? MIC_SEPARATION) &&
+      !!micTrack &&
+      micTrack.words.length > 0 &&
+      !o.micEdited;
+    // Speaker work runs once per track; each gets an equal share of the diarizing phase.
+    const speakerParts = (meeting ? 1 : 0) + (micSeparates ? 1 : 0);
+    const speakerReport = (part: number) => (f: number) =>
+      report('diarizing', (part + Math.min(1, Math.max(0, f))) / Math.max(1, speakerParts));
     const speakers = meeting
-      ? await diarizeTrack(o, meeting.wavPath, threads, (f) => report('diarizing', f))
+      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, speakerReport(0))
       : { spans: [], speakers: [] };
     if (meeting && 'diagnostics' in speakers) {
       o.onDiagnostics?.({
@@ -141,10 +213,30 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     }
     const diarizeMs = Date.now() - diarizeStart;
 
-    const micTrack = results.find((r) => r.kind === 'mic');
-    const echoAudio =
+    let diarizeMsMic = 0;
+    let echoAudio =
       micTrack && meeting ? await readEchoAudio(micTrack.wavPath, meeting.wavPath) : undefined;
-    const transcript = assemble(results, speakers.spans, speakers.speakers, echoAudio);
+    if (echoAudio && o.echoRemoval && micTrack && meeting) {
+      echoAudio = await withCancelledMic(o, echoAudio, micTrack.wavPath, meeting.wavPath);
+    }
+    let mic: MicLabels | undefined;
+    if ((o.micSeparation ?? MIC_SEPARATION) && micTrack && micTrack.words.length > 0) {
+      if (o.micEdited) console.warn('mic separation skipped: mic voices carry user edits');
+      else {
+        const micStart = Date.now();
+        mic = await separateMic(
+          o,
+          micTrack,
+          meeting?.words ?? [],
+          speakers,
+          echoAudio,
+          o.sherpaThreads ?? threads,
+          speakerReport(meeting ? 1 : 0),
+        );
+        diarizeMsMic = Date.now() - micStart;
+      }
+    }
+    const transcript = assemble(results, speakers.spans, speakers.speakers, echoAudio, mic);
     report('done', 1);
     return {
       ...transcript,
@@ -153,10 +245,77 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
         segmentation: basename(o.models.segmentation),
         embedding: basename(o.models.embedding),
       },
-      timing: { transcribeMs, diarizeMs },
+      timing: { transcribeMs, diarizeMs: diarizeMs + diarizeMsMic },
     };
   } finally {
     await rm(o.workDir, { recursive: true, force: true });
+  }
+}
+
+/** Share of one track's speaker work spent in diarization proper; the rest is voice embedding. */
+const DIARIZE_SHARE = 0.8;
+
+type MicLabels = Pick<MicDecision, 'ids' | 'speakers'>;
+
+/**
+ * Optional stage: an error or timeout returns undefined (today's all-You result); a caller
+ * abort propagates like every other stage.
+ */
+async function separateMic(
+  o: FinalPassOptions,
+  mic: TrackResult,
+  meetingWords: { text: string; startMs: number }[],
+  meeting: { spans: SpeakerSpan[]; speakers: FinalSpeaker[] },
+  echoAudio: EchoAudio | undefined,
+  threads: number,
+  onFraction: (fraction: number) => void,
+): Promise<MicLabels | undefined> {
+  const kept = dropRoomEcho(mic.words, meetingWords, echoAudio);
+  if (kept.length === 0) return undefined;
+  const lastMs = kept.reduce((m, w) => Math.max(m, w.endMs), 0);
+  const budgetMs = Math.max(120_000, lastMs / 2);
+  const inner = new AbortController();
+  const timer = setTimeout(() => inner.abort(), budgetMs);
+  const signal = o.signal ? AbortSignal.any([o.signal, inner.signal]) : inner.signal;
+  try {
+    const sherpa = await SherpaWorker.start(o.tools, o.models, threads, signal);
+    try {
+      const raw = await sherpa.diarizeFile(
+        mic.wavPath,
+        resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
+        (f) => onFraction(f * DIARIZE_SHARE),
+      );
+      const toEmbed = embeddingSpans(raw);
+      const vectors = await sherpa.embedSpans(mic.wavPath, toEmbed, (f) =>
+        onFraction(DIARIZE_SHARE + f * 0.1),
+      );
+      const turns = micShortTurns(kept);
+      const turnVectors = await sherpa.embedSpans(mic.wavPath, turns, (f) =>
+        onFraction(DIARIZE_SHARE + 0.1 + f * (1 - DIARIZE_SHARE - 0.1)),
+      );
+      await sherpa.close();
+      const decision = decideMicSpeakers({
+        raw,
+        embedded: toEmbed.flatMap((s, i) =>
+          vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
+        ),
+        words: kept,
+        shortTurnVectors: turnVectors,
+        meeting,
+        meetingSpeakerCount: meeting.speakers.length,
+      });
+      if (decision) o.onMicDiagnostics?.(decision.diagnostics);
+      return decision ? { ids: decision.ids, speakers: decision.speakers } : undefined;
+    } catch (err) {
+      sherpa.kill();
+      throw err;
+    }
+  } catch (err) {
+    if (o.signal?.aborted) throw err;
+    console.warn(`mic separation failed, keeping all You: ${(err as Error).message}`);
+    return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -171,10 +330,12 @@ async function diarizeTrack(
     const raw = await sherpa.diarizeFile(
       wavPath,
       resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
-      onFraction,
+      (f) => onFraction(f * DIARIZE_SHARE),
     );
     const toEmbed = embeddingSpans(raw);
-    const vectors = await sherpa.embedSpans(wavPath, toEmbed);
+    const vectors = await sherpa.embedSpans(wavPath, toEmbed, (f) =>
+      onFraction(DIARIZE_SHARE + f * (1 - DIARIZE_SHARE)),
+    );
     await sherpa.close();
     const embedded = toEmbed.flatMap((s, i) =>
       vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
@@ -337,6 +498,7 @@ export function assemble(
   spans: Span[],
   speakers: FinalSpeaker[],
   echoAudio?: EchoAudio,
+  mic?: MicLabels,
 ): Pick<FinalTranscript, 'version' | 'durationMs' | 'words' | 'turns' | 'speakers' | 'spans'> {
   const words: Word[] = [];
   const all = [...speakers];
@@ -344,14 +506,20 @@ export function assemble(
   for (const t of tracks) {
     if (t.kind === 'mic') {
       t.words = dropRoomEcho(t.words, meetingWords, echoAudio);
-      for (const w of t.words) words.push({ ...w, track: 'mic', speakerId: YOU_ID });
+      const labels = mic && mic.ids.length === t.words.length ? mic : undefined;
+      t.words.forEach((w, i) =>
+        words.push({ ...w, track: 'mic', speakerId: labels?.ids[i] ?? YOU_ID }),
+      );
       if (t.words.length > 0) {
         all.unshift({
           id: YOU_ID,
           label: 'You',
-          speechMs: speechOf(t.words),
+          speechMs: labels
+            ? speechOf(t.words.filter((_, i) => labels.ids[i] === YOU_ID))
+            : speechOf(t.words),
           embeddingSegments: 0,
         });
+        if (labels) all.push(...labels.speakers);
       }
     } else {
       const ids = assignSpeakers(t.words, spans, 'speaker-1');
@@ -373,6 +541,38 @@ export function assemble(
   };
 }
 
+/**
+ * Adds the loudness of the canceller's scratch copy of the mic to `audio`.  Any problem keeps
+ * `audio` as it was; a caller abort or a changed original still throws.
+ */
+async function withCancelledMic(
+  o: FinalPassOptions,
+  audio: EchoAudio,
+  micWav: string,
+  meetingWav: string,
+): Promise<EchoAudio> {
+  const report = o.echoRemoval?.onResult;
+  const r = await filterMicCopy({
+    helperPath: o.echoRemoval?.helperPath,
+    micWav,
+    meetingWav,
+    workDir: o.workDir,
+    settings: { noiseSuppression: 'off', echoCancellation: true, autoGain: false },
+    ...(o.signal ? { signal: o.signal } : {}),
+  });
+  if (r.kind !== 'filtered') {
+    report?.({ applied: false, bypassReason: r.reason });
+    return audio;
+  }
+  const cleaned = await readWavEnvelope(r.wavPath).catch(() => null);
+  if (!cleaned || cleaned.length !== audio.mic.length) {
+    report?.({ applied: false, bypassReason: 'invalid-output' });
+    return audio;
+  }
+  report?.({ applied: true });
+  return { ...audio, cleaned };
+}
+
 /** Loudness of both saved tracks; undefined when either is not a plain final-pass WAV. */
 async function readEchoAudio(micPath: string, meetingPath: string): Promise<EchoAudio | undefined> {
   const [mic, meeting] = await Promise.all([
@@ -390,6 +590,8 @@ export const bare = (text: string): string => text.toLowerCase().replace(/[^a-z0
 export interface EchoAudio {
   mic: Float32Array;
   meeting: Float32Array;
+  /** Loudness of the mic after the echo canceller (scratch copy), same frames as `mic`. */
+  cleaned?: Float32Array;
 }
 
 /** A word whose own loudness follows the meeting's this closely is echo even if the text differs. */
@@ -419,6 +621,20 @@ type EchoWord = { text: string; startMs: number; endMs?: number };
  * they are no louder than the echo.  Not an echo canceller.
  */
 export function dropRoomEcho<W extends EchoWord>(
+  mic: W[],
+  meeting: { text: string; startMs: number }[],
+  audio?: EchoAudio,
+): W[] {
+  const kept = dropTextAndLoudnessEcho(mic, meeting, audio);
+  if (!audio?.cleaned) return kept;
+  const keptSet = new Set(kept);
+  const own = [...mic].sort((a, b) => a.startMs - b.startMs);
+  const textEcho = new Set(own.filter((w) => !keptSet.has(w)));
+  const removed = removedEchoWords(own, textEcho, audio.mic, audio.cleaned);
+  return kept.filter((w) => !removed.has(w));
+}
+
+function dropTextAndLoudnessEcho<W extends EchoWord>(
   mic: W[],
   meeting: { text: string; startMs: number }[],
   audio?: EchoAudio,

@@ -6,6 +6,8 @@ import styles from './TranscriptView.module.css';
 interface TranscriptRowProps {
   segment: TranscriptSegment;
   speakerLabel: string;
+  /** The same speaker as the row above, so Compact density can leave the name and time out. */
+  continued: boolean;
   /** Index of the first and last selected word in this row. Null when none is selected. */
   selectedFrom: number | null;
   selectedTo: number | null;
@@ -16,13 +18,18 @@ interface TranscriptRowProps {
 export const TranscriptRow = memo(function TranscriptRow({
   segment,
   speakerLabel,
+  continued,
   selectedFrom,
   selectedTo,
   cursorWord,
   playingMs,
 }: TranscriptRowProps) {
   return (
-    <div className={styles.row} data-segment-id={segment.id}>
+    <div
+      className={styles.row}
+      data-segment-id={segment.id}
+      data-continued={continued || undefined}
+    >
       <div className={styles.rowHeader}>
         <span className={styles.speaker}>{speakerLabel}</span>
         <time className={styles.time}>{formatElapsed(segment.startMs)}</time>

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LlamaServerWorker } from '../src/worker.js';
@@ -9,6 +10,21 @@ const request = {
   schema: { type: 'object' },
   maxTokens: 10,
 };
+// An orphan whose new parent never reaps it (a container's PID 1) stays as a zombie; it is not running.
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+  } catch {
+    return true;
+  }
+}
+
 let worker = new LlamaServerWorker({ serverPath: server, modelPath: 'm.gguf' });
 
 beforeAll(() => {
@@ -83,7 +99,7 @@ describe.skipIf(process.platform === 'win32')('LlamaServerWorker', () => {
       process.exit(0);`;
     const output = execFileSync(process.execPath, ['--input-type=module', '-e', script]).toString();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(() => process.kill(Number(output.trim()), 0)).toThrow();
+    expect(isRunning(Number(output.trim()))).toBe(false);
   });
 
   it('stops the process', async () => {

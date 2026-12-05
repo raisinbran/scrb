@@ -9,7 +9,8 @@
 //   diarize <threshold> <wav path>      {"segments":[[start,end,speaker],...]}
 //                                       preceded by {"progress":0.5} lines
 //   embed <wav path> <count>            then <count> lines "<start> <end>"
-//                                       {"vectors":[[...]|null,...]}
+//                                       {"vectors":[[...]|null,...]}, preceded by
+//                                       {"progress":0.5} lines once count >= 100
 //   window <numSamples>                 then numSamples f32le, 16 kHz mono
 //                                       {"segments":[...]}, times relative to it
 //   embedpcm <numSamples>               then numSamples f32le
@@ -146,6 +147,12 @@ void HandleEmbed(Worker& w, const std::string& path, int count) {
     std::string line;
     for (int i = 0; i < count; ++i) {
         ReadLine(line);
+        // A progress line about once per percent, so a long embed run shows it is moving.
+        if (count >= 100 && i % (count / 100) == 0) {
+            char pl[64];
+            snprintf(pl, sizeof(pl), "{\"progress\":%.4f}", float(i) / count);
+            Reply(pl);
+        }
         float a = 0, b = 0;
         std::istringstream(line) >> a >> b;
         if (i) out << ',';

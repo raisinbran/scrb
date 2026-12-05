@@ -11,7 +11,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { IPC_EVENT_CHANNEL, type RecordingState } from '@scrb/contracts';
-import { openBackend } from './backend.ts';
+import { openBackend, type BackendRecovery } from './backend.ts';
 import { registerCallHandlers } from './ipc.ts';
 import { isTrustedSenderEvent, type AppTrust } from './app-trust.ts';
 import {
@@ -286,13 +286,13 @@ function refreshMainInFront(): void {
 
 function createMainWindow(
   warning: string | null = null,
-  recovery: { kind: 'blocked' | 'retainedCopy'; folder: string } | null = null,
+  recovery: BackendRecovery | null = null,
   stopPlayback: () => void = () => undefined,
 ): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 800,
+    minWidth: 720,
     minHeight: 560,
     show: false,
     ...devWindowIcon(),
@@ -331,7 +331,9 @@ function createMainWindow(
   });
   window.once('ready-to-show', () => {
     window.show();
-    if (recovery) {
+    if (recovery?.earlierLibrary) {
+      // The app's own dialog shows this case; the system box would only repeat it.
+    } else if (recovery) {
       const available = recovery.kind === 'retainedCopy';
       const buttons = available
         ? ['Continue', 'Retry cleanup', 'Open library folder', 'Keep copies and close']
@@ -409,6 +411,9 @@ void app.whenReady().then(async () => {
           isolatedLibraryRoot ?? undefined,
           (read) => {
             readCriticalActivity = read;
+          },
+          () => {
+            setImmediate(() => quitGuard.requestQuit(() => app.relaunch()));
           },
         ),
     );

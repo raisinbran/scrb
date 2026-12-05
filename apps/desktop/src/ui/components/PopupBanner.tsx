@@ -11,15 +11,12 @@ import styles from './PopupBanner.module.css';
 export function PopupLayer({
   children,
   stackRef,
-  inline = false,
 }: {
   children?: ReactNode;
   stackRef?: Ref<HTMLDivElement>;
-  /** Banners take their own room above the content instead of floating over it. For panels whose first row is controls. */
-  inline?: boolean;
 }) {
   return (
-    <div className={inline ? styles.inline : styles.layer}>
+    <div className={styles.layer}>
       <div ref={stackRef} className={styles.stack}>
         {children}
       </div>
@@ -40,7 +37,7 @@ interface PopupBannerProps {
 export function PopupBanner({
   role = 'status',
   level = 'info',
-  dismissLabel = 'Dismiss notice',
+  dismissLabel = 'Dismiss',
   onDismiss,
   className,
   children,
@@ -52,7 +49,11 @@ export function PopupBanner({
       role={role}
     >
       <div className={styles.body}>{children}</div>
-      {onDismiss && <DismissButton label={dismissLabel} onClick={onDismiss} />}
+      {onDismiss && (
+        <span className={styles.dismissSlot}>
+          <DismissButton label={dismissLabel} onClick={onDismiss} />
+        </span>
+      )}
     </div>
   );
 }

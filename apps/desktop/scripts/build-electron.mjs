@@ -14,6 +14,7 @@ await build({
   format: 'cjs',
   target: 'node22',
   external: ['electron'],
+  define: { __SCRB_BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
   logLevel: 'warning',
 });
 

@@ -107,19 +107,32 @@ export interface ExportDeps {
 }
 
 /** Real transcript export: DOCX from a worker thread, PDF through the hidden print window, WebVTT as text. */
-export function createExportHandlers(deps: ExportDeps): CallHandlers {
+export function createExportHandlers(deps: ExportDeps): CallHandlers & { isBusy(): boolean } {
   const { library, emit } = deps;
+  let activeExports = 0;
 
-  const toMeeting = async (meeting: MeetingMeta): Promise<ExportMeeting> => {
+  const toMeeting = async (
+    meeting: MeetingMeta,
+    request: ContractExportRequest,
+  ): Promise<ExportMeeting> => {
     const transcript = await library.readTranscript(meeting.id);
     const words = resolveDisplay(transcript).reduce((sum, s) => sum + s.tokens.length, 0);
-    if (words === 0) {
+    if (request.content !== 'summary' && words === 0) {
       throw new ContractError({
         code: 'conflict',
         message: 'This meeting has no transcript to export yet.',
       });
     }
-    const base = toExportMeeting(meeting, transcript, null);
+    const summary = request.content === 'transcript' ? null : await library.readSummary(meeting.id);
+    if (request.content !== 'transcript' && !summary?.[request.summary.length]) {
+      throw new ContractError({
+        code: 'conflict',
+        message: summary
+          ? `This meeting has no ${request.summary.length} summary. Generate it before exporting.`
+          : 'This meeting has no summary to export.',
+      });
+    }
+    const base = toExportMeeting(meeting, transcript, summary);
     return {
       ...base,
       // Two tracks are stored one after the other; a reader expects time order.
@@ -169,7 +182,11 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers {
     if ((await lstat(target).catch(() => null))?.isDirectory()) {
       throw new ExportRefused("Couldn't save there.");
     }
-    const options = { scope: 'transcript' as const, transcript: request.transcript };
+    const options = {
+      scope: request.content,
+      transcript: request.transcript,
+      summary: request.summary,
+    };
     let bytes: Uint8Array;
     if (request.format === 'docx') {
       bytes = await deps.renderDocx({ meeting: data, request: options, pageSize: 'Letter' });
@@ -196,51 +213,60 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers {
     return path.basename(target);
   };
 
-  return {
+  const handlers: CallHandlers = {
     exportMeeting: async (raw) => {
-      const request = raw as ContractExportRequest;
-      const meeting = await requireMeeting(library, request.meetingId);
-      if (request.content !== 'transcript') {
-        throw new ContractError({
-          code: 'conflict',
-          message: "Summaries can't be exported yet.",
-        });
-      }
-      if (!EXPORTABLE.has(meeting.status)) {
-        throw new ContractError({
-          code: 'conflict',
-          message: 'This meeting has no transcript to export yet.',
-        });
-      }
-      const data = await toMeeting(meeting);
-      const exportId = randomUUID();
-      void run(exportId, meeting, data, request).then(
-        (fileName) =>
-          emit('exportFinished', { exportId, meetingId: meeting.id, ok: true, fileName }),
-        (error: unknown) => {
-          if (error instanceof SaveCancelled) {
+      activeExports += 1;
+      try {
+        const request = raw as ContractExportRequest;
+        const meeting = await requireMeeting(library, request.meetingId);
+        if (request.format === 'vtt' && request.content !== 'transcript') {
+          throw new ContractError({
+            code: 'conflict',
+            message: 'WebVTT can only export the transcript.',
+          });
+        }
+        if (!EXPORTABLE.has(meeting.status)) {
+          throw new ContractError({
+            code: 'conflict',
+            message: 'This meeting has no transcript to export yet.',
+          });
+        }
+        const data = await toMeeting(meeting, request);
+        const exportId = randomUUID();
+        void run(exportId, meeting, data, request)
+          .then((fileName) =>
+            emit('exportFinished', { exportId, meetingId: meeting.id, ok: true, fileName }),
+          )
+          .catch((error: unknown) => {
+            if (error instanceof SaveCancelled) {
+              emit('exportFinished', {
+                exportId,
+                meetingId: meeting.id,
+                ok: false,
+                message: 'Export cancelled.',
+                cancelled: true,
+              });
+              return;
+            }
+            library.logger.log('error', 'export-failed', {
+              meetingId: meeting.id,
+              ...errorFields(error),
+            });
             emit('exportFinished', {
               exportId,
               meetingId: meeting.id,
               ok: false,
-              message: 'Export cancelled.',
-              cancelled: true,
+              message: failureMessage(error),
             });
-            return;
-          }
-          library.logger.log('error', 'export-failed', {
-            meetingId: meeting.id,
-            ...errorFields(error),
+          })
+          .finally(() => {
+            activeExports -= 1;
           });
-          emit('exportFinished', {
-            exportId,
-            meetingId: meeting.id,
-            ok: false,
-            message: failureMessage(error),
-          });
-        },
-      );
-      return { exportId };
+        return { exportId };
+      } catch (error) {
+        activeExports -= 1;
+        throw error;
+      }
     },
     revealExport: async (raw) => {
       const file = saved.get((raw as { exportId: string }).exportId);
@@ -253,4 +279,9 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers {
       deps.revealPath(file);
     },
   };
+  Object.defineProperty(handlers, 'isBusy', {
+    value: () => activeExports > 0,
+    enumerable: false,
+  });
+  return handlers as CallHandlers & { isBusy(): boolean };
 }

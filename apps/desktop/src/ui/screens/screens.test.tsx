@@ -1,6 +1,7 @@
+import { chooseOption } from '../components/choose-option.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { Backend } from '@scrb/contracts';
@@ -12,6 +13,7 @@ import { MockBackend } from '../mocks/index.ts';
 import { ThemeProvider } from '../theme/ThemeProvider.tsx';
 import { SettingsScreen } from './SettingsScreen.tsx';
 import { SpeakersScreen } from './SpeakersScreen.tsx';
+import { MeetingSpeakersTab } from './speakers/MeetingSpeakers.tsx';
 import { VocabularyScreen } from './VocabularyScreen.tsx';
 
 function renderScreen(backend: Backend, node: ReactNode) {
@@ -46,99 +48,140 @@ describe('screens', () => {
   });
 
   describe('Speakers', () => {
-    it('shows the empty state', async () => {
-      backend.setProfiles([]);
-      renderScreen(backend, <SpeakersScreen />);
-      expect(await screen.findByText('No voice profiles yet')).toBeTruthy();
-    });
-
-    it('explains when there are no meetings to edit while keeping the meeting card', async () => {
-      backend.setLibrary([]);
-      renderScreen(backend, <SpeakersScreen />);
-      const column = await screen.findByTestId('meeting-speakers-column');
-      expect(within(column).getByRole('heading', { name: 'Speakers in a meeting' })).toBeTruthy();
-      expect(
-        within(column).getByText('No meetings are currently available for speaker editing.'),
-      ).toBeTruthy();
-    });
-
-    it('uses the standard centered empty state inside the profile column', async () => {
+    it('shows the empty state in the list column', async () => {
       backend.setProfiles([]);
       renderScreen(backend, <SpeakersScreen />);
       const empty = (await screen.findByText('No voice profiles yet')).parentElement;
-      expect(empty?.className).toMatch(/empty/);
-      expect(empty?.className).not.toMatch(/emptyCompact/);
-      expect(empty?.closest('[data-testid="voice-profile-column"]')).toBeTruthy();
-      const css = readFileSync(join(__dirname, 'Screen.module.css'), 'utf8');
-      expect(css.match(/\.empty \{([^}]*)\}/)?.[1]).toMatch(/text-align: center/);
-      expect(css.match(/\.empty \{([^}]*)\}/)?.[1]).toMatch(/--space-7/);
-      expect(readFileSync(join(__dirname, 'SpeakersScreen.module.css'), 'utf8')).not.toMatch(
-        /\.empty\b/,
-      );
+      expect(empty?.className).toMatch(/emptyCompact/);
+      expect(await screen.findByText('Voices will appear here')).toBeTruthy();
     });
 
-    it('keeps profile suggestions and meeting controls in separate columns', async () => {
+    it('lists the voices in the shared list column and selects the first', async () => {
       renderScreen(backend, <SpeakersScreen />);
-      await screen.findByText('Voice profiles');
-      backend.emit('speakerSuggestion', {
-        meetingId: 'meeting-outdated',
-        speakerId: 'sp-3',
-        profileId: 'profile-2',
-        profileName: 'Tomas Lindgren',
-      });
-      await screen.findByRole('heading', { name: 'Suggested matches' });
-      const left = screen.getByTestId('voice-profile-column');
-      const right = screen.getByTestId('meeting-speakers-column');
-      expect(left.contains(screen.getByRole('heading', { name: 'Suggested matches' }))).toBe(true);
-      expect(left.contains(screen.getByText('Voice profiles'))).toBe(true);
-      expect(right.contains(screen.getByRole('heading', { name: 'Speakers in a meeting' }))).toBe(
-        true,
-      );
-      expect(right.contains(screen.getByRole('combobox', { name: 'Meeting' }))).toBe(true);
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      const buttons = rows.getAllByRole('button');
+      expect(buttons).toHaveLength(3);
+      expect(buttons[0]?.getAttribute('aria-current')).toBe('true');
+      expect(buttons[0]?.closest('[data-split]')).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 2, name: 'Priya Natarajan' })).toBeTruthy();
+      fireEvent.click(buttons[1] as HTMLElement);
+      expect(screen.getByRole('heading', { level: 2, name: 'Tomas Lindgren' })).toBeTruthy();
+      expect(buttons[1]?.getAttribute('aria-current')).toBe('true');
     });
 
-    it('renames a profile', async () => {
+    it('offers the five actions, with Split explained rather than hidden', async () => {
       renderScreen(backend, <SpeakersScreen />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Rename Unnamed voice' }));
+      await screen.findByRole('heading', { level: 2, name: 'Priya Natarajan' });
+      for (const name of [
+        'Play sample of Priya Natarajan',
+        'Rename Priya Natarajan',
+        'Merge Priya Natarajan into another voice',
+        'Delete Priya Natarajan',
+      ]) {
+        expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+      }
+      const split = screen.getByRole('button', {
+        name: 'Split Priya Natarajan into two voices',
+      }) as HTMLButtonElement;
+      // Focusable (not `disabled`) so keyboard users can reach the reason.
+      expect(split.disabled).toBe(false);
+      expect(split.getAttribute('aria-disabled')).toBe('true');
+      split.focus();
+      expect(document.activeElement).toBe(split);
+      fireEvent.click(split);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('renames the selected profile', async () => {
+      renderScreen(backend, <SpeakersScreen />);
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      fireEvent.click(rows.getByRole('button', { name: /Unnamed voice/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rename Unnamed voice' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
         target: { value: 'Mina Sato' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-      expect(await screen.findByText('Mina Sato')).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 2, name: 'Mina Sato' })).toBeTruthy();
     });
 
     it('merges two profiles and adds their meetings', async () => {
       renderScreen(backend, <SpeakersScreen />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Merge Tomas Lindgren' }));
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      fireEvent.click(rows.getByRole('button', { name: /Tomas Lindgren/ }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Merge Tomas Lindgren into another voice' }),
+      );
       fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
       await vi.waitFor(() => expect(screen.queryByText('Tomas Lindgren')).toBeNull());
-      expect(await screen.findByText(/23 meetings/)).toBeTruthy();
+      expect((await screen.findAllByText(/23 meetings/)).length).toBeGreaterThan(0);
     });
 
-    it('shows a deleting row, then removes the profile', async () => {
+    it('undoes and redoes a profile rename and a merge from the Speakers screen', async () => {
       renderScreen(backend, <SpeakersScreen />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete Tomas Lindgren' }));
+      const undo = () =>
+        screen.getByRole('button', { name: 'Undo profile change' }) as HTMLButtonElement;
+      const redo = () =>
+        screen.getByRole('button', { name: 'Redo profile change' }) as HTMLButtonElement;
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      await vi.waitFor(() => expect(undo().disabled).toBe(true));
+      fireEvent.click(rows.getByRole('button', { name: /Unnamed voice/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rename Unnamed voice' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+        target: { value: 'Mina Sato' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      await screen.findByRole('heading', { level: 2, name: 'Mina Sato' });
+      await vi.waitFor(() => expect(undo().disabled).toBe(false));
+      fireEvent.click(undo());
+      await screen.findByRole('heading', { level: 2, name: 'Unnamed voice' });
+      await vi.waitFor(() => expect(redo().disabled).toBe(false));
+      fireEvent.click(redo());
+      await screen.findByRole('heading', { level: 2, name: 'Mina Sato' });
+
+      fireEvent.click(rows.getByRole('button', { name: /Tomas Lindgren/ }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Merge Tomas Lindgren into another voice' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+      await vi.waitFor(() => expect(screen.queryByText('Tomas Lindgren')).toBeNull());
+      await vi.waitFor(() => expect(undo().disabled).toBe(false));
+      fireEvent.click(undo());
+      expect((await screen.findAllByText('Tomas Lindgren')).length).toBeGreaterThan(0);
+    });
+
+    it('shows a deleting state, then removes the profile', async () => {
+      renderScreen(backend, <SpeakersScreen />);
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      fireEvent.click(rows.getByRole('button', { name: /Tomas Lindgren/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Tomas Lindgren' }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete profile' }));
-      expect(await screen.findByText('Deleting…')).toBeTruthy();
+      expect((await screen.findAllByText('Deleting…')).length).toBeGreaterThan(0);
       await vi.waitFor(() => expect(screen.queryByText('Tomas Lindgren')).toBeNull(), {
         timeout: 2000,
       });
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest('[aria-label="Voice profiles"]')).not.toBeNull(),
+      );
+      expect(document.activeElement?.getAttribute('aria-current')).toBe('true');
     });
 
-    it('keeps the profile and says so when delete fails', async () => {
+    it('keeps the profile and says so in a dismissible banner when delete fails', async () => {
       backend.arm('profileDeleteFails');
       renderScreen(backend, <SpeakersScreen />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete Tomas Lindgren' }));
+      const rows = within(await screen.findByRole('list', { name: 'Voice profiles' }));
+      fireEvent.click(rows.getByRole('button', { name: /Tomas Lindgren/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Tomas Lindgren' }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete profile' }));
-      expect((await screen.findByRole('alert', {}, { timeout: 2000 })).textContent).toContain(
-        'could not be deleted',
-      );
-      expect(screen.getByText('Tomas Lindgren')).toBeTruthy();
+      const alert = await screen.findByRole('alert', {}, { timeout: 2000 });
+      expect(alert.textContent).toContain('could not be deleted');
+      expect(screen.getAllByText('Tomas Lindgren').length).toBeGreaterThan(0);
+      fireEvent.click(within(alert).getByRole('button', { name: /Dismiss/ }));
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('confirms a suggested match', async () => {
       renderScreen(backend, <SpeakersScreen />);
-      await screen.findByText('Voice profiles');
+      await screen.findByRole('list', { name: 'Voice profiles' });
       backend.emit('speakerSuggestion', {
         meetingId: 'meeting-outdated',
         speakerId: 'sp-3',
@@ -156,11 +199,26 @@ describe('screens', () => {
       expect(page.speakers.find((speaker) => speaker.id === 'sp-3')?.label).toBe('Tomas Lindgren');
     });
 
-    it('splits part of a speaker in a chosen meeting', async () => {
-      renderScreen(backend, <SpeakersScreen />);
-      const picker = await screen.findByRole('combobox', { name: 'Meeting' });
-      fireEvent.change(picker, { target: { value: 'meeting-outdated' } });
-      fireEvent.click(await screen.findByRole('button', { name: 'Split a speaker…' }));
+    it('uses only tonal styling: no borders in the Speakers styles', () => {
+      const css = readFileSync(join(__dirname, 'SpeakersScreen.module.css'), 'utf8');
+      expect(css).not.toMatch(/border(?!-radius)/);
+    });
+  });
+
+  describe('Meeting Speakers tab', () => {
+    it('splits part of a speaker from a meeting', async () => {
+      render(
+        <BackendProvider backend={backend}>
+          <ThemeProvider>
+            <MeetingSpeakersTab meetingId="meeting-outdated" onChanged={() => undefined} />
+          </ThemeProvider>
+        </BackendProvider>,
+      );
+      fireEvent.click(
+        (
+          await screen.findAllByRole('button', { name: /^Split .* into two speakers$/ })
+        )[0] as HTMLElement,
+      );
       const dialog = within(screen.getByRole('dialog'));
       fireEvent.change(dialog.getByRole('textbox', { name: 'New speaker name' }), {
         target: { value: 'Ben Okafor' },
@@ -169,7 +227,7 @@ describe('screens', () => {
       fireEvent.click(lines[0] as HTMLElement);
       fireEvent.click(lines[1] as HTMLElement);
       fireEvent.click(dialog.getByRole('button', { name: 'Split' }));
-      expect(await screen.findByRole('button', { name: 'Speaker: Ben Okafor' })).toBeTruthy();
+      expect(await screen.findByText('Ben Okafor')).toBeTruthy();
       const page = await backend.call('getTranscript', {
         meetingId: 'meeting-outdated',
         offset: 0,
@@ -180,11 +238,41 @@ describe('screens', () => {
       expect(count).toBe(2);
       expect(page.speakers.filter((speaker) => speaker.label === 'Ben Okafor')).toHaveLength(1);
     });
+
+    it('renames and merges speakers of the meeting', async () => {
+      render(
+        <BackendProvider backend={backend}>
+          <ThemeProvider>
+            <MeetingSpeakersTab meetingId="meeting-outdated" onChanged={() => undefined} />
+          </ThemeProvider>
+        </BackendProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Rename Speaker 2' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+        target: { value: 'Ana Ruiz' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+      expect(await screen.findByText('Ana Ruiz')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Merge Ana Ruiz into another speaker' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+      await vi.waitFor(() => expect(screen.queryByText('Ana Ruiz')).toBeNull());
+    });
   });
 
   describe('Vocabulary', () => {
+    const openFilter = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Filter terms' }));
+      await screen.findByRole('menu', { name: 'Show terms' });
+    };
+
+    const pick = async (name: string) => {
+      const row = await screen.findByText(name, { selector: 'span' });
+      fireEvent.click(row.closest('button') as HTMLElement);
+    };
+
     it('focuses the heading after deleting a term', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      await pick('Kestrel API');
       const remove = await screen.findByRole('button', { name: 'Delete Kestrel API' });
       remove.focus();
       fireEvent.click(remove);
@@ -197,33 +285,97 @@ describe('screens', () => {
       );
     });
 
-    it('says how many terms are enabled and that only about 40 are used', async () => {
+    it('says how many terms are enabled and that they are not used yet', async () => {
       renderScreen(backend, <VocabularyScreen />);
       const terms = await backend.call('listTerms');
       const enabled = terms.filter((term) => term.enabled).length;
-      expect(await screen.findByText(`${enabled} enabled, up to 40 used.`)).toBeTruthy();
-      expect(screen.getByText(/at most 512 characters/)).toBeTruthy();
-      expect(screen.getByText(/Disabling terms you do not need frees room/)).toBeTruthy();
+      expect(
+        await screen.findByRole('button', {
+          name: `${enabled} enabled. Terms are saved but not used for transcription yet.`,
+        }),
+      ).toBeTruthy();
     });
 
-    it('lists suggested terms with their counts and their misheard forms', async () => {
+    it('filters by state with counts, lists suggestions first, and tags rows', async () => {
       renderScreen(backend, <VocabularyScreen />);
-      expect(await screen.findByRole('heading', { name: 'Suggested terms' })).toBeTruthy();
-      expect(screen.getByText('4 corrections in 3 meetings')).toBeTruthy();
-      expect(screen.getByText('2 corrections in 2 meetings')).toBeTruthy();
+      const terms = await backend.call('listTerms');
+      const off = terms.filter((term) => !term.enabled).length;
+      await screen.findByText('Kestrel API', { selector: 'span' });
+      await openFilter();
+      expect(screen.getByRole('menuitemradio', { name: `All (${terms.length + 2})` })).toBeTruthy();
+      expect(screen.getByRole('menuitemradio', { name: 'Suggested (2)' })).toBeTruthy();
+      expect(
+        screen.getByRole('menuitemradio', { name: `Enabled (${terms.length - off})` }),
+      ).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      const names = () =>
+        screen
+          .getAllByRole('button', { name: /./ })
+          .filter(
+            (button) =>
+              button.getAttribute('aria-current') !== null || button.className.includes('entry'),
+          )
+          .map((button) => button.querySelector('span')?.textContent);
+      expect(names()[0]).toBe('Marlow Quay');
+      expect(screen.getAllByText('Suggested', { selector: 'span' }).length).toBeGreaterThanOrEqual(
+        2,
+      );
+      await openFilter();
+      fireEvent.click(screen.getByRole('menuitemradio', { name: `Disabled (${off})` }));
+      expect(screen.queryByText('Marlow Quay', { selector: 'span' })).toBeNull();
+      expect(screen.queryByText(/Heard as:/)).toBeNull();
     });
 
-    it('remembers a suggestion and refreshes both lists', async () => {
+    it('opens on the first suggestion, and marks the selected term', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      expect(await screen.findByRole('button', { name: 'Remember Marlow Quay' })).toBeTruthy();
+      await pick('Kestrel API');
+      expect(screen.queryByRole('button', { name: 'Remember Marlow Quay' })).toBeNull();
+      const row = screen.getByText('Kestrel API', { selector: 'span' }).closest('button');
+      expect(row?.getAttribute('aria-current')).toBe('true');
+      expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
+    });
+
+    it('filters the list by spelling or misheard version', async () => {
+      renderScreen(backend, <VocabularyScreen />);
+      await screen.findByText('Kestrel API', { selector: 'span' });
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search vocabulary' }), {
+        target: { value: 'kestrel' },
+      });
+      expect(screen.queryByText('Halden Depot', { selector: 'span' })).toBeNull();
+      expect(screen.getByText('Kestrel API', { selector: 'span' })).toBeTruthy();
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search vocabulary' }), {
+        target: { value: 'zzzz' },
+      });
+      expect(screen.getByText('No matching terms.')).toBeTruthy();
+    });
+
+    it('shows a suggestion with its counts and misheard forms', async () => {
+      renderScreen(backend, <VocabularyScreen />);
+      await pick('Marlow Quay');
+      expect(await screen.findByText('4 corrections in 3 meetings')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Heard as' })).toBeTruthy();
+      await pick('Tessel');
+      expect(await screen.findByText('2 corrections in 2 meetings')).toBeTruthy();
+    });
+
+    it('remembers a suggestion and refreshes the groups', async () => {
+      renderScreen(backend, <VocabularyScreen />);
+      await pick('Marlow Quay');
       fireEvent.click(await screen.findByRole('button', { name: 'Remember Marlow Quay' }));
       await waitFor(() =>
         expect(screen.queryByRole('button', { name: 'Remember Marlow Quay' })).toBeNull(),
       );
+      await openFilter();
+      expect(screen.getByRole('menuitemradio', { name: 'Suggested (1)' })).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await pick('Marlow Quay');
       expect(await screen.findByRole('button', { name: 'Edit Marlow Quay' })).toBeTruthy();
     });
 
     it('dismisses a suggestion without adding a term', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      await pick('Tessel');
       fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Tessel' }));
       await waitFor(() => expect(screen.queryByText('Tessel')).toBeNull());
       expect((await backend.call('listTerms')).some((term) => term.term === 'Tessel')).toBe(false);
@@ -231,6 +383,7 @@ describe('screens', () => {
 
     it('shows an error and refreshes when a suggestion changed', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      await pick('Tessel');
       const remember = await screen.findByRole('button', { name: 'Remember Tessel' });
       await backend.call('answerVocabularySuggestion', { id: 'suggestion-2', accepted: false });
       fireEvent.click(remember);
@@ -238,31 +391,39 @@ describe('screens', () => {
       await waitFor(() => expect(screen.queryByText('Tessel')).toBeNull());
     });
 
-    it('hides the section when there are no suggestions', async () => {
+    it('hides the Suggested filter when there are no suggestions', async () => {
       await backend.call('answerVocabularySuggestion', { id: 'suggestion-1', accepted: false });
       await backend.call('answerVocabularySuggestion', { id: 'suggestion-2', accepted: false });
       renderScreen(backend, <VocabularyScreen />);
       await screen.findByText('Kestrel API');
-      expect(screen.queryByRole('heading', { name: 'Suggested terms' })).toBeNull();
+      await openFilter();
+      expect(screen.queryByRole('menuitemradio', { name: /^Suggested/ })).toBeNull();
     });
 
     it('shows the empty state', async () => {
       backend.setTerms([]);
+      await backend.call('answerVocabularySuggestion', { id: 'suggestion-1', accepted: false });
+      await backend.call('answerVocabularySuggestion', { id: 'suggestion-2', accepted: false });
       renderScreen(backend, <VocabularyScreen />);
       expect(await screen.findByText('No terms yet')).toBeTruthy();
     });
 
     it('marks a disabled entry and enables it', async () => {
       renderScreen(backend, <VocabularyScreen />);
-      expect(await screen.findByText('Disabled')).toBeTruthy();
+      await pick('Q-Track');
+      // One badge in the list row, one beside the name in the panel.
+      expect((await screen.findAllByText('Disabled', { selector: 'span' })).length).toBe(2);
       fireEvent.click(screen.getByRole('button', { name: 'Enable Q-Track' }));
-      await vi.waitFor(() => expect(screen.queryByText('Disabled')).toBeNull());
+      await vi.waitFor(() =>
+        expect(screen.queryAllByText('Disabled', { selector: 'span' }).length).toBe(0),
+      );
       const terms = await backend.call('listTerms');
       expect(terms.find((term) => term.id === 'term-3')?.history.at(-1)?.action).toBe('enabled');
     });
 
     it('edits spelling and misheard versions', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      await pick('Kestrel API');
       fireEvent.click(await screen.findByRole('button', { name: 'Edit Kestrel API' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Correct spelling' }), {
         target: { value: 'Kestrel Gateway' },
@@ -271,13 +432,14 @@ describe('screens', () => {
         target: { value: 'castrol api\n  kessel gateway  \n\ncastrol api' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByText('Kestrel Gateway')).toBeTruthy();
+      expect(await screen.findByRole('heading', { name: 'Kestrel Gateway' })).toBeTruthy();
       const term = (await backend.call('listTerms')).find((item) => item.id === 'term-2');
       expect(term?.misheard).toEqual(['castrol api', 'kessel gateway']);
     });
 
     it('deletes a term after confirming', async () => {
       renderScreen(backend, <VocabularyScreen />);
+      await pick('Halden Depot');
       fireEvent.click(await screen.findByRole('button', { name: 'Delete Halden Depot' }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete term' }));
       await vi.waitFor(() => expect(screen.queryByText('Halden Depot')).toBeNull());
@@ -326,12 +488,77 @@ describe('screens', () => {
       }
     });
 
+    it('says on the privacy reminder switch that it still shows briefly when turned off', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const box = await screen.findByRole('checkbox', {
+        name: /Recording consent and privacy reminder/,
+      });
+      expect(box.closest('label')?.textContent).toMatch(
+        /still appears for a few seconds at the start of each recording/,
+      );
+    });
+
+    it('jumps to a settings group and follows the workspace as it scrolls', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const nav = await screen.findByRole('navigation', { name: 'Settings groups' });
+      // findBy can resolve before React runs the nav's effects; wait so its scroll listener exists.
+      await act(async () => {});
+      const buttons = within(nav).getAllByRole('button');
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        'Theme',
+        'Audio',
+        'Transcription',
+        'Models',
+        'Storage',
+        'Location',
+        'Notifications',
+      ]);
+      const theme = document.getElementById('settings-theme')!;
+      const audio = document.getElementById('settings-audio')!;
+      expect(theme.compareDocumentPosition(audio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      const workspace = document.querySelector<HTMLElement>('[data-split-content]') as HTMLElement;
+      const scrollTo = vi.fn();
+      workspace.scrollTo = scrollTo;
+      Object.defineProperties(workspace, {
+        clientHeight: { value: 500 },
+        scrollHeight: { value: 1600 },
+      });
+      const sections = workspace.querySelectorAll('section');
+      sections.forEach((section, index) => {
+        section.getBoundingClientRect = () =>
+          new DOMRect(200, index * 260 - workspace.scrollTop, 500, 260);
+      });
+
+      // jsdom has no layout, so the group list can only learn the real positions from a scroll.
+      fireEvent.scroll(workspace);
+      fireEvent.click(buttons[1]!);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 260, behavior: 'smooth' });
+      expect(buttons[0]?.getAttribute('aria-current')).toBe('true');
+
+      workspace.scrollTop = 270;
+      fireEvent.scroll(workspace);
+      expect(buttons[1]?.getAttribute('aria-current')).toBe('true');
+
+      workspace.scrollTop = 960;
+      fireEvent.scroll(workspace);
+      expect(buttons[4]?.getAttribute('aria-current')).toBe('true');
+
+      workspace.scrollTop = 1100;
+      fireEvent.scroll(workspace);
+      expect(buttons[6]?.getAttribute('aria-current')).toBe('true');
+
+      workspace.scrollTop = 0;
+      fireEvent.scroll(workspace);
+      expect(buttons[0]?.getAttribute('aria-current')).toBe('true');
+    });
+
     it('shows stored presets as unavailable without creating unsaved changes', async () => {
       const original = (await backend.call('getSettings')).audio;
       renderScreen(backend, <SettingsScreen />);
       expect(
         await screen.findByText(
-          /Audio processing profiles, noise suppression, gain, sensitivity and advanced detection/,
+          /coming in a later version\. They do not change your recordings yet\. Echo cancellation and Bypass only affect an experimental macOS path that is off by default/,
         ),
       ).toBeTruthy();
       for (const name of ['Voice Isolation', 'Studio', 'Custom']) {
@@ -545,16 +772,39 @@ describe('screens', () => {
       );
     });
 
+    it('offers 15 and 60 days in order and saves them', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const period = await screen.findByRole('combobox', { name: /Auto-delete/ });
+      expect(
+        within(period)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Never', '15 days', '30 days', '60 days', '90 days', '180 days', '1 year']);
+      for (const [value, label] of [
+        ['15d', '15 days'],
+        ['60d', '60 days'],
+      ] as const) {
+        fireEvent.change(period, { target: { value } });
+        expect(screen.getByText(new RegExp(`older than ${label}`)).textContent).toBe(
+          `The audio of meetings older than ${label} will be permanently deleted. Transcripts and summaries stay.`,
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Save and turn on' }));
+        await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect((await backend.call('getSettings')).autoDelete.period).toBe(value);
+      }
+    });
+
     it('warns under a listed state', async () => {
       renderScreen(backend, <SettingsScreen />);
-      fireEvent.change(await screen.findByRole('combobox', { name: /State where you live/ }), {
-        target: { value: 'WA' },
-      });
+      await chooseOption('Country', 'United States');
+      await chooseOption('State', 'Washington');
       expect(screen.getByText(/Washington has a biometric-privacy law/)).toBeTruthy();
     });
 
     it.each(['mock', 'hybrid'] as const)(
-      'does not expose fake model actions or library relocation in %s mode',
+      'does not expose fake model actions and offers a real library move in %s mode',
       async (mode) => {
         const source = mode === 'hybrid' ? createHybridBackend(backend, backend) : backend;
         const original = await backend.call('getSettings');
@@ -569,9 +819,10 @@ describe('screens', () => {
         expect(screen.queryByText(/Version mock-2 is available/)).toBeNull();
 
         const location = screen.getByRole('button', { name: 'Change location…' });
-        expect((location as HTMLButtonElement).disabled).toBe(true);
+        expect((location as HTMLButtonElement).disabled).toBe(false);
         expect(location.getAttribute('aria-describedby')).toBe('settings-storage-move-help');
-        expect(screen.getByText(/Moving a saved library is not available yet/)).toBeTruthy();
+        const help = screen.getByText(/Choose any folder\. Scribe copies your library there/);
+        expect(help.textContent).not.toMatch(/onedrive|dropbox|icloud|google/i);
         expect(screen.getByText(original.storageLocation)).toBeTruthy();
         expect(screen.queryByText('You have unsaved changes.')).toBeNull();
 
@@ -586,5 +837,29 @@ describe('screens', () => {
         expect(screen.getByRole('combobox', { name: 'Microphone' })).toBeTruthy();
       },
     );
+
+    it('starts a library move from Change location and shows the chosen folder', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Change location…' }));
+      expect(await screen.findByText('/Users/example/Documents/Scribe')).toBeTruthy();
+    });
+
+    it('shows why a library move failed and leaves the old folder shown', async () => {
+      const original = await backend.call('getSettings');
+      const failing = {
+        ...backend,
+        call: async (name: string, request?: unknown) => {
+          if (name === 'pickStorageLocation') {
+            throw new Error('The library cannot move while a recording is in progress.');
+          }
+          return (backend.call as (n: string, r?: unknown) => Promise<unknown>)(name, request);
+        },
+        on: backend.on.bind(backend),
+      } as unknown as typeof backend;
+      renderScreen(failing, <SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Change location…' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/recording is in progress/);
+      expect(screen.getByText(original.storageLocation)).toBeTruthy();
+    });
   });
 });

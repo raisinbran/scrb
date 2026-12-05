@@ -12,12 +12,16 @@ import type {
   AppInfo,
   PauseSpansChanged,
   AppSettings,
+  PerformanceCheckSummary,
   AudioCheckStatus,
   DeleteResult,
   DeviceChange,
   ExportFinished,
   ExportId,
   ExportRequest,
+  AudioExportRequest,
+  AudioExportResult,
+  AudioExportProgress,
   ImportCancelled,
   ImportFailed,
   ImportFinished,
@@ -49,6 +53,8 @@ import type {
   RecordingState,
   SearchResult,
   SettingsPatch,
+  LibraryRecovery,
+  LibraryRecoveryAction,
   SetupStatus,
   SourceSelection,
   SpeakerId,
@@ -120,7 +126,14 @@ export interface BackendCalls {
   };
   getUndoState: { request: { meetingId: MeetingId }; response: UndoState };
   applyCorrection: {
-    request: { meetingId: MeetingId; range: WordRange; text: string; remember: boolean };
+    request: {
+      meetingId: MeetingId;
+      range: WordRange;
+      text: string;
+      remember: boolean;
+      /** Also corrects every other identical wording in this transcript, as one undo step. */
+      applyToAll?: boolean;
+    };
     response: UndoState;
   };
   reassignSpeaker: {
@@ -132,6 +145,12 @@ export interface BackendCalls {
   seekAudio: { request: { meetingId: MeetingId; positionMs: number }; response: void };
   /** @addition */
   pauseAudio: { request: { meetingId: MeetingId }; response: void };
+  /**
+   * @addition
+   * Speed of the playback clock, from 0.25 to 2 (1 is normal). Applies to the playing meeting and
+   * to later `seekAudio` calls until changed. The position events stay in recording time.
+   */
+  setPlaybackRate: { request: { meetingId: MeetingId; rate: number }; response: void };
   /**
    * @addition
    * Short-lived `scribe-media:` URLs for at most one sealed chunk per track at or after
@@ -225,6 +244,12 @@ export interface BackendCalls {
   exportMeeting: { request: ExportRequest; response: { exportId: ExportId } };
   /** Shows the file this run saved for `exportId` in the system file manager. Unknown id gives `notFound`. */
   revealExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Saves the meeting's original audio as WAV files in a folder the user picks. Resolves when finished. */
+  exportAudio: { request: AudioExportRequest; response: AudioExportResult };
+  /** @addition Stops the audio export with this id; saves nothing. Unknown or finished id does nothing. */
+  cancelAudioExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Shows the first file the audio export saved in the system file manager. Unknown id gives `notFound`. */
+  revealAudioExport: { request: { exportId: ExportId }; response: void };
 
   // Settings
   getPrivacyJurisdictions: { request: void; response: { countries: string[]; usStates: string[] } };
@@ -236,12 +261,22 @@ export interface BackendCalls {
   updateSettings: { request: SettingsPatch; response: AppSettings };
   /** @addition */
   pickStorageLocation: { request: void; response: AppSettings };
+  /** @addition The last computer benchmark result for this PC, or null when none is current. */
+  getPerformanceCheck: { request: void; response: PerformanceCheckSummary | null };
+  /** @addition Times this PC and saves the result. Refused with `conflict` while recording, processing or importing. */
+  runPerformanceCheck: { request: void; response: PerformanceCheckSummary };
+  /** @addition Stops a running benchmark; saves nothing. */
+  cancelPerformanceCheck: { request: void; response: void };
   checkModelUpdates: { request: void; response: ModelUpdate[] };
   /** @addition */
   installModelUpdate: { request: { role: ModelRole }; response: void };
   revertModel: { request: { role: ModelRole }; response: void };
 
   // Setup
+  /** @addition The blocked-start recovery, or null in a normal run. */
+  getLibraryRecovery: { request: void; response: LibraryRecovery | null };
+  /** @addition `switchToEarlier` verifies the earlier library, points the app at it and restarts; `tryAgain` restarts; `openEarlierFolder` shows it in the file manager. Nothing is deleted. Refused with `conflict` when there is no recovery or the earlier library does not verify. */
+  resolveLibraryRecovery: { request: { action: LibraryRecoveryAction }; response: void };
   /** @addition */
   getSetupStatus: { request: void; response: SetupStatus };
   /** @addition */
@@ -299,6 +334,8 @@ export interface BackendEvents {
 
   // Library
   exportFinished: ExportFinished;
+  /** @addition */
+  audioExportProgress: AudioExportProgress;
   meetingChanged: MeetingListItem;
 
   // Settings
@@ -387,6 +424,7 @@ const CALL_TABLE: Record<CallName, true> = {
   redo: true,
   seekAudio: true,
   pauseAudio: true,
+  setPlaybackRate: true,
   getPlaybackMedia: true,
   listProfiles: true,
   getProfileClips: true,
@@ -420,15 +458,23 @@ const CALL_TABLE: Record<CallName, true> = {
   openMeetingFolder: true,
   exportMeeting: true,
   revealExport: true,
+  exportAudio: true,
+  cancelAudioExport: true,
+  revealAudioExport: true,
   getPrivacyJurisdictions: true,
   getSharedLibraryNotice: true,
   dismissSharedLibraryNotice: true,
   getSettings: true,
   updateSettings: true,
   pickStorageLocation: true,
+  getPerformanceCheck: true,
+  runPerformanceCheck: true,
+  cancelPerformanceCheck: true,
   checkModelUpdates: true,
   installModelUpdate: true,
   revertModel: true,
+  getLibraryRecovery: true,
+  resolveLibraryRecovery: true,
   getSetupStatus: true,
   startModelDownload: true,
   cancelModelDownload: true,
@@ -458,6 +504,7 @@ const EVENT_TABLE: Record<EventName, true> = {
   summaryProgress: true,
   summaryOutdated: true,
   exportFinished: true,
+  audioExportProgress: true,
   meetingChanged: true,
   modelDownloadProgress: true,
   miniWindowHiddenChanged: true,

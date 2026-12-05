@@ -81,11 +81,12 @@ export class SherpaWorker {
   async embedSpans(
     wavPath: string,
     spans: { start: number; end: number }[],
+    onProgress?: (fraction: number) => void,
   ): Promise<(number[] | null)[]> {
     if (spans.length === 0) return [];
     const rows = spans.map((s) => `${s.start.toFixed(3)} ${s.end.toFixed(3)}\n`).join('');
     this.send(`embed ${spans.length} ${wavPath}\n${rows}`);
-    return (await this.reply()).vectors ?? [];
+    return (await this.reply(onProgress)).vectors ?? [];
   }
 
   async diarizeWindow(samples: Float32Array): Promise<RawSegment[]> {

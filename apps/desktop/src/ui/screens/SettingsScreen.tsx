@@ -1,3 +1,9 @@
+import {
+  NOTIFICATION_CATEGORIES,
+  setNotificationEnabled,
+  useNotificationEnabled,
+  type NotificationCategory,
+} from '../lib/notification-prefs.ts';
 import { cachedSources, fetchSources, forgetSources, sourcesNow } from '../lib/sources-cache.ts';
 import { useEffect, useState } from 'react';
 import type {
@@ -20,9 +26,12 @@ import { readStored, writeStored } from '../lib/stored-value.ts';
 import { useAction } from '../lib/use-action.ts';
 import { useBackendData } from '../lib/use-backend-data.ts';
 import { useTheme } from '../theme/ThemeProvider.tsx';
-import { DataView, Screen } from './Screen.tsx';
+import { DataView } from './Screen.tsx';
 import { AudioSection } from './settings/AudioSection.tsx';
 import { ModelsSection } from './settings/ModelsSection.tsx';
+import { PerformanceCheckRow, usePerformanceCheck } from './settings/PerformanceCheck.tsx';
+import { SplitLayout } from './SplitLayout.tsx';
+import { SettingsNav, type SettingsGroup } from './settings/SettingsNav.tsx';
 import styles from './SettingsScreen.module.css';
 
 const load = (backend: Backend) =>
@@ -52,7 +61,9 @@ const LENGTH_OPTIONS: { value: SummaryLength; label: string }[] = [
 
 const PERIOD_OPTIONS: { value: AutoDeletePeriod; label: string }[] = [
   { value: 'never', label: 'Never' },
+  { value: '15d', label: '15 days' },
   { value: '30d', label: '30 days' },
+  { value: '60d', label: '60 days' },
   { value: '90d', label: '90 days' },
   { value: '180d', label: '180 days' },
   { value: '1y', label: '1 year' },
@@ -63,9 +74,24 @@ const SCOPE_OPTIONS: { value: AutoDeleteScope; label: string }[] = [
   { value: 'wholeMeeting', label: 'Whole meeting' },
 ];
 
+const GROUPS: SettingsGroup[] = [
+  { id: 'settings-theme', label: 'Theme' },
+  { id: 'settings-audio', label: 'Audio' },
+  { id: 'settings-transcription', label: 'Transcription' },
+  { id: 'settings-models', label: 'Models' },
+  { id: 'settings-storage', label: 'Storage' },
+  { id: 'settings-location', label: 'Location' },
+  { id: 'settings-notifications', label: 'Notifications' },
+];
+
 type Draft = Pick<
   AppSettings,
-  'audio' | 'transcriptionQuality' | 'summaryDefaultLength' | 'autoDelete' | 'location'
+  | 'audio'
+  | 'transcriptionQuality'
+  | 'summaryDefaultLength'
+  | 'autoDelete'
+  | 'location'
+  | 'voiceProfiles'
 >;
 
 const draftOf = ({
@@ -74,12 +100,14 @@ const draftOf = ({
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 }: AppSettings): Draft => ({
   audio,
   transcriptionQuality,
   summaryDefaultLength,
   autoDelete,
   location,
+  voiceProfiles,
 });
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
@@ -122,6 +150,41 @@ function Select<T extends string>({
   );
 }
 
+function NotificationRow({
+  id,
+  label,
+  description,
+}: {
+  id: NotificationCategory;
+  label: string;
+  description: string;
+}) {
+  const enabled = useNotificationEnabled(id);
+  return (
+    <label className={styles.check}>
+      <input
+        type="checkbox"
+        checked={enabled}
+        onChange={(event) => setNotificationEnabled(id, event.target.checked)}
+      />
+      <span>
+        {label}
+        <span className={styles.help}>{description}</span>
+      </span>
+    </label>
+  );
+}
+
+function NotificationToggles() {
+  return (
+    <div className={styles.notifyList}>
+      {NOTIFICATION_CATEGORIES.map((category) => (
+        <NotificationRow key={category.id} {...category} />
+      ))}
+    </div>
+  );
+}
+
 function SettingsForm({
   initial,
   devices,
@@ -134,10 +197,12 @@ function SettingsForm({
   const backend = useBackend();
   const { theme, setTheme } = useTheme();
   const [saved, setSaved] = useState(draftOf(initial));
-  const storageLocation = initial.storageLocation;
+  const [storageLocation, setStorageLocation] = useState(initial.storageLocation);
+  const move = useAction();
   const [draft, setDraft] = useState(() => readStored<Draft>(DRAFT_KEY) ?? draftOf(initial));
   const [confirming, setConfirming] = useState(false);
   const { busy, error, run } = useAction();
+  const check = usePerformanceCheck();
   const dirty = !sameDraft(draft, saved);
 
   const change = (patch: Partial<Draft>) => {
@@ -170,7 +235,27 @@ function SettingsForm({
   };
 
   return (
-    <>
+    <div className={styles.groups}>
+      <section className={styles.section} role="group" aria-labelledby="settings-theme">
+        <h2 id="settings-theme" className={styles.legend}>
+          Theme
+        </h2>
+        <div className={styles.themeOptions}>
+          {THEME_OPTIONS.map((option) => (
+            <label key={option.value} className={styles.option}>
+              <input
+                type="radio"
+                name="theme"
+                value={option.value}
+                checked={theme === option.value}
+                onChange={() => setTheme(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      </section>
+
       <AudioSection audio={draft.audio} devices={devices} apps={apps} onChange={changeAudio} />
 
       <section className={styles.section} aria-labelledby="settings-transcription">
@@ -181,7 +266,11 @@ function SettingsForm({
           <Select
             label="Performance"
             value={draft.transcriptionQuality}
-            options={QUALITY_OPTIONS}
+            options={QUALITY_OPTIONS.map((option) =>
+              check.summary?.recommendedQuality === option.value
+                ? { ...option, label: `${option.label} (Recommended for this PC)` }
+                : option,
+            )}
             onChange={(transcriptionQuality) => change({ transcriptionQuality })}
           />
           <Select
@@ -195,6 +284,21 @@ function SettingsForm({
           Fast turns live text off: the text appears after Stop. A change applies to the next
           recording. The final transcript is not affected by live text.
         </p>
+        <PerformanceCheckRow check={check} />
+        <label className={`${styles.check} ${styles.afterHelp}`}>
+          <input
+            type="checkbox"
+            checked={draft.voiceProfiles}
+            onChange={(event) => change({ voiceProfiles: event.target.checked })}
+          />
+          <span>
+            Recognize speakers across meetings
+            <span className={styles.help}>
+              Learns each voice from new recordings so the Speakers page can name them. Turning it
+              off keeps the voices already learned.
+            </span>
+          </span>
+        </label>
       </section>
 
       <ModelsSection />
@@ -205,13 +309,29 @@ function SettingsForm({
         </h2>
         <div className={styles.inline}>
           <span className={styles.path}>{storageLocation}</span>
-          <Button disabled aria-describedby="settings-storage-move-help">
+          <Button
+            disabled={move.busy}
+            aria-describedby="settings-storage-move-help"
+            onClick={() =>
+              void move.run(async () => {
+                const settings = await backend.call('pickStorageLocation');
+                setStorageLocation(settings.storageLocation);
+              })
+            }
+          >
             Change location…
           </Button>
         </div>
         <p id="settings-storage-move-help" className={styles.help}>
-          Moving a saved library is not available yet. Your existing storage location is unchanged.
+          {move.busy
+            ? 'Working on your library. Scribe asks you to confirm, copies it, checks the copy, then restarts.'
+            : 'Choose any folder. Scribe copies your library there, checks the copy, then restarts. The current folder is kept until you remove it yourself.'}
         </p>
+        {move.error && (
+          <p role="alert" className={styles.error}>
+            {move.error}
+          </p>
+        )}
         <div className={styles.fields}>
           <Select
             label="Auto-delete meetings after"
@@ -236,31 +356,33 @@ function SettingsForm({
         <h2 id="settings-location" className={styles.legend}>
           Location for the privacy banner
         </h2>
-        <LocationField value={draft.location} onChange={(location) => change({ location })} />
+        <LocationField
+          value={draft.location}
+          idleNote="Some places have laws about voice data. Scribe builds voice profiles, and this answer decides whether a privacy banner shows when you record."
+          onChange={(location) => change({ location })}
+        />
       </section>
 
-      <fieldset className={styles.section}>
-        <legend className={styles.legend}>Theme</legend>
-        {THEME_OPTIONS.map((option) => (
-          <label key={option.value} className={styles.option}>
-            <input
-              type="radio"
-              name="theme"
-              value={option.value}
-              checked={theme === option.value}
-              onChange={() => setTheme(option.value)}
-            />
-            {option.label}
-          </label>
-        ))}
-      </fieldset>
+      <section className={styles.section} aria-labelledby="settings-notifications">
+        <h2 id="settings-notifications" className={styles.legend}>
+          Notifications
+        </h2>
+        <p className={styles.help}>
+          Choose which banners appear. A change applies at once and is not part of Save.
+        </p>
+        <NotificationToggles />
+        <p className={styles.help}>
+          Errors and anything that affects recording or the safety of your data, such as storage,
+          permissions and failures, always show.
+        </p>
+      </section>
 
       {error && (
         <p role="alert" className={styles.error}>
           {error}
         </p>
       )}
-      <div className={styles.saveDock}>
+      <div className={styles.saveDock} data-open={dirty}>
         {dirty && (
           <div className={styles.saveBar} role="status">
             <span>You have unsaved changes.</span>
@@ -286,7 +408,7 @@ function SettingsForm({
           <p>{autoDeleteSentence(draft.autoDelete)} This cannot be undone.</p>
         </ActionDialog>
       )}
-    </>
+    </div>
   );
 }
 
@@ -317,12 +439,15 @@ export function SettingsScreen() {
     [backend, reload],
   );
   return (
-    <Screen title="Settings">
+    <SplitLayout
+      title="Settings"
+      list={state.status === 'ready' ? <SettingsNav groups={GROUPS} /> : null}
+    >
       <DataView state={state}>
         {([settings, devices, apps]) => (
           <SettingsForm initial={settings} devices={devices} apps={apps} />
         )}
       </DataView>
-    </Screen>
+    </SplitLayout>
   );
 }

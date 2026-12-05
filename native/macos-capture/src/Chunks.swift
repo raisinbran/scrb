@@ -122,6 +122,40 @@ final class OggOpusFile {
     }
 }
 
+/// Places chunks on the device sample clock. The host clock and the device clock differ by a few ppm, so a rollover
+/// chunk stamped from the host clock lands a few tens of microseconds off the previous chunk's end, and the steps add
+/// up over hours. While the device clock is continuous, a rollover chunk starts where the device's own frame count puts
+/// it, measured from the last anchor, so audio the device delivered without a skip leaves no step. Every other opening
+/// (start, pause, resume, device change, discontinuity, permission) anchors again on the host clock, as before. A skip
+/// of 2 ms or more splits the chunk upstream, and a smaller skip inside a chunk is still in the sample count, so a real
+/// loss stays a visible gap. Only the logged start changes; samples and their order are untouched.
+struct ChunkClock {
+    /// Beyond this distance from the host clock the anchor is not trusted and the host stamp is used again.
+    static let maxOffsetNs: Int64 = 1_000_000_000
+    private var anchorNs: Int64 = 0
+    private var anchorSample = 0.0
+    private var anchorRate = 0.0
+    private var anchored = false
+
+    mutating func reset() { anchored = false }
+
+    mutating func start(hostNs: Int64, sampleTime: Double?, rate: Double, continuous: Bool) -> Int64 {
+        if continuous, anchored, let sampleTime, rate == anchorRate {
+            let derived = anchorNs + Int64(((sampleTime - anchorSample) / rate * 1e9).rounded())
+            if abs(derived - hostNs) <= ChunkClock.maxOffsetNs { return derived }
+        }
+        if let sampleTime {
+            anchorNs = hostNs
+            anchorSample = sampleTime
+            anchorRate = rate
+            anchored = true
+        } else {
+            anchored = false
+        }
+        return hostNs
+    }
+}
+
 /// Writes one track's chunks and its `chunks.log`. See docs/plans/crash-safe-chunks.md.
 final class ChunkWriter {
     private let directory: String
@@ -132,6 +166,22 @@ final class ChunkWriter {
     private var startNs: Int64 = 0
     private var name = ""
     private var chunkRate = 0
+    // Clock evidence for the chunk log; counters only, never touches audio.
+    private var hostStartNs: Int64 = 0
+    private var devFrames: UInt64 = 0
+    private var droppedBefore: UInt64 = 0
+    private var droppedAfter: UInt64 = 0
+    // Device sample-clock evidence; nil sampleStart means at least one slot had no valid sample time.
+    private var devRate = 0.0
+    private var sampleStart: Double?
+    private var sampleEnd = 0.0
+    private var sampleSkips = 0
+    private var skippedFrames = 0.0
+    private var hostEndNs: Int64 = 0
+    private var hostStepMaxNs: Int64 = 0
+    private var rateScalar = 0.0
+    private var missing = ""
+    private var lastEndNs: Int64?
 
     init?(directory: String) {
         self.directory = directory
@@ -163,6 +213,19 @@ final class ChunkWriter {
             name = String(format: "%06d.opus", sequence)
         }
         self.startNs = startNs
+        hostStartNs = 0
+        devFrames = 0
+        droppedBefore = 0
+        droppedAfter = 0
+        devRate = 0
+        sampleStart = nil
+        sampleEnd = 0
+        sampleSkips = 0
+        skippedFrames = 0
+        hostEndNs = 0
+        hostStepMaxNs = 0
+        rateScalar = 0
+        missing = ""
         openReason = reason
         chunkRate = rate
         file = OggOpusFile(path: "\(directory)/\(name).part", rate: rate,
@@ -173,6 +236,41 @@ final class ChunkWriter {
 
     func write(_ samples: UnsafeBufferPointer<Int16>) { file?.write(samples) }
 
+    /// One ring slot has been handed to this chunk: host time is mach ticks converted to ns. sampleTime is the
+    /// device clock's frame number for the slot's first frame, nil when the device gave none.
+    func noteSlot(hostNs: Int64, deviceFrames: UInt64, droppedBefore before: UInt64, rate: Double,
+                  sampleTime: Double?, rateScalar scalar: Double) {
+        if devFrames == 0 {
+            hostStartNs = hostNs
+            droppedBefore = before
+            devRate = rate
+            sampleStart = sampleTime
+        } else {
+            hostStepMaxNs = max(hostStepMaxNs, abs(hostNs - hostEndNs))
+            if let sampleTime, sampleStart != nil {
+                if sampleTime != sampleEnd {
+                    sampleSkips += 1
+                    skippedFrames += sampleTime - sampleEnd
+                }
+            } else {
+                sampleStart = nil
+            }
+        }
+        if let sampleTime { sampleEnd = sampleTime + Double(deviceFrames) }
+        if scalar > 0 { rateScalar = scalar }
+        hostEndNs = hostNs + Int64(Double(deviceFrames) * 1e9 / rate)
+        devFrames += deviceFrames
+        droppedAfter = before
+    }
+
+    /// The device clock skipped `frames` frames before this chunk. The span is measured against the previous
+    /// chunk's logged end, as the long-run verifier measures it; with no earlier chunk nothing is marked.
+    func markMissing(cause: String, frames: Double) {
+        guard let lastEndNs else { return }
+        let ms = Double(startNs - lastEndNs) / 1e6
+        missing = ",\"missingCause\":\"\(cause)\",\"missingBeforeMs\":\(ms),\"missingFrames\":\(frames)"
+    }
+
     /// False leaves the chunk unlogged, and a `.part` for recovery if it never finished.
     func close(reason: String) -> Bool {
         guard let file else { return true }
@@ -181,6 +279,7 @@ final class ChunkWriter {
         self.file = nil
         guard saved, rename("\(directory)/\(name).part", "\(directory)/\(name)") == 0 else {
             sequence += 1
+            lastEndNs = nil
             return false
         }
         let folder = Darwin.open(directory, O_RDONLY)
@@ -188,7 +287,14 @@ final class ChunkWriter {
         Darwin.close(folder)
         let endNs = startNs + Int64(Double(frames) * 1e9 / Double(chunkRate))
         let line = "{\"file\":\"\(name)\",\"seq\":\(sequence),\"startNs\":\(startNs),\"endNs\":\(endNs),"
-            + "\"frames\":\(frames),\"rate\":\(chunkRate),\"openReason\":\"\(openReason)\",\"closeReason\":\"\(reason)\"}\n"
+            + "\"frames\":\(frames),\"rate\":\(chunkRate),\"openReason\":\"\(openReason)\",\"closeReason\":\"\(reason)\","
+            + "\"hostStartNs\":\(hostStartNs),\"devFrames\":\(devFrames),"
+            + "\"droppedBefore\":\(droppedBefore),\"droppedAfter\":\(droppedAfter),\"devRate\":\(devRate),"
+            + "\"sampleStart\":\(sampleStart.map { "\($0)" } ?? "null"),"
+            + "\"sampleEnd\":\(sampleStart == nil ? "null" : "\(sampleEnd)"),"
+            + "\"sampleSkips\":\(sampleSkips),\"skippedFrames\":\(skippedFrames),"
+            + "\"hostStepMaxNs\":\(hostStepMaxNs),\"rateScalar\":\(rateScalar)\(missing)}\n"
+        lastEndNs = endNs
         let logged = fputs(line, log) >= 0 && fflush(log) == 0 && syncToDisk(fileno(log))
         sequence += 1
         return logged

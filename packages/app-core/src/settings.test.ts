@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isValidRequest } from '@scrb/contracts';
 import type { AutoDeleteSettings } from '@scrb/storage';
 import { createSettingsHandlers, type SettingsBackingStore } from './settings.ts';
 
@@ -45,6 +46,25 @@ describe('settings handlers', () => {
     expect(reopened.transcriptFontPx).toBe(18);
   });
 
+  it('turns voice profiles on by default and keeps an off choice', () => {
+    const store = memoryStore();
+    expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(true);
+    createSettingsHandlers(store, '/lib').updateSettings({ voiceProfiles: false });
+    expect(createSettingsHandlers(store, '/lib').getSettings().voiceProfiles).toBe(false);
+  });
+
+  it('reads voice profiles as on from a saved settings blob without that key', () => {
+    const settings = createSettingsHandlers(
+      memoryStore({ 'app.settings': { theme: 'dark' } }),
+      '/lib',
+    ).getSettings();
+    expect(settings.voiceProfiles).toBe(true);
+  });
+
+  it('rejects a non-boolean voiceProfiles patch', () => {
+    expect(isValidRequest('updateSettings', { voiceProfiles: 'on' })).toBe(false);
+  });
+
   it('merges nested groups without losing their other values', () => {
     const { updateSettings } = createSettingsHandlers(memoryStore(), '/lib');
     updateSettings({ audio: { echoCancellation: false } });
@@ -63,6 +83,37 @@ describe('settings handlers', () => {
     expect(settings.autoDelete).toEqual({ period: '90d', scope: 'wholeMeeting' });
     expect(store.getAutoDelete()).toEqual({ period: '90d', scope: 'meeting' });
   });
+
+  it.each([
+    ['never', 'audioOnly', 'audio'],
+    ['never', 'wholeMeeting', 'meeting'],
+    ['15d', 'audioOnly', 'audio'],
+    ['15d', 'wholeMeeting', 'meeting'],
+    ['30d', 'audioOnly', 'audio'],
+    ['30d', 'wholeMeeting', 'meeting'],
+    ['60d', 'audioOnly', 'audio'],
+    ['60d', 'wholeMeeting', 'meeting'],
+    ['90d', 'audioOnly', 'audio'],
+    ['90d', 'wholeMeeting', 'meeting'],
+    ['180d', 'audioOnly', 'audio'],
+    ['180d', 'wholeMeeting', 'meeting'],
+    ['1y', 'audioOnly', 'audio'],
+    ['1y', 'wholeMeeting', 'meeting'],
+  ] as const)(
+    'round-trips auto-delete %s / %s through the backend setting (%s)',
+    (period, scope, storedScope) => {
+      const store = memoryStore();
+      const handlers = createSettingsHandlers(store, '/lib');
+      const updated = handlers.updateSettings({ autoDelete: { period, scope } });
+
+      expect(updated.autoDelete).toEqual({ period, scope });
+      expect(store.getAutoDelete()).toEqual({ period, scope: storedScope });
+      expect(createSettingsHandlers(store, '/lib').getSettings().autoDelete).toEqual({
+        period,
+        scope,
+      });
+    },
+  );
 
   it('never moves the library through a settings change', () => {
     const { updateSettings } = createSettingsHandlers(memoryStore(), '/lib');

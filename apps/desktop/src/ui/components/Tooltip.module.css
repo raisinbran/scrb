@@ -11,17 +11,19 @@
   line-height: 1.3;
   color: var(--color-text);
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-control);
+  filter: var(--shadow-banner-drop);
   white-space: pre-line;
   pointer-events: none;
-  transform: translateX(-50%);
   visibility: hidden;
   opacity: 0;
   transition:
     opacity 80ms ease-out,
     visibility 0s linear 80ms;
+}
+
+.tip[data-interactive][data-open] {
+  pointer-events: auto;
 }
 
 .tip[data-open] {
@@ -35,4 +37,46 @@
   .tip[data-open] {
     transition: none;
   }
+}
+
+/* A short pointer with a softly rounded tip (about half the bubble's corner radius) in the bubble's fill, centred on the control; one shadow wraps both. */
+.arrow {
+  position: absolute;
+  background: var(--color-surface-raised);
+}
+
+.tip[data-side='below'] .arrow,
+.tip[data-side='above'] .arrow {
+  left: var(--arrow-pos);
+  width: 12px;
+  height: 6px;
+  transform: translateX(-50%);
+}
+
+.tip[data-side='below'] .arrow {
+  top: -5px;
+  clip-path: path('M0 6 L3.88 2.12 Q6 0 8.12 2.12 L12 6 Z');
+}
+
+.tip[data-side='above'] .arrow {
+  bottom: -5px;
+  clip-path: path('M0 0 L3.88 3.88 Q6 6 8.12 3.88 L12 0 Z');
+}
+
+.tip[data-side='left'] .arrow,
+.tip[data-side='right'] .arrow {
+  top: var(--arrow-pos);
+  width: 6px;
+  height: 12px;
+  transform: translateY(-50%);
+}
+
+.tip[data-side='right'] .arrow {
+  left: -5px;
+  clip-path: path('M6 0 L2.12 3.88 Q0 6 2.12 8.12 L6 12 Z');
+}
+
+.tip[data-side='left'] .arrow {
+  right: -5px;
+  clip-path: path('M0 0 L3.88 3.88 Q6 6 3.88 8.12 L0 12 Z');
 }

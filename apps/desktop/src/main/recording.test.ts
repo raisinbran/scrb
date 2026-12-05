@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Library } from '@scrb/storage';
+import { DEFAULT_JURISDICTIONS, needsPrivacyBanner } from '@scrb/app-core';
 import type { FinalPassQueue } from '@scrb/app-core';
 import { RecordingController, recoverInterrupted } from './recording.ts';
 import type { LiveSetup } from './live-feed.ts';
@@ -397,11 +398,14 @@ describe('Start while the previous recording is finishing', () => {
     const last = () =>
       emit.mock.calls.filter(([name]) => name === 'recordingHealth').at(-1)?.[1] as {
         level: string;
-        warnings: { kind: string; track?: string }[];
+        warnings: { kind: string; track?: string; message: string }[];
       };
     send({ type: 'permissionLost', track: 'microphone' });
     send({ type: 'permissionLost', track: 'microphone' });
     expect(last().warnings).toHaveLength(1);
+    expect(last().warnings[0]?.message).toBe(
+      "Microphone access was lost. Check your operating system's microphone privacy settings.",
+    );
     expect(last().level).toBe('warning');
 
     // A reopen while blocked must not clear it.
@@ -632,6 +636,20 @@ describe('Changing sources during a recording', () => {
     await controller.shutdown();
   });
 
+  it('passes followApp for Teams and omits it for ordinary apps', async () => {
+    const { controller, save, select } = await recording('win32');
+    resolved({ source: [70], followApp: 'ms-teams.exe' });
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, meetingAppId: 'ms-teams.exe' });
+    expect(fake.switchSource).toHaveBeenCalledWith({ source: [70], followApp: 'ms-teams.exe' });
+    resolved({ source: [50] });
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, meetingAppId: 'app.new' });
+    expect(fake.switchSource).toHaveBeenLastCalledWith({ source: [50] });
+    expect(save).toHaveBeenLastCalledWith({ ...saved, meetingAppId: 'app.new' });
+    await controller.shutdown();
+  });
+
   it('does not save and says so when the helper rolls back', async () => {
     const { controller, save, emit, select } = await recording();
     resolved({});
@@ -684,13 +702,13 @@ describe('Changing sources during a recording', () => {
     await controller.shutdown();
   });
 
-  it('refuses on Windows', async () => {
+  it('switches on Windows', async () => {
     const { controller, save, select } = await recording('win32');
-    await expect(select({ ...saved, micDeviceId: 'mic-new' })).rejects.toThrow(
-      'Stop the recording',
-    );
-    expect(fake.switchSource).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
+    resolved({});
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await select({ ...saved, micDeviceId: 'mic-new' });
+    expect(fake.switchSource).toHaveBeenCalledWith({ mic: 'mic-new' });
+    expect(save).toHaveBeenCalled();
     await controller.shutdown();
   });
 
@@ -744,6 +762,108 @@ describe('Windows desktop live helper launch', () => {
       args: ['--live-pipe', 'invented-pipe-2'],
       hasLiveDescriptor: false,
     });
+    await controller.shutdown();
+  });
+});
+
+describe('Privacy banner flag per recording (Gate 4)', () => {
+  const sources = {
+    read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }),
+    save: vi.fn(),
+  };
+  const flagOf = (emit: ReturnType<typeof vi.fn>) =>
+    emit.mock.calls
+      .filter(([name]) => name === 'recordingStateChanged')
+      .map(([, state]) => (state as { privacyBannerRequired: boolean }).privacyBannerRequired);
+
+  it('asks the location rule at every new recording, so a changed location applies to the next one', async () => {
+    const emit = vi.fn();
+    let location = { country: 'US', usState: 'IL' as string | null };
+    const rule = vi.fn(async () => needsPrivacyBanner(location, DEFAULT_JURISDICTIONS, null));
+    const controller = new RecordingController(
+      libraryStub() as unknown as Library,
+      'capture-helper',
+      emit,
+      sources,
+      null,
+      rule,
+    );
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: NS_PER_MS });
+    const run = async () => {
+      // The previous recording may still be sealing; Start is refused until it is done.
+      await vi.waitFor(async () => {
+        await controller.handlers.startRecording!({});
+      });
+      const snapshot = (await controller.handlers.getRecordingSnapshot!(undefined)) as {
+        state: { privacyBannerRequired: boolean; meetingId: string };
+      };
+      fake.sessions.at(-1)!.end('stopped');
+      return snapshot.state;
+    };
+    const first = await run();
+    expect(first.privacyBannerRequired).toBe(true);
+    // A listed state, three recordings in a row: the flag is set on each, not just the first.
+    const second = await run();
+    expect(second.privacyBannerRequired).toBe(true);
+    expect(second.meetingId).not.toBe(first.meetingId);
+    // The owner moves to an unlisted state: the next recording has no banner.
+    location = { country: 'US', usState: 'NY' };
+    expect((await run()).privacyBannerRequired).toBe(false);
+    // And back to a listed one: the banner returns.
+    location = { country: 'US', usState: 'WA' };
+    expect((await run()).privacyBannerRequired).toBe(true);
+    expect(rule).toHaveBeenCalledTimes(4);
+    expect(flagOf(emit)).not.toContain(undefined);
+    await controller.shutdown();
+  });
+
+  it('shows the banner when the rule cannot be read, rather than hiding it', async () => {
+    const controller = new RecordingController(
+      libraryStub() as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      sources,
+      null,
+      async () => {
+        throw new Error('unreadable rules file');
+      },
+    );
+    await controller.handlers.startRecording!({});
+    const snapshot = (await controller.handlers.getRecordingSnapshot!(undefined)) as {
+      state: { privacyBannerRequired: boolean };
+    };
+    expect(snapshot.state.privacyBannerRequired).toBe(true);
+    await controller.shutdown();
+  });
+});
+
+describe('voice profile setting for new recordings', () => {
+  it.each([true, false])('stores the current setting (%s) on the live meeting', async (enabled) => {
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: 0 });
+    const library = libraryStub();
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      () => enabled,
+    );
+
+    await controller.handlers.startRecording!({ title: 'Invented call' });
+
+    expect(library.createMeeting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Invented call',
+        source: 'recorded',
+        status: 'recording',
+        buildVoiceProfiles: enabled,
+      }),
+    );
     await controller.shutdown();
   });
 });

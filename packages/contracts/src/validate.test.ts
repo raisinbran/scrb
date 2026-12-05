@@ -79,6 +79,9 @@ describe('isValidRequest', () => {
         remember: false,
       }),
     ).toBe(true);
+    const base = { meetingId: 'm-1', range, text: 'Alstom', remember: false };
+    expect(isValidRequest('applyCorrection', { ...base, applyToAll: true })).toBe(true);
+    expect(isValidRequest('applyCorrection', { ...base, applyToAll: 'yes' })).toBe(false);
     expect(
       isValidRequest('reassignSpeaker', { meetingId: 'm-1', range, speakerId: 'speaker-1' }),
     ).toBe(true);
@@ -177,6 +180,10 @@ describe('isValidRequest', () => {
   it('checks partial settings against allowed values', () => {
     expect(isValidRequest('updateSettings', { audio: { echoCancellation: true } })).toBe(true);
     expect(isValidRequest('updateSettings', { theme: 'neon' })).toBe(false);
+    for (const period of ['15d', '30d', '60d', '90d', '180d', '1y', 'never'])
+      expect(isValidRequest('updateSettings', { autoDelete: { period } }), period).toBe(true);
+    for (const period of ['7d', '45d', '2y', ''])
+      expect(isValidRequest('updateSettings', { autoDelete: { period } }), period).toBe(false);
     expect(isValidRequest('updateSettings', { audio: { inputSensitivityDb: 'auto' } })).toBe(true);
     expect(isValidRequest('updateSettings', { audio: { inputSensitivityDb: 5 } })).toBe(false);
   });
@@ -327,5 +334,11 @@ describe('isValidRequest', () => {
         request('openQuestion', { id: 'q', question: 'Why?', sourceMs: null, ...evidence }),
       ),
     ).toBe(true);
+  });
+
+  it('accepts playback rates from 0.25 to 2 and refuses the rest', () => {
+    const request = (rate: number) => isValidRequest('setPlaybackRate', { meetingId: 'one', rate });
+    for (const rate of [0.25, 1, 2]) expect(request(rate)).toBe(true);
+    for (const rate of [0.24, 2.01, Number.NaN, Infinity]) expect(request(rate)).toBe(false);
   });
 });

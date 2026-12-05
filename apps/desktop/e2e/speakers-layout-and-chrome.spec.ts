@@ -40,62 +40,66 @@ async function openMockApp(userData: string) {
   return { app, page };
 }
 
-async function inspectNoHorizontalOverflow(page: Page, width: number) {
+async function inspectSplit(page: Page, width: number) {
   const result = await page.evaluate(() => {
-    const columns = document.querySelector<HTMLElement>('[data-testid="speakers-columns"]');
-    const left = document.querySelector<HTMLElement>('[data-testid="voice-profile-column"]');
-    const right = document.querySelector<HTMLElement>('[data-testid="meeting-speakers-column"]');
-    const workspace = document.querySelector<HTMLElement>('main');
-    if (!columns || !left || !right || !workspace) return null;
-    const box = (element: HTMLElement) => {
+    const split = document.querySelector<HTMLElement>('[data-split]');
+    const content = document.querySelector<HTMLElement>('[data-split-content]');
+    if (!split || !content) return null;
+    const column = split.firstElementChild as HTMLElement;
+    const box = (element: Element) => {
       const rect = element.getBoundingClientRect();
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
     };
     return {
       viewportWidth: innerWidth,
       pageOverflow: document.documentElement.scrollWidth > innerWidth + 1,
-      columns: box(columns),
-      left: box(left),
-      right: box(right),
-      workspace: box(workspace),
-      leftStyle: {
-        backgroundColor: getComputedStyle(left).backgroundColor,
-        borderTopWidth: getComputedStyle(left).borderTopWidth,
-      },
-      rightStyle: {
-        backgroundColor: getComputedStyle(right).backgroundColor,
-        borderTopWidth: getComputedStyle(right).borderTopWidth,
-      },
-      leftScrollWidth: left.scrollWidth,
-      rightScrollWidth: right.scrollWidth,
-      rightClientWidth: right.clientWidth,
-      chips: [...right.querySelectorAll<HTMLElement>('[class*="labels"] li')].map(box),
-      selector: (() => {
-        const select = right.querySelector('select');
-        return select ? box(select) : null;
-      })(),
+      column: box(column),
+      content: box(content),
+      columnScroll: column.scrollWidth - column.clientWidth,
+      contentScroll: content.scrollWidth - content.clientWidth,
     };
   });
   expect(result).not.toBeNull();
   expect(result!.viewportWidth).toBeLessThanOrEqual(width + 1);
   expect(result!.pageOverflow).toBe(false);
-  expect(result!.leftScrollWidth).toBeLessThanOrEqual(result!.left.width + 1);
-  expect(result!.rightScrollWidth).toBeLessThanOrEqual(result!.rightClientWidth + 1);
-  expect(result!.selector).not.toBeNull();
-  expect(result!.selector!.x).toBeGreaterThanOrEqual(result!.right.x - 1);
-  expect(result!.selector!.x + result!.selector!.width).toBeLessThanOrEqual(
-    result!.right.x + result!.right.width + 1,
-  );
-  for (const chip of result!.chips) {
-    expect(chip.x).toBeGreaterThanOrEqual(result!.right.x - 1);
-    expect(chip.x + chip.width).toBeLessThanOrEqual(result!.right.x + result!.right.width + 1);
-  }
+  expect(result!.columnScroll).toBeLessThanOrEqual(1);
+  expect(result!.contentScroll).toBeLessThanOrEqual(1);
+  expect(result!.content.x).toBeGreaterThan(result!.column.x + result!.column.width - 1);
   return result!;
+}
+
+/** Real boxes: heading and first list text share a left edge; list card and detail card share a top. */
+async function expectAligned(page: Page, firstListText: Locator) {
+  await expect(page.getByRole('heading', { level: 1, name: 'Speakers' })).toBeVisible();
+  await expect(firstListText).toBeVisible();
+  // Measure in one renderer turn. Separate boundingBox calls can straddle
+  // the responsive sidebar's React commit and compare different layouts.
+  const result = await firstListText.evaluate((text) => {
+    const split = text.closest('[data-split]');
+    const column = split?.firstElementChild;
+    const heading = column?.querySelector('h1');
+    const card = split?.querySelector(
+      '[data-testid="speaker-detail"] section, [data-testid="speaker-detail"] [data-testid="speaker-empty"]',
+    );
+    if (!column || !heading || !card) return null;
+    return {
+      leftDelta: Math.abs(text.getBoundingClientRect().x - heading.getBoundingClientRect().x),
+      topDelta: Math.abs(card.getBoundingClientRect().y - column.getBoundingClientRect().y),
+    };
+  });
+  expect(result).not.toBeNull();
+  expect(result!.leftDelta).toBeLessThanOrEqual(1);
+  expect(result!.topDelta).toBeLessThanOrEqual(1);
 }
 
 async function tooltipBounds(page: Page, label: string) {
   const button = page.getByRole('button', { name: label, exact: true });
+  // A bubble opens on pointerenter, which needs a pointer that moves onto the button from outside it.
+  // Start from a spot that is on no sidebar control, so a pointer left over the button (or on a
+  // control that just remounted) from an earlier step cannot swallow the enter.
+  await page.mouse.move(640, 360);
   await button.hover();
+  await expect.poll(() => button.evaluate((element) => element.matches(':hover'))).toBe(true);
   const tip = page.locator('[role="tooltip"]').filter({ hasText: label });
   await expect(tip).toHaveAttribute('data-open', 'true');
   const bounds = await tip.boundingBox();
@@ -119,134 +123,82 @@ async function focusByTab(page: Page, target: Locator) {
   throw new Error('The target was not reachable by keyboard Tab');
 }
 
-test('Speakers columns stack at narrow width and real 200% zoom', async () => {
+test('Speakers shows its empty state in the list column and fits at 760px', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-speakers-layout-'));
   try {
     await page.getByRole('button', { name: 'Speakers', exact: true }).click();
-    const heading = page.getByRole('heading', { level: 1, name: 'Speakers' });
-    const columns = page.getByTestId('speakers-columns');
-    const left = page.getByTestId('voice-profile-column');
-    const right = page.getByTestId('meeting-speakers-column');
-    const emptyTitle = page.getByText('No voice profiles yet');
+    await expect(page.getByRole('heading', { level: 1, name: 'Speakers' })).toBeVisible();
     await expect(page.getByText('Profiles appear after your first recording.')).toBeVisible();
-    await page
-      .locator('label')
-      .filter({ hasText: /^Meeting/ })
-      .locator('select')
-      .selectOption('meeting-outdated');
-    await expect(page.getByRole('button', { name: /Speaker:/ }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Split a speaker…' })).toBeVisible();
-
-    const [headingBounds, columnsBounds, leftBounds, rightBounds, emptyBounds] = await Promise.all([
-      heading.boundingBox(),
-      columns.boundingBox(),
-      left.boundingBox(),
-      right.boundingBox(),
-      emptyTitle.boundingBox(),
-    ]);
-    expect(headingBounds).not.toBeNull();
-    expect(columnsBounds).not.toBeNull();
-    expect(leftBounds).not.toBeNull();
-    expect(rightBounds).not.toBeNull();
-    expect(emptyBounds).not.toBeNull();
-    expect(headingBounds!.x).toBeCloseTo(columnsBounds!.x, 0);
-    expect(headingBounds!.x + headingBounds!.width).toBeCloseTo(
-      columnsBounds!.x + columnsBounds!.width,
-      0,
-    );
-    expect(rightBounds!.x).toBeGreaterThan(leftBounds!.x + leftBounds!.width);
-    const layout = await inspectNoHorizontalOverflow(page, 1280);
-    const dividerCenter = (layout.left.x + layout.left.width + layout.right.x) / 2;
-    expect(dividerCenter).toBeCloseTo(layout.workspace.x + layout.workspace.width / 2, 0);
-    expect(layout.leftStyle.backgroundColor).toBe(layout.rightStyle.backgroundColor);
-    expect(layout.leftStyle.borderTopWidth).toBe('1px');
-    expect(layout.rightStyle.borderTopWidth).toBe('1px');
-    expect(emptyBounds!.x + emptyBounds!.width / 2).toBeCloseTo(
-      leftBounds!.x + leftBounds!.width / 2,
-      0,
-    );
-    await page.screenshot({ path: join(evidenceDir, 'after-speakers-wide-light.png') });
-
+    await inspectSplit(page, 1280);
+    await expectAligned(page, page.getByText('No voice profiles yet', { exact: true }).first());
+    await expect(page.getByText('Voices will appear here')).toBeVisible();
     await page.setViewportSize({ width: 760, height: 720 });
-    const narrow = await inspectNoHorizontalOverflow(page, 760);
-    expect(narrow.right.y).toBeGreaterThan(narrow.left.y + narrow.left.height - 1);
+    // The media-query listener updates the sidebar asynchronously after resizing.
+    await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeDisabled();
+    await inspectSplit(page, 760);
+    await expectAligned(page, page.getByText('No voice profiles yet', { exact: true }).first());
     await page.screenshot({ path: join(evidenceDir, 'after-speakers-narrow.png') });
+  } finally {
+    await app.close();
+  }
+});
 
-    await app.evaluate(async ({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0]!;
-      window.setSize(1280, 720);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      const width = window.getContentBounds().width;
-      const effectiveZoom = Math.min(2, (width * 2) / 1280);
-      window.webContents.setZoomFactor(effectiveZoom);
+for (const width of [900, 720]) {
+  test(`keeps populated voice-profile actions inside the detail card at ${width}px`, async () => {
+    const userData = testUserData(`scrb-speakers-profile-${width}-`);
+    const library = await Library.open({ root: join(userData, 'library') });
+    library.voiceProfiles.create({
+      modelId: 'invented-test-model',
+      embedding: new Float32Array([1, 0]),
+      name: 'Invented Profile One',
     });
-    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(840);
-    const zoomed = await inspectNoHorizontalOverflow(page, 840);
-    expect(zoomed.right.y).toBeGreaterThan(zoomed.left.y + zoomed.left.height - 1);
-    await page.screenshot({ path: join(evidenceDir, 'after-speakers-200-percent.png') });
-  } finally {
-    await app.close();
-  }
-});
-
-test('keeps populated voice-profile actions inside their card at 900px', async () => {
-  const userData = testUserData('scrb-speakers-profile-900-');
-  const library = await Library.open({ root: join(userData, 'library') });
-  library.voiceProfiles.create({
-    modelId: 'invented-test-model',
-    embedding: new Float32Array([1, 0]),
-    name: 'Invented Profile One',
-  });
-  library.voiceProfiles.create({
-    modelId: 'invented-test-model',
-    embedding: new Float32Array([0, 1]),
-    name: 'Invented Profile Two',
-  });
-  await library.close();
-  const { app, page } = await openMockApp(userData);
-  try {
-    await page.setViewportSize({ width: 900, height: 720 });
-    await page.getByRole('button', { name: 'Speakers', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Voice profiles' })).toBeVisible();
-    const layout = await inspectNoHorizontalOverflow(page, 900);
-    expect(layout.right.x).toBeGreaterThan(layout.left.x + layout.left.width);
-
-    const card = page.getByTestId('voice-profile-column');
-    const actions = card
-      .locator('li')
-      .filter({ hasText: 'Invented Profile One' })
-      .locator('[class*="actions"]');
-    await expect(actions).toBeVisible();
-    const names = [
-      'Play sample of Invented Profile One',
-      'Rename Invented Profile One',
-      'Merge Invented Profile One',
-      'Delete Invented Profile One',
-    ];
-    const cardBounds = await card.boundingBox();
-    expect(cardBounds).not.toBeNull();
-    for (const name of names) {
-      const button = card.getByRole('button', { name, exact: true });
-      await expect(button).toBeVisible();
-      const bounds = await button.boundingBox();
-      expect(bounds).not.toBeNull();
-      expect(bounds!.x).toBeGreaterThanOrEqual(cardBounds!.x - 1);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(cardBounds!.x + cardBounds!.width + 1);
-      expect(bounds!.y).toBeGreaterThanOrEqual(cardBounds!.y - 1);
-      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(
-        cardBounds!.y + cardBounds!.height + 1,
-      );
+    library.voiceProfiles.create({
+      modelId: 'invented-test-model',
+      embedding: new Float32Array([0, 1]),
+      name: 'Invented Profile Two',
+    });
+    await library.close();
+    const { app, page } = await openMockApp(userData);
+    try {
+      await page.setViewportSize({ width, height: 720 });
+      await page.getByRole('button', { name: 'Speakers', exact: true }).click();
+      await expect(page.getByRole('list', { name: 'Voice profiles' })).toBeVisible();
+      await inspectSplit(page, width);
+      await page
+        .getByRole('list', { name: 'Voice profiles' })
+        .getByRole('button', { name: /Invented Profile One/ })
+        .click();
+      const card = page.getByRole('region', { name: 'Invented Profile One' });
+      await expect(card).toBeVisible();
+      const cardBounds = await card.boundingBox();
+      expect(cardBounds).not.toBeNull();
+      for (const name of [
+        'Play sample of Invented Profile One',
+        'Rename Invented Profile One',
+        'Merge Invented Profile One into another voice',
+        'Split Invented Profile One into two voices',
+        'Delete Invented Profile One',
+      ]) {
+        const button = card.getByRole('button', { name, exact: true });
+        await expect(button).toBeVisible();
+        const bounds = await button.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(cardBounds!.x - 1);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(
+          cardBounds!.x + cardBounds!.width + 1,
+        );
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(
+          cardBounds!.y + cardBounds!.height + 1,
+        );
+      }
+      await page.screenshot({
+        path: join(evidenceDir, `after-speakers-${width}-populated-profile.png`),
+      });
+    } finally {
+      await app.close();
     }
-    const actionOverflow = await actions.evaluate((element) => ({
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }));
-    expect(actionOverflow.scrollWidth).toBeLessThanOrEqual(actionOverflow.clientWidth + 1);
-    await page.screenshot({ path: join(evidenceDir, 'after-speakers-900-populated-profile.png') });
-  } finally {
-    await app.close();
-  }
-});
+  });
+}
 
 test('places Live meters beside the source pickers and Settings Test mic above Input Profile', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-audio-layout-'));
@@ -302,7 +254,7 @@ test('places Live meters beside the source pickers and Settings Test mic above I
   }
 });
 
-test('keeps sidebar tooltips visible and information buttons circular in both themes', async () => {
+test('keeps sidebar tooltips visible and information buttons rounded rectangles in both themes', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-button-polish-'));
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -363,7 +315,17 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
         probe.remove();
         return color;
       });
-      expect(unselectedStyle.background).toBe(hoverToken);
+      // Reposition after the tooltip layout settles so the pointer remains over the button in both
+      // Windows and macOS Chromium runs.
+      await unselected.button.hover();
+      await expect
+        .poll(() =>
+          unselected.button.evaluate((element) => ({
+            hovered: element.matches(':hover'),
+            background: getComputedStyle(element).backgroundColor,
+          })),
+        )
+        .toEqual({ hovered: true, background: hoverToken });
       expect(unselectedStyle.shadow).toBe('none');
       expect(unselectedStyle.underline).toBe('none');
       expect(unselectedStyle.borderBottom).toBe('0px');
@@ -387,10 +349,24 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       });
       expect(infoStyle.width).toBe(30);
       expect(infoStyle.height).toBe(30);
-      expect(infoStyle.radius).toBe('50%');
+      expect(infoStyle.radius).toBe('6px');
       expect(infoStyle.borderWidth).toBe('0px');
       expect(infoStyle.cornerHitsButton).toBe(false);
-      await info.hover();
+      // Park the pointer elsewhere first so entering the button always raises a fresh pointer
+      // event, even when layout changes left the pointer already resting over it. The parking
+      // spot is inside the page (not the top-left corner, which on Windows is the title-bar
+      // drag area that does not report pointer events), and the whole move-and-hover is retried
+      // until the page reports the hover, because one lost pointer event is not a product fault.
+      await expect
+        .poll(
+          async () => {
+            await page.mouse.move(40, 400);
+            await info.hover();
+            return info.evaluate((element) => element.matches(':hover'));
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
       const infoHover = await info.evaluate((element) => getComputedStyle(element).backgroundColor);
       expect(infoHover).toBe(hoverToken);
       const openTip = page.locator('[role="tooltip"][data-open="true"]');
@@ -400,12 +376,12 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
         const sample = document.createElement('span');
         sample.style.backgroundColor = 'var(--color-surface-raised)';
         sample.style.color = 'var(--color-text)';
-        sample.style.borderColor = 'var(--color-border)';
         document.body.append(sample);
         const tokens = getComputedStyle(sample);
         const result = {
-          actual: [tip.backgroundColor, tip.color, tip.borderTopColor],
-          expected: [tokens.backgroundColor, tokens.color, tokens.borderTopColor],
+          // The bubble has no border: its pointer is part of the same fill, with one shadow around both.
+          actual: [tip.backgroundColor, tip.color],
+          expected: [tokens.backgroundColor, tokens.color],
         };
         sample.remove();
         return result;
@@ -426,7 +402,7 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
       });
       expect(infoFocusStyle.outlineStyle).toBe('none');
       expect(infoFocusStyle.boxShadow).not.toBe('none');
-      expect(infoFocusStyle.borderRadius).toBe('50%');
+      expect(infoFocusStyle.borderRadius).toBe('6px');
       await expect(page.locator('[role="tooltip"][data-open="true"]')).toHaveCount(1);
       await page.screenshot({
         path: join(evidenceDir, `after-info-keyboard-focus-${theme.toLowerCase()}.png`),
@@ -496,7 +472,7 @@ test('keeps sidebar tooltips visible and information buttons circular in both th
     expect(textStyleShape).toEqual({
       width: 30,
       height: 30,
-      radius: '50%',
+      radius: '6px',
       borderWidth: '0px',
       cornerHitsButton: false,
     });

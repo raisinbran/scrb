@@ -1,3 +1,4 @@
+import { selectionOverlapsOtherSpeech } from './corrections.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ContractError,
@@ -28,6 +29,26 @@ describe('MockBackend', () => {
   it('implements every contract call', () => {
     const handlers = (backend as unknown as { handlers: Record<string, unknown> }).handlers;
     expect(Object.keys(handlers).sort()).toEqual([...CALL_NAMES].sort());
+  });
+
+  it('fakes the computer check: none yet, then a fast PC, then a slow PC when armed', async () => {
+    expect(await backend.call('getPerformanceCheck')).toBeNull();
+    const run = backend.call('runPerformanceCheck');
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await run).toMatchObject({
+      outcome: 'ready',
+      recommendedQuality: 'balanced',
+      liveText: true,
+    });
+    expect(await backend.call('getPerformanceCheck')).toMatchObject({ outcome: 'ready' });
+    backend.arm('slowPc');
+    const slow = backend.call('runPerformanceCheck');
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await slow).toMatchObject({
+      outcome: 'slow',
+      recommendedQuality: 'fast',
+      liveText: false,
+    });
   });
 
   it('updates a meeting title and start time, and refuses an empty title or a bad date', async () => {
@@ -569,6 +590,17 @@ describe('MockBackend', () => {
     expect(positions).toEqual([1000, 1250, 1500, 1500]);
   });
 
+  it('moves the playback clock at the chosen speed', async () => {
+    const positions: number[] = [];
+    backend.on('playbackPosition', ({ positionMs }) => positions.push(positionMs));
+    await backend.call('seekAudio', { meetingId: LONG_MEETING_ID, positionMs: 1000 });
+    await backend.call('setPlaybackRate', { meetingId: LONG_MEETING_ID, rate: 2 });
+    vi.advanceTimersByTime(500);
+    await backend.call('setPlaybackRate', { meetingId: LONG_MEETING_ID, rate: 1 });
+    await backend.call('pauseAudio', { meetingId: LONG_MEETING_ID });
+    expect(positions).toEqual([1000, 1500, 2000, 2000]);
+  });
+
   it('plays a meeting that is still recording', async () => {
     const { meetingId } = await backend.call('startRecording', {});
     vi.advanceTimersByTime(3000);
@@ -588,6 +620,16 @@ describe('MockBackend', () => {
       const wordId = segment.words[0]?.id as string;
       return { segment, range: { firstWordId: wordId, lastWordId: wordId } };
     };
+
+    it('returns the current progress of a running pass with the list, and drops it when the pass ends', async () => {
+      const running = (await backend.call('listMeetings', {})).find(
+        (meeting) => meeting.status === 'finalPassRunning',
+      );
+      expect(running?.finalPassProgress).toMatchObject({ meetingId: running?.id, fraction: 0.4 });
+      backend.finishFinalPass();
+      const after = await backend.call('listMeetings', {});
+      expect(after.every((meeting) => meeting.finalPassProgress === undefined)).toBe(true);
+    });
 
     it('emits final-pass progress that ends at finishing', async () => {
       const seen: { stage: string; fraction: number }[] = [];
@@ -885,5 +927,37 @@ describe('MockBackend', () => {
       expect(installed).toHaveLength(1);
       await backend.call('cancelModelDownload'); // idle: does nothing
     });
+  });
+});
+
+describe('selectionOverlapsOtherSpeech', () => {
+  const seg = (id: string, track: 'meeting' | 'mic', startMs: number, endMs: number) =>
+    ({
+      id,
+      track,
+      speakerId: 'a',
+      pass: 'final',
+      startMs,
+      endMs,
+      words: [{ id: `${id}-w`, text: 'x', startMs, endMs }],
+    }) as never;
+  const range = { firstWordId: 's1-w', lastWordId: 's1-w' };
+
+  it('refuses overlap on the same track', () => {
+    expect(
+      selectionOverlapsOtherSpeech(
+        [seg('s1', 'meeting', 0, 1000), seg('s2', 'meeting', 400, 600)],
+        range,
+      ),
+    ).toBe(true);
+  });
+
+  it('ignores overlap with another track', () => {
+    expect(
+      selectionOverlapsOtherSpeech(
+        [seg('s1', 'meeting', 0, 1000), seg('s2', 'mic', 400, 600)],
+        range,
+      ),
+    ).toBe(false);
   });
 });

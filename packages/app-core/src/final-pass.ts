@@ -4,6 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorFields,
+  finalPassSpeakerIds,
   type Library,
   type ModelReplacement,
   type Segment,
@@ -11,7 +12,9 @@ import {
   type TranscriptFile,
 } from '@scrb/storage';
 import {
+  correctImportedChunkTiming,
   importAudioFile,
+  isMicVoiceId,
   runFinalPass,
   toolsIn,
   YOU_ID,
@@ -31,7 +34,8 @@ import {
   type ProfileMatchingJob,
   type ProfileAssignmentEdit,
 } from './profile-matching.ts';
-import { vocabularyHint } from './vocabulary-hints.ts';
+import { prepareFinalVoices } from './voices.ts';
+import { jobVocabularyHint } from './vocabulary-hints.ts';
 import type { LargeModelGate } from './large-model-gate.ts';
 
 export { YOU_ID };
@@ -51,6 +55,15 @@ export const WORKER_FAILED_MESSAGE =
 export const NOT_ENABLED_MESSAGE =
   'Transcription was interrupted and is not turned on in this build. Your audio is saved.';
 
+/** User edits on mic voices or mic words (rename, merge, reassign, split override). */
+export function hasMicEdits(t: TranscriptFile | null): boolean {
+  if (!t) return false;
+  return (
+    t.speakers.some((s) => isMicVoiceId(s.id) && (s.userNamed || s.mergedInto !== null)) ||
+    t.speakerOverrides.some((o) => o.track === 'microphone' || isMicVoiceId(o.speakerId))
+  );
+}
+
 export class FinalPassUnavailableError extends Error {
   override readonly name = 'FinalPassUnavailableError';
 }
@@ -61,6 +74,8 @@ export type RunFinalPass = (input: {
   workDir: string;
   signal: AbortSignal;
   vocabularyHint?: string;
+  /** The saved transcript has user edits on mic voices: keep them, skip mic separation. */
+  micEdited?: boolean;
   onEmbeddingModel?: (path: string) => void;
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
   onProgress?: (progress: Progress<FinalPhase>) => void;
@@ -178,7 +193,7 @@ function configuredWhisperUseGpu(config: unknown): boolean | undefined {
 async function loadSetup(
   configPath: string,
   includeWhisperSettings = false,
-): Promise<{ tools: ToolPaths; models: ModelPaths; useGpu?: boolean }> {
+): Promise<{ tools: ToolPaths; models: ModelPaths; useGpu?: boolean; apmFilter?: string }> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(configPath, 'utf8')) as unknown;
@@ -195,10 +210,12 @@ async function loadSetup(
   ];
   const missing = paths.filter((path) => !path || !existsSync(path));
   if (missing.length > 0) throw new FinalPassUnavailableError(`${missing.length} paths missing`);
+  const apmFilter = (tools as Record<string, unknown>)['apmFilter'];
   return {
     tools: toolsIn('', tools),
     models: models as ModelPaths,
     ...(useGpu === undefined ? {} : { useGpu }),
+    ...(typeof apmFilter === 'string' && apmFilter ? { apmFilter } : {}),
   };
 }
 
@@ -226,6 +243,12 @@ export function createConfiguredImportRunner(configPath: string) {
   };
 }
 
+/** Benchmark-measured settings for one final pass; every field is optional. */
+export interface FinalPassTuning {
+  useGpu?: boolean;
+  sherpaThreads?: number;
+}
+
 /**
  * The real final pass, set up from a JSON file holding `tools` and `models` paths. The file is
  * read for each meeting, so a missing tool fails that meeting and not the app.
@@ -233,18 +256,29 @@ export function createConfiguredImportRunner(configPath: string) {
 export function createFinalPassRunner(
   configPath: string,
   getThreads?: () => number | undefined,
+  /** True when echo removal is switched on; it also needs `tools.apmFilter` in the config. */
+  echoRemovalEnabled?: () => boolean,
+  /**
+   * Measured settings from the benchmark. An explicit `whisper.useGpu` in the config file still
+   * wins over `useGpu` here.
+   */
+  getTuning?: () => FinalPassTuning | undefined,
 ): RunFinalPass {
   return async ({
     tracks,
     workDir,
     signal,
     vocabularyHint: hint,
+    micEdited,
     onEmbeddingModel,
     onDiagnostics,
     onProgress,
   }) => {
-    const { tools, models, useGpu } = await loadSetup(configPath, true);
+    const { tools, models, useGpu: configuredGpu, apmFilter } = await loadSetup(configPath, true);
     const threads = getThreads?.();
+    const tuning = getTuning?.();
+    const useGpu = configuredGpu ?? tuning?.useGpu;
+    const echoRemoval = echoRemovalEnabled?.() === true && apmFilter !== undefined;
     onEmbeddingModel?.(models.embedding);
     return runFinalPass({
       tools,
@@ -254,7 +288,10 @@ export function createFinalPassRunner(
       signal,
       ...(useGpu === undefined ? {} : { useGpu }),
       ...(threads ? { threads } : {}),
+      ...(tuning?.sherpaThreads ? { sherpaThreads: tuning.sherpaThreads } : {}),
       ...(hint ? { vocabularyHint: hint } : {}),
+      ...(micEdited ? { micEdited } : {}),
+      ...(echoRemoval ? { echoRemoval: { helperPath: apmFilter } } : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
       ...(onProgress ? { onProgress } : {}),
     });
@@ -269,6 +306,7 @@ function finalPassDir(library: Library, meetingId: string): string {
 export class FinalPassQueue {
   private waiting: string[] = [];
   private readonly active = new Set<string>();
+  private readonly latest = new Map<string, FinalPassReport>();
   private running: Promise<void> | null = null;
   private closing = false;
   private readonly abort = new AbortController();
@@ -282,6 +320,7 @@ export class FinalPassQueue {
     private readonly onProgress?: (report: FinalPassReport) => void,
     /** Called once the meeting is ready; must not block and its failure never fails the pass. */
     private readonly onReady?: (meetingId: string) => void,
+    private readonly fingerprint?: (path: string) => Promise<string>,
   ) {}
 
   enqueue(meetingId: string): void {
@@ -294,6 +333,11 @@ export class FinalPassQueue {
   /** True from enqueue until the pass and its optional speaker matching have finished. */
   isBusy(meetingId: string): boolean {
     return this.active.has(meetingId);
+  }
+
+  /** The latest report of a queued or running pass; undefined once it has ended, so never stale. */
+  currentProgress(meetingId: string): FinalPassReport | undefined {
+    return this.latest.get(meetingId);
   }
 
   /** True while any meeting is queued or running. */
@@ -311,6 +355,7 @@ export class FinalPassQueue {
     this.closing = true;
     this.waiting = [];
     this.active.clear();
+    this.latest.clear();
     this.abort.abort();
     await this.running;
   }
@@ -340,28 +385,38 @@ export class FinalPassQueue {
     let reporting = true;
     let last = 0;
     const report = (stage: FinalPassReport['stage'], fraction: number): void => {
-      if (!reporting || this.abort.signal.aborted || !this.onProgress) return;
+      if (!reporting || this.abort.signal.aborted) return;
       last = Math.max(last, Math.min(1, fraction));
+      const progress = { meetingId, stage, fraction: last, startedAt };
+      this.latest.set(meetingId, progress);
       try {
-        this.onProgress({ meetingId, stage, fraction: last, startedAt });
+        this.onProgress?.(progress);
       } catch {
         // Progress is advisory; a failing listener must not fail the pass.
       }
     };
     try {
       report('queued', 0);
+      // An import made before chunks were placed by decoded length would put its audio off the words.
+      await correctImportedChunkTiming(
+        join(this.library.meetingPaths(meetingId).audio, 'meeting'),
+      ).catch(() => false);
       const tracks = sealedTracks(this.library.meetingPaths(meetingId).audio);
       // A re-run whose audio vanished must not report success over the old transcript.
       if (tracks.length === 0 && (await this.library.getMeeting(meetingId)).statusBeforeReprocess) {
         throw new Error('No readable sealed tracks');
       }
       if (tracks.length > 0) {
+        const micEdited = hasMicEdits(
+          await this.library.readTranscript(meetingId).catch(() => null),
+        );
         const job = () =>
           this.run({
             tracks,
             workDir,
             signal: this.abort.signal,
-            vocabularyHint: vocabularyHint(this.library.vocabulary.enabledTerms()),
+            vocabularyHint: jobVocabularyHint(this.library.vocabulary.enabledTerms()),
+            micEdited,
             onEmbeddingModel: (path) => {
               modelPath = path;
             },
@@ -376,7 +431,24 @@ export class FinalPassQueue {
           ? await this.modelGate.run(job, this.abort.signal)
           : await job();
         this.abort.signal.throwIfAborted();
-        await this.library.applyFinalPass(meetingId, toModelReplacement(transcript));
+        const incoming = toModelReplacement(transcript);
+        const voices = await prepareFinalVoices(
+          this.library,
+          meetingId,
+          transcript,
+          modelPath,
+          this.fingerprint,
+        );
+        this.abort.signal.throwIfAborted();
+        const saved = await this.library.applyFinalPass(meetingId, incoming, voices);
+        const ids = finalPassSpeakerIds(incoming, saved);
+        transcript = {
+          ...transcript,
+          speakers: transcript.speakers.flatMap((speaker) => {
+            const id = ids.get(speaker.id);
+            return id === undefined ? [] : [{ ...speaker, id }];
+          }),
+        };
       }
       this.abort.signal.throwIfAborted();
       await this.library.updateMeeting(meetingId, {
@@ -413,6 +485,7 @@ export class FinalPassQueue {
       await this.fail(meetingId, error);
     } finally {
       reporting = false;
+      this.latest.delete(meetingId);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }

@@ -196,7 +196,15 @@ function readLogLines<T>(path: string): T[] {
 }
 
 interface SessionEvent {
-  event: 'open' | 'restart' | 'pause' | 'resume' | 'pauseFailed' | 'stop';
+  event:
+    | 'open'
+    | 'meetingOpened'
+    | 'meetingFailed'
+    | 'restart'
+    | 'pause'
+    | 'resume'
+    | 'pauseFailed'
+    | 'stop';
   wholeComputer?: boolean;
   followApp?: string;
   atNs: number;
@@ -257,6 +265,21 @@ function restartTimes(audioDir: string): number[] {
 
 const MIN_GAP_NS = 2_000_000;
 
+/**
+ * Silence, not loss: the helper logged that the meeting source opened and never logged it failing,
+ * and the track stopped cleanly with no restart and no chunks. Only this case may be downgraded to
+ * a low-confidence mark that the display hides when short. A failed open, a source that died, a
+ * crash, or a log with no proof the source opened (older helper) stays a visible `audioMissing`.
+ */
+function isHealthySilence(events: SessionEvent[], chunkCount: number, stopped: boolean): boolean {
+  return (
+    stopped &&
+    chunkCount === 0 &&
+    events.some(({ event }) => event === 'meetingOpened') &&
+    !events.some(({ event }) => event === 'meetingFailed' || event === 'restart')
+  );
+}
+
 // A planned chunk rollover leaves a few tens of milliseconds between chunks: 32 ms, the only
 // figure measured (a real meeting), is inaudible. 50 ms leaves headroom without hiding a
 // truncated chunk tail. A gap that small between two rollover chunks is not a loss; any other
@@ -269,6 +292,12 @@ const KNOWN_LOSS_REASONS = new Set(['device', 'serviceRestarted']);
 
 // Timing rounds at each pause and packet edge, so a span this close to a pause is that pause.
 const EDGE_TOLERANCE_NS = 100_000_000;
+
+// On the Mac, a stretch of rollover chunks follows the device clock, which runs a few ppm off the host clock that
+// stamps pauses. A chunk end this long into such a stretch can sit that far from the pause it ends at. 50 ppm is
+// several times the measured 5 to 6 ppm and still only 1.4 s after 8 hours. Not platform-gated: Windows chunks are
+// host-stamped and do not drift, so there it only widens the start edge a little, and the end edge stays tight.
+const DEVICE_CLOCK_DRIFT_PPM = 50;
 
 // Normal first chunks start within 30 ms on Windows. A later one means the track failed to open.
 const WINDOWS_LATE_START_NS = 100_000_000;
@@ -310,10 +339,17 @@ function trackGaps(
     ) {
       continue;
     }
+    // The last chunk that opened on the host clock anchors the stretch; a discontinuity may or may not have.
+    let anchor = i - 1;
+    while (anchor > 0 && ['rollover', 'discontinuity'].includes(chunks[anchor]?.openReason ?? '')) {
+      anchor -= 1;
+    }
+    const stretchNs = Math.max(startNs - (chunks[anchor]?.startNs ?? startNs), 0);
+    const startToleranceNs = EDGE_TOLERANCE_NS + (stretchNs * DEVICE_CLOCK_DRIFT_PPM) / 1e6;
     const confirmed = paused.some(
       (span) =>
-        span.startNs - startNs <= EDGE_TOLERANCE_NS &&
-        startNs - span.startNs <= EDGE_TOLERANCE_NS &&
+        span.startNs - startNs <= startToleranceNs &&
+        startNs - span.startNs <= startToleranceNs &&
         Math.abs(span.endNs - endNs) <= EDGE_TOLERANCE_NS,
     );
     if (confirmed) continue;
@@ -448,7 +484,8 @@ export async function sealAudio(
     (alreadySealed ? present.every(([, value]) => value.endedBy === 'stop') : stopNs !== null);
   const paused = pausedSpans(audioDir, endNs);
 
-  const wholeComputer = readLogLines<SessionEvent>(join(audioDir, 'session.log')).some(
+  const sessionEvents = readLogLines<SessionEvent>(join(audioDir, 'session.log'));
+  const wholeComputer = sessionEvents.some(
     ({ event, wholeComputer: value, followApp }) =>
       event === 'open' && (value === true || Boolean(followApp)),
   );
@@ -464,6 +501,9 @@ export async function sealAudio(
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
     if (track === 'meeting' && wholeComputer) {
+      // A track with no audio at all and no proof of healthy silence may be a failed open.
+      const unprovenEmpty =
+        value.chunks.length === 0 && !isHealthySilence(sessionEvents, 0, stopped);
       for (const gap of found) {
         // A silent computer sends nothing, but a dead worker or stream's time is known to be lost.
         const workerDown = restarts.some((at) => gap.startNs <= at && at <= gap.endNs);
@@ -472,7 +512,13 @@ export async function sealAudio(
         );
         const knownPermissionLoss =
           permissionLost && gap.startNs === value.endNs && gap.endNs === endNs;
-        if (gap.kind === 'audioMissing' && !workerDown && !streamFailed && !knownPermissionLoss) {
+        if (
+          gap.kind === 'audioMissing' &&
+          !unprovenEmpty &&
+          !workerDown &&
+          !streamFailed &&
+          !knownPermissionLoss
+        ) {
           gap.kind = 'possiblyMissing';
         }
       }

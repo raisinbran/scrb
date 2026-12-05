@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { StorageError } from '../errors.ts';
 
-export type AutoDeletePeriod = 'never' | '30d' | '90d' | '180d' | '1y';
+export type AutoDeletePeriod = 'never' | '15d' | '30d' | '60d' | '90d' | '180d' | '1y';
 export type AutoDeleteScope = 'audio' | 'meeting';
 
 export interface AutoDeleteSettings {
@@ -9,7 +9,7 @@ export interface AutoDeleteSettings {
   scope: AutoDeleteScope;
 }
 
-const PERIODS: readonly string[] = ['never', '30d', '90d', '180d', '1y'];
+const PERIODS: readonly string[] = ['never', '15d', '30d', '60d', '90d', '180d', '1y'];
 const SCOPES: readonly string[] = ['audio', 'meeting'];
 
 export const AUTO_DELETE_KEY = 'storage.autoDelete';

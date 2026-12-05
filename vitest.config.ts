@@ -5,7 +5,15 @@ export default defineConfig({
     projects: [
       'packages/*',
       'apps/*',
-      { test: { name: 'scripts', include: ['scripts/*.test.mjs'] } },
+      {
+        // These tests start child processes; on windows-latest they ran 9-16 s against the 5 s default.
+        test: {
+          name: 'scripts',
+          include: ['scripts/*.test.mjs'],
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
+      },
     ],
   },
 });

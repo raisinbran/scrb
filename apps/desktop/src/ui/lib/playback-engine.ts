@@ -10,7 +10,9 @@ export type AudioOutput = Pick<
   | 'currentTime'
   | 'load'
   | 'muted'
+  | 'defaultPlaybackRate'
   | 'pause'
+  | 'playbackRate'
   | 'paused'
   | 'play'
   | 'preload'
@@ -33,8 +35,13 @@ const SYNC_MS = 50;
 const LOOKAHEAD_MS = 2000;
 /** Starting this early absorbs the time a media element takes to produce sound. */
 const START_EARLY_MS = 30;
-/** Above this an element is moved back to the clock, which also keeps the tracks together. */
+/**
+ * Above this an element is moved back to the clock, which also keeps the tracks together.
+ * An element's own start lag grows with the speed, so the allowance grows too: a seek is audible
+ * as a click, and a lag that is not allowed for makes every sync seek again.
+ */
 const DRIFT_S = 0.12;
+const DRIFT_PER_RATE_S = 0.1;
 /** A position this far ahead of the local clock is the backend skipping a gap. */
 const JUMP_MS = 250;
 const HAVE_CURRENT_DATA = 2;
@@ -52,6 +59,7 @@ export class PlaybackEngine {
   private latest: PlaybackPosition | null = null;
   private volume = 1;
   private muted = false;
+  private rate = 1;
   /** Bumped by every restart, so a slower earlier grant is dropped. */
   private turn = 0;
   private readonly off: () => void;
@@ -77,7 +85,11 @@ export class PlaybackEngine {
   async seek(positionMs: number): Promise<void> {
     this.seeking = true;
     try {
-      await this.backend.call('seekAudio', { meetingId: this.meetingId, positionMs });
+      // The contract takes whole milliseconds; word times from the live transcript can be fractional.
+      await this.backend.call('seekAudio', {
+        meetingId: this.meetingId,
+        positionMs: Math.max(0, Math.round(positionMs)),
+      });
       if (this.latest?.isPlaying) this.restart(this.latest.positionMs);
     } finally {
       this.seeking = false;
@@ -90,6 +102,14 @@ export class PlaybackEngine {
     this.volume = Math.min(1, Math.max(0, volume));
     this.muted = muted;
     for (const { audio } of this.slots) this.applyVolume(audio);
+  }
+
+  /** Speeds up or slows every element and the local clock together, without moving the position. */
+  setRate(rate: number): void {
+    const position = this.clock();
+    this.rate = rate;
+    if (position !== null) this.anchor = { positionMs: position, at: this.now() };
+    for (const { audio } of this.slots) audio.playbackRate = rate;
   }
 
   private applyVolume(audio: AudioOutput): void {
@@ -111,7 +131,7 @@ export class PlaybackEngine {
   }
 
   private clock(): number | null {
-    return this.anchor && this.anchor.positionMs + (this.now() - this.anchor.at);
+    return this.anchor && this.anchor.positionMs + (this.now() - this.anchor.at) * this.rate;
   }
 
   private restart(positionMs: number): void {
@@ -172,7 +192,7 @@ export class PlaybackEngine {
       !audio.paused &&
       !audio.seeking &&
       audio.readyState >= HAVE_CURRENT_DATA &&
-      Math.abs(audio.currentTime - offset) > DRIFT_S
+      Math.abs(audio.currentTime - offset) > DRIFT_S + DRIFT_PER_RATE_S * Math.max(0, this.rate - 1)
     ) {
       audio.currentTime = offset;
     }
@@ -212,6 +232,9 @@ export class PlaybackEngine {
     });
     audio.addEventListener('error', () => this.fail(slot));
     audio.src = chunk.url;
+    // Assigning `src` runs the load algorithm, which resets the speed to the default.
+    audio.defaultPlaybackRate = this.rate;
+    audio.playbackRate = this.rate;
     this.slots.push(slot);
   }
 

@@ -44,6 +44,37 @@ describe('createHybridBackend', () => {
     expect(mockCall).not.toHaveBeenCalledWith('dismissSharedLibraryNotice', undefined);
   });
 
+  it('moves the library on the real backend and never on the mock', async () => {
+    const real = {
+      call: vi.fn(async (name: string) =>
+        name === 'pickStorageLocation'
+          ? { ...(await mock.call('getSettings')), storageLocation: '/real/new' }
+          : undefined,
+      ),
+      on: vi.fn(),
+    } as unknown as Backend;
+    const mockCall = vi.spyOn(mock, 'call');
+    const settings = await createHybridBackend(real, mock).call('pickStorageLocation');
+    expect(settings?.storageLocation).toBe('/real/new');
+    expect(mockCall).not.toHaveBeenCalledWith('pickStorageLocation', undefined);
+  });
+
+  it('shows the real refusal when the library did not open, and leaves the stored folder alone', async () => {
+    const before = (await mock.call('getSettings')).storageLocation;
+    const real = {
+      call: vi.fn(async () => {
+        throw new ContractError({ code: 'notImplemented', message: 'No library.' });
+      }),
+      on: vi.fn(),
+    } as unknown as Backend;
+    await expect(createHybridBackend(real, mock).call('pickStorageLocation')).rejects.toMatchObject(
+      {
+        code: 'notImplemented',
+      },
+    );
+    expect((await mock.call('getSettings')).storageLocation).toBe(before);
+  });
+
   it('leaves other calls on the mock', async () => {
     const real = await realReturning();
     await createHybridBackend(real, mock).call('checkModelUpdates');

@@ -2,20 +2,18 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: var(--space-card-gap);
   min-height: 260px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
 }
 
+/* Like the Recordings tab row: independent controls on the page, above the card that holds the text. */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-1) var(--space-2);
   font-size: var(--text-sm);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .tools,
@@ -26,12 +24,13 @@
 }
 
 .toolButton {
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
   color: var(--color-text);
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .toolButton:hover:not(:disabled) {
@@ -44,29 +43,27 @@
 }
 
 .primaryButton {
+  min-height: var(--control-height);
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-on-accent);
   background: var(--color-accent);
   border: 1px solid var(--color-accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .primaryButton:disabled {
   opacity: 0.6;
 }
 
-.notice {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-warning);
-}
-
 .frame {
   position: relative;
   flex: 1;
   min-height: 0;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
 
 .scroller {
@@ -84,7 +81,6 @@
 .canvas {
   position: relative;
   line-height: 1.55;
-  cursor: text;
   user-select: none;
 }
 
@@ -102,7 +98,8 @@
   display: flex;
   gap: var(--space-2);
   align-items: baseline;
-  font-size: var(--text-xs);
+  /* Names and times scale with the transcript text (12px at the default 15px). */
+  font-size: 0.8em;
   line-height: 1.5;
 }
 
@@ -118,8 +115,50 @@
   margin: 0;
 }
 
+/* Compact: the name and time sit in the row with the text, and blocks are closer together,
+   though still clearly further apart than lines inside one block. */
+[data-density='compact'] .row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-block: var(--space-1);
+}
+
+[data-density='compact'] .rowHeader {
+  flex: none;
+  flex-wrap: wrap;
+  /* One fixed column, so every block's text starts at the same place (12em of the text size). */
+  width: 15em;
+}
+
+[data-density='compact'] .text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Tighter lines in Compact. */
+.canvas[data-density='compact'] {
+  line-height: 1.35;
+}
+
+/* The same person carrying on: no repeated name and time (they return on hover or focus), and the
+   block sits close to the one above like a paragraph break. */
+[data-density='compact'] .row[data-continued] {
+  padding-block-start: 0;
+}
+
+[data-density='compact'] .row[data-continued] .rowHeader {
+  opacity: 0;
+}
+
+[data-density='compact'] .row[data-continued]:hover .rowHeader,
+[data-density='compact'] .row[data-continued]:focus-within .rowHeader {
+  opacity: 1;
+}
+
 .word {
-  border-radius: var(--radius);
+  cursor: text;
+  border-radius: var(--radius-control);
 }
 
 .word[data-state='provisional'] {
@@ -159,34 +198,45 @@
   color: var(--color-text-muted);
 }
 
+.heading {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.title {
+  padding: var(--space-2) var(--space-card-pad);
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: default;
+  user-select: none;
+  background: var(--color-control);
+  border-radius: var(--radius-control);
+}
+
+/* Floats over the bottom of the text, so it takes no row and nothing moves when it appears. */
 .jump {
   position: absolute;
   inset-block-end: var(--space-3);
   inset-inline-start: 50%;
+  z-index: 1;
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-on-accent);
   background: var(--color-accent);
   border: 1px solid var(--color-accent);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-control);
   transform: translateX(-50%);
 }
 
+/* The form inside an AnchoredPopup, which supplies the surface, width and position. */
 .editor {
-  position: absolute;
-  inset-inline-start: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  width: min(420px, calc(100% - var(--space-6)));
-  padding: var(--space-3);
-  font-size: var(--text-sm);
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-overlay);
+  gap: var(--space-1);
 }
 
 .editorField {
@@ -196,18 +246,32 @@
   color: var(--color-text-muted);
 }
 
+.editorRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
 .editorInput {
+  flex: 1 1 0;
+  min-width: 0;
+  font: inherit;
   padding: var(--space-1) var(--space-2);
   color: var(--color-text);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
 }
 
 .editorCheck {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  line-height: 1.2;
+}
+
+.editorCheck input {
+  margin: 0;
 }
 
 .editorError {
@@ -231,7 +295,23 @@
   white-space: nowrap;
 }
 
-.toolbar .toolIcon {
-  width: 26px;
-  height: 26px;
+/* The tooltip behind the info button: one sample line per style, each in that style. */
+.styleHelp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The same look as the recorded transcript: an inset panel, filled buttons, no borders. */
+:global([data-design='tonal']) .frame {
+  border: 0;
+}
+
+:global([data-design='tonal']) .toolButton {
+  background: var(--color-control);
+  border: 0;
+}
+
+:global([data-design='tonal']) .toolButton:hover:not(:disabled) {
+  background: var(--color-control-hover);
 }

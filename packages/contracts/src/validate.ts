@@ -46,6 +46,9 @@ const int =
 
 const ms = int(0, MAX_MS);
 
+const playbackRate: Check<number> = (value): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0.25 && value <= 2;
+
 const flag: Check<boolean> = (value): value is boolean => typeof value === 'boolean';
 
 const nothing: Check<void> = (value): value is void => value === undefined || value === null;
@@ -219,13 +222,14 @@ const settingsPatch = shape(
     autoDelete: shape(
       {},
       {
-        period: oneOf('30d', '90d', '180d', '1y', 'never'),
+        period: oneOf('15d', '30d', '60d', '90d', '180d', '1y', 'never'),
         scope: oneOf('audioOnly', 'wholeMeeting'),
       },
     ),
     location: shape({}, { country: orNull(filled(2)), usState: orNull(filled(2)) }),
     theme: oneOf('light', 'dark', 'system'),
     transcriptFontPx: int(8, 72),
+    voiceProfiles: flag,
   },
 );
 
@@ -272,12 +276,19 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
     limit: int(1, MAX_TRANSCRIPT_PAGE),
   }),
   getUndoState: meeting,
-  applyCorrection: shape({ meetingId: id, range: wordRange, text: text(MAX_TEXT), remember: flag }),
+  getPerformanceCheck: nothing,
+  runPerformanceCheck: nothing,
+  cancelPerformanceCheck: nothing,
+  applyCorrection: shape(
+    { meetingId: id, range: wordRange, text: text(MAX_TEXT), remember: flag },
+    { applyToAll: flag },
+  ),
   reassignSpeaker: shape({ meetingId: id, range: wordRange, speakerId: id }),
   undo: meeting,
   redo: meeting,
   seekAudio: shape({ meetingId: id, positionMs: ms }),
   pauseAudio: meeting,
+  setPlaybackRate: shape({ meetingId: id, rate: playbackRate }),
   getPlaybackMedia: shape({ meetingId: id, positionMs: ms }),
 
   listProfiles: nothing,
@@ -327,6 +338,16 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   openMeetingFolder: shape({ meetingId: id, folder: oneOf('meeting', 'audio', 'exports') }),
   exportMeeting: exportRequest,
   revealExport: shape({ exportId: id }),
+  exportAudio: shape({
+    exportId: id,
+    meetingId: id,
+    format: oneOf('wav'),
+    microphone: flag,
+    meeting: flag,
+    mixed: flag,
+  }),
+  cancelAudioExport: shape({ exportId: id }),
+  revealAudioExport: shape({ exportId: id }),
 
   getPrivacyJurisdictions: nothing,
   getSharedLibraryNotice: nothing,
@@ -338,6 +359,10 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   installModelUpdate: shape({ role: modelRole }),
   revertModel: shape({ role: modelRole }),
 
+  getLibraryRecovery: nothing,
+  resolveLibraryRecovery: shape({
+    action: oneOf('switchToEarlier', 'tryAgain', 'openEarlierFolder'),
+  }),
   getSetupStatus: nothing,
   startModelDownload: nothing,
   cancelModelDownload: nothing,

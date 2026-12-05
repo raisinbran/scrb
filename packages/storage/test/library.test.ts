@@ -34,6 +34,8 @@ async function seeded(
 
 // chmod cannot make a folder read-only on Windows; those failure paths are checked on the Mac.
 const itPosix = it.skipIf(process.platform === 'win32');
+// Root ignores directory permission bits, so a read-only folder does not make deletes fail.
+const itPermissions = it.skipIf(process.platform === 'win32' || process.getuid?.() === 0);
 
 describe('private library storage', () => {
   itPosix('creates a new library root with private permissions', async () => {
@@ -654,7 +656,7 @@ describe('delete', () => {
     expect((await readFile(path.join(root, 'index.sqlite'))).includes(needle)).toBe(false);
   });
 
-  itPosix(
+  itPermissions(
     'reports failure when the folder cannot go, keeps the meeting, and a retry finishes',
     async () => {
       const root = await tempDir();
@@ -676,7 +678,7 @@ describe('delete', () => {
     },
   );
 
-  itPosix('reports a cache file that would not go, and the next open sweeps it', async () => {
+  itPermissions('reports a cache file that would not go, and the next open sweeps it', async () => {
     const root = await tempDir();
     let library = await Library.open({ root });
     const { id } = await seeded(library);
@@ -874,7 +876,9 @@ describe('auto-delete', () => {
   });
 
   it.each([
+    ['15d', 15],
     ['30d', 30],
+    ['60d', 60],
     ['90d', 90],
     ['180d', 180],
     ['1y', 365],
@@ -931,7 +935,7 @@ describe('auto-delete', () => {
     await library.close();
   });
 
-  itPosix('a failed audio delete is reported and retried', async () => {
+  itPermissions('a failed audio delete is reported and retried', async () => {
     const clock = { t: start };
     const library = await Library.open({ root: await tempDir(), now: () => new Date(clock.t) });
     const { id } = await seeded(library);
@@ -1029,7 +1033,9 @@ describe('search', () => {
     expect(found.results).toHaveLength(12);
     expect(elapsedMs).toBeLessThan(10_000);
     await library.close();
-  });
+    // The seeding above is 120 meetings of real file and SQLite writes: ~2 s on a Mac, over the 30 s
+    // default on windows-latest. Only library.search() is measured (limit above), so the setup gets room.
+  }, 120_000);
 
   it('stops when cancelled, and leaves unfinished imports out', async () => {
     const library = await Library.open({ root: await tempDir() });

@@ -1,6 +1,6 @@
 {
   "name": "scrb",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Local, offline meeting recorder for Windows 11 and Apple Silicon Macs.",
   "license": "UNLICENSED",
@@ -23,15 +23,16 @@
     "test:smoke": "npm run test:smoke -w @scrb/desktop",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:register": "node scripts/check-register-ids.mjs",
-    "check": "npm run typecheck && npm run lint && npm test && npm run check:boundaries && npm run check:register"
+    "check:gate-status": "node scripts/check-gate-status.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run check:boundaries && npm run check:register && npm run check:gate-status"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.13.0",
+    "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.2",
+    "typescript-eslint": "8.74.0",
     "vitest": "5.0.5"
   }
 }

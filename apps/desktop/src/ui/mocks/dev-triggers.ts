@@ -111,6 +111,13 @@ export const DEV_TRIGGERS: DevTrigger[] = [
       b.emit('recordingHealth', { level: 'ok', warnings: [], diskFreeBytes: 180_000_000_000 }),
   },
   {
+    id: 'source-switched',
+    group: 'Live',
+    label: 'Source switched warning',
+    run: (b) =>
+      warn(b, 'deviceChanged', 'Switched the microphone. About a second of audio may be missing.'),
+  },
+  {
     id: 'mic-removed',
     group: 'Live',
     label: 'Selected mic removed',
@@ -275,6 +282,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     run: (b) => b.arm('modelsMissing'),
   },
   {
+    id: 'library-recovery',
+    group: 'Setup',
+    label: 'Moved library not found (then reload)',
+    run: (b) => b.arm('libraryRecovery'),
+  },
+  {
     id: 'download-offline',
     group: 'Setup',
     label: 'Next model download: offline',
@@ -303,6 +316,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     group: 'Setup',
     label: 'Permission denied',
     run: (b) => b.arm('permissionDenied'),
+  },
+  {
+    id: 'slow-pc',
+    group: 'Settings',
+    label: 'Computer benchmark finds a slow PC',
+    run: (b) => b.arm('slowPc'),
   },
   {
     id: 'no-model-info',

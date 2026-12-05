@@ -65,6 +65,18 @@
       "stagedAs": "onnxruntime-THIRD-PARTY-NOTICES.txt"
     },
     {
+      "name": "WebRTC audio processing (echo filter, Windows)",
+      "version": "statically linked",
+      "license": "BSD-3-Clause",
+      "textFile": "packages/transcription/licenses/windows/webrtc-audio-processing-COPYING.txt"
+    },
+    {
+      "name": "Abseil (echo filter, Windows)",
+      "version": "statically linked",
+      "license": "Apache-2.0",
+      "textFile": "packages/transcription/licenses/windows/abseil-LICENSE.txt"
+    },
+    {
       "name": "Microsoft Visual C++ runtime (Windows)",
       "version": "redistributable",
       "license": "Microsoft redistributable terms",

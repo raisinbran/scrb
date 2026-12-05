@@ -103,6 +103,38 @@ describe('configured final-pass Whisper options', () => {
     expect(runFinalPassMock).toHaveBeenCalledWith(expect.objectContaining({ useGpu: true }));
   });
 
+  describe('benchmark tuning', () => {
+    const run = async (
+      whisper: unknown,
+      tuning: { useGpu?: boolean; sherpaThreads?: number } | undefined,
+    ) => {
+      const runner = createFinalPassRunner(
+        writeConfig(whisper),
+        undefined,
+        undefined,
+        () => tuning,
+      );
+      await runner(runInput());
+      return runFinalPassMock.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    };
+
+    it('supplies GPU and speaker-tool threads when the config says nothing', async () => {
+      const options = await run(OMIT, { useGpu: true, sherpaThreads: 6 });
+      expect(options).toMatchObject({ useGpu: true, sherpaThreads: 6 });
+    });
+
+    it('lets an explicit whisper.useGpu in the config win over the measured choice', async () => {
+      expect(await run({ useGpu: false }, { useGpu: true })).toMatchObject({ useGpu: false });
+      expect(await run({ useGpu: true }, { useGpu: false })).toMatchObject({ useGpu: true });
+    });
+
+    it('changes nothing without tuning', async () => {
+      const options = await run(OMIT, undefined);
+      expect(options).not.toHaveProperty('useGpu');
+      expect(options).not.toHaveProperty('sherpaThreads');
+    });
+  });
+
   it('forwards false to enable Whisper CPU mode', async () => {
     const runner = createFinalPassRunner(writeConfig({ useGpu: false }));
     await runner(runInput());

@@ -41,6 +41,13 @@ final class Track {
     private var liveGeneration: UInt32 = 0
     var generation: UInt32 = 0
     var nextHost: UInt64 = 0
+    /// The device sample number the next slot should start at; nil when unknown.
+    var nextSample: Double?
+    private var lastDropped: UInt64 = 0
+    private var pendingMissing: (cause: String, frames: Double)?
+    private var clock = ChunkClock()
+    /// The next chunk follows the device sample clock: a rollover, or a split with no backward jump.
+    private var deviceContinuous = false
     var nextOpenReason = "start"
     var deviceRate = 0.0
     var converter: RateConverter?
@@ -69,17 +76,29 @@ final class Track {
             // Each slot's own rate: slots from the old device can outlive a switch.
             let rate = slot.pointee.rate
             let gapSeconds = nextHost == 0 ? 0 : (Double(slot.pointee.host) - Double(nextHost)) / rtTicksPerSecond
+            let sampleTime: Double? = slot.pointee.sampleValid != 0 ? slot.pointee.sampleTime : nil
+            // The capture plan's 2 ms rule, judged on the device's own sample clock, which host stamps cannot show.
+            var skipFrames = 0.0
+            if let sampleTime, let nextSample { skipFrames = sampleTime - nextSample }
+            let skipped = abs(skipFrames) >= 0.002 * rate
             var reason: String?
             if slot.pointee.generation != generation {
                 endChunk(reason: "pause")
                 generation = slot.pointee.generation
                 nextOpenReason = "resume"
+                deviceContinuous = false
             } else if writer.isOpen && deviceRate != rate {
                 reason = "deviceChanged"
-            } else if gapSeconds > 0.05 {
+            } else if skipped || gapSeconds > 0.05 {
                 reason = "discontinuity"
+                deviceContinuous = skipFrames >= 0
+                if skipFrames > 0 {
+                    let cause = slot.pointee.droppedBefore > lastDropped ? "ringOverflow" : "deviceSkip"
+                    pendingMissing = (cause, skipFrames)
+                }
             } else if Double(writer.frames) >= chunkSeconds * Double(writer.rate) {
                 reason = "rollover"
+                deviceContinuous = true
             }
             if let reason, writer.isOpen {
                 endChunk(reason: reason)
@@ -87,15 +106,20 @@ final class Track {
             }
             if !writer.isOpen {
                 let tags = ["TRACK=\(name)", "SESSION=\(session.id)"]
-                let start = session.toSessionNs(host: slot.pointee.host)
+                let start = clock.start(hostNs: session.toSessionNs(host: slot.pointee.host), sampleTime: sampleTime,
+                                        rate: rate, continuous: deviceContinuous)
+                deviceContinuous = false
                 deviceRate = rate
                 if !prepareConverter(rate: rate)
                     || !writer.open(startNs: start, rate: converter == nil ? Int(rate) : RateConverter.outputRate,
                                     reason: nextOpenReason, tags: tags) {
                     reportWriteError("could not open a chunk at \(rate) Hz")
+                    pendingMissing = nil
                     rt_advance(ring)
                     continue
                 }
+                if let missing = pendingMissing { writer.markMissing(cause: missing.cause, frames: missing.frames) }
+                pendingMissing = nil
             }
             let frames = Int(slot.pointee.frames)
             withUnsafePointer(to: &slot.pointee.samples) { pointer in
@@ -115,8 +139,13 @@ final class Track {
                     converted.withUnsafeBufferPointer { writer.write($0) }
                 }
             }
+            writer.noteSlot(hostNs: ticksToNs(Int64(slot.pointee.host)), deviceFrames: UInt64(frames),
+                            droppedBefore: slot.pointee.droppedBefore, rate: rate, sampleTime: sampleTime,
+                            rateScalar: slot.pointee.rateScalar)
             if writer.failed { reportWriteError("disk write failed") }
             nextHost = slot.pointee.host + UInt64(Double(frames) / rate * rtTicksPerSecond)
+            nextSample = sampleTime.map { $0 + Double(frames) }
+            lastDropped = slot.pointee.droppedBefore
             rt_advance(ring)
         }
         // Everything before the cutoff is written, so a closed gate can end the chunk now.
@@ -143,6 +172,8 @@ final class Track {
         endChunk(reason: "permission")
         nextOpenReason = "permission"
         nextHost = 0
+        nextSample = nil
+        clock.reset()
         blocked = true
         mutex.unlock()
         say(["type": "event", "event": "permissionLost", "track": name])
@@ -192,6 +223,7 @@ final class Track {
         endChunk(reason: reason)
         nextOpenReason = reason
         nextHost = 0
+        nextSample = nil
         mutex.unlock()
     }
 }
@@ -289,6 +321,8 @@ final class Session {
         let meetingError = meetingStream.open(source: source)
         micTrack.active = micError == nil
         meetingTrack.active = meetingError == nil
+        // Positive proof for the app that a silent meeting track was a source that opened, not one that failed.
+        record(["event": meetingError == nil ? "meetingOpened" : "meetingFailed"])
         if let micError { say(["type": "event", "event": "streamDead", "track": "microphone", "message": micError]) }
         if let meetingError { say(["type": "event", "event": "streamDead", "track": "meeting", "message": meetingError]) }
         watch()
@@ -425,7 +459,8 @@ final class Session {
         let toDb = { (peak: UInt32) -> Double in peak == 0 ? -100 : 20 * log10(Double(peak) / 32767) }
         for track in [micTrack, meetingTrack] {
             let dropped = rt_take_dropped(track.ring)
-            if dropped > 0 { say(["type": "event", "event": "framesDropped", "track": track.name, "frames": dropped]) }
+            if dropped > 0 { say(["type": "event", "event": "framesDropped", "track": track.name, "frames": dropped,
+                                      "total": rt_dropped_total(track.ring)]) }
             guard streamSilent(track) else { continue }
             // Rebuilds stay on the main queue: two at once would leave a second stream feeding the ring.
             DispatchQueue.main.async { [self] in
@@ -505,6 +540,7 @@ final class Session {
         rt_touch(track.ring)
         rt_heard_now(track.ring)
         track.active = error == nil
+        if track === meetingTrack && error != nil { record(["event": "meetingFailed"]) }
         if quiet && error != nil { return error }
         if let error { say(["type": "event", "event": "streamDead", "track": track.name, "message": error]) }
         else { say(["type": "event", "event": "streamReopened", "track": track.name]) }

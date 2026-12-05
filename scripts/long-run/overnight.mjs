@@ -27,7 +27,16 @@ import {
 import { createInterface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
-import { LOST_AUDIO_LIMITS, assertEvidenceDir, checkChunkFrames, chooseSeconds, judgeLostAudio, judgeMarkedRunTotal, markedSpansFromLog } from './guards.mjs';
+import { clockLines, clockStats, healthLines, healthStats } from './clock-report.mjs';
+import {
+  LOST_AUDIO_LIMITS,
+  assertEvidenceDir,
+  checkChunkFrames,
+  chooseSeconds,
+  judgeLostAudio,
+  judgeMarkedRunTotal,
+  markedSpansFromLog,
+} from './guards.mjs';
 import { performance } from 'node:perf_hooks';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -106,6 +115,8 @@ async function main() {
   });
   worker.stderr.on('data', (data) => say(`helper stderr: ${String(data).trim()}`));
   const counts = {};
+  // Health and per-track health lines are kept for the clock diagnostics (the meters are not).
+  const healthLog = openSync(join(work, 'logs', 'helper-health.jsonl'), 'a');
   createInterface({ input: worker.stdout }).on('line', (line) => {
     let message;
     try {
@@ -119,6 +130,13 @@ async function main() {
       return;
     }
     counts[message.event] = (counts[message.event] ?? 0) + 1;
+    if (
+      message.event === 'health' ||
+      message.event === 'trackHealth' ||
+      message.event === 'framesDropped'
+    ) {
+      writeSync(healthLog, `${JSON.stringify({ t: clock(), ...message })}\n`);
+    }
     if (
       message.event !== 'health' &&
       message.event !== 'chunkClosed' &&
@@ -257,6 +275,7 @@ async function main() {
   };
   writeFileSync(join(work, 'logs', 'run.json'), JSON.stringify(facts, null, 2));
   closeSync(events);
+  closeSync(healthLog);
   if (stopFile && existsSync(stopFile)) rmSync(stopFile, { force: true });
   const report = await verify(work);
   writeFileSync(join(work, 'REPORT.txt'), `${report.join('\n')}\n`);
@@ -371,7 +390,9 @@ async function verify(work) {
   const results = [];
   const check = (name, passed, detail) => {
     results.push(passed);
-    out.push(`${passed === 'INCONCLUSIVE' ? 'INCONCLUSIVE' : passed ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
+    out.push(
+      `${passed === 'INCONCLUSIVE' ? 'INCONCLUSIVE' : passed ? 'PASS' : 'FAIL'}  ${name}: ${detail}`,
+    );
   };
   const ms = (ns) => ns / 1e6;
   const s = (ns) => (ns / 1e9).toFixed(3);
@@ -427,43 +448,47 @@ async function verify(work) {
       marked,
     });
     perTrack[track] = { chunks, audioNs: verdict.audioNs, lossNs: verdict.lossNs, verdict };
-    check(`${track} no lost audio`, verdict.status === 'INCONCLUSIVE' ? 'INCONCLUSIVE' : verdict.passed, verdict.detail);
+    check(
+      `${track} no lost audio`,
+      verdict.status === 'INCONCLUSIVE' ? 'INCONCLUSIVE' : verdict.passed,
+      verdict.detail,
+    );
     if (verdict.warning) out.push(`WARN  ${track}: ${verdict.warning}`);
+    out.push(...clockLines(track, clockStats(logText)));
   }
+  const healthFile = join(logs, 'helper-health.jsonl');
+  out.push(
+    ...(existsSync(healthFile)
+      ? healthLines(healthStats(readFileSync(healthFile, 'utf8')))
+      : ['clock helper health: not stored (run made before helper-health.jsonl)']),
+  );
   const runTotal = judgeMarkedRunTotal(TRACKS.map((track) => perTrack[track].verdict));
   check('marked gaps total, whole run', runTotal.ok, runTotal.detail);
 
-  // Drift: between consecutive chunks with no gap on either track, the change in (mic start - meeting start)
-  // is clock drift. Sum those changes along the run and take the worst change within any 4 hours.
-  const pairs = [];
-  const { microphone, meeting } = {
-    microphone: perTrack.microphone.chunks,
-    meeting: perTrack.meeting.chunks,
-  };
-  let j = 0;
-  let previous = null;
-  let cumulative = 0;
-  for (let i = 0; i < microphone.length && meeting.length; i += 1) {
-    while (
-      j + 1 < meeting.length &&
-      Math.abs(meeting[j + 1].startNs - microphone[i].startNs) <
-        Math.abs(meeting[j].startNs - microphone[i].startNs)
-    )
-      j += 1;
-    const difference = ms(microphone[i].startNs - meeting[j].startNs);
-    const plain = (chunk, before) =>
-      chunk.openReason === 'rollover' && before && Math.abs(chunk.startNs - before.endNs) <= 12e6;
-    if (
-      previous &&
-      previous.i === i - 1 &&
-      previous.j === j - 1 &&
-      plain(microphone[i], microphone[i - 1]) &&
-      plain(meeting[j], meeting[j - 1])
-    ) {
-      cumulative += difference - previous.difference;
-      pairs.push({ hours: microphone[i].startNs / 3.6e12, cumulative });
+  // Drift: each track's chunks are stamped on the host clock but hold a counted number of samples, so the
+  // step from one rollover chunk's end to the next one's start is that track's own clock error. Drift between
+  // tracks is the running sum of the microphone's steps minus the meeting's. It must not compare chunk start
+  // times directly: chunks differ in length by rate (24 kHz: 5.000 s, 48 kHz: 5.0027 s), so their boundaries
+  // slide past each other without any clock error (V-e: the 65.81 ms of the Nov 15 run).
+  const stepsOf = (chunks) => {
+    const steps = [];
+    for (let k = 1; k < chunks.length; k += 1) {
+      const step = ms(chunks[k].startNs - chunks[k - 1].endNs);
+      if (chunks[k].openReason === 'rollover' && Math.abs(step) <= 12)
+        steps.push({ startNs: chunks[k].startNs, step });
     }
-    previous = { i, j, difference };
+    return steps;
+  };
+  const meetingSteps = stepsOf(perTrack.meeting.chunks);
+  const pairs = [];
+  let seen = 0;
+  let meetingSum = 0;
+  let micSum = 0;
+  for (const { startNs, step } of stepsOf(perTrack.microphone.chunks)) {
+    while (seen < meetingSteps.length && meetingSteps[seen].startNs <= startNs)
+      meetingSum += meetingSteps[seen++].step;
+    micSum += step;
+    pairs.push({ hours: startNs / 3.6e12, cumulative: micSum - meetingSum });
   }
   let worst = 0;
   let low = 0;

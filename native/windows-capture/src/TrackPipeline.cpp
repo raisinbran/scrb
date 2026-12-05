@@ -387,8 +387,8 @@ void TrackPipeline::OnPermissionChanged() {
 
 void TrackPipeline::OnSourceChanged(const std::string& source) {
     EndLive(lastEndNs_);
-    CloseChunk("source");
-    pendingOpenReason_ = "source";
+    CloseChunk("sourceChanged");
+    pendingOpenReason_ = "sourceChanged";
     pendingCause_ = "source";
     cfg_.source = source;
 }

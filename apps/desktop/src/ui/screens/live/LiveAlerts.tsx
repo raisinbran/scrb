@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type {
   DeviceChange,
   RecordingHealth,
@@ -6,8 +7,10 @@ import type {
   TrackKind,
   TranscriptionLag,
 } from '@scrb/contracts';
-import { LAG_NOTICE_MS } from '../../lib/lag.ts';
+import { useEffect, useRef, useState } from 'react';
 import { formatElapsed } from '../../lib/format.ts';
+import { TRANSIENT_NOTICE_MS } from '../../lib/transient.ts';
+import { DismissButton } from '../../components/DismissButton.tsx';
 import styles from '../LiveScreen.module.css';
 
 const WARNING_TITLES: Record<RecordingWarningKind, string> = {
@@ -39,6 +42,11 @@ const TRACK_NAMES: Record<TrackKind, string> = {
   meeting: 'the meeting audio',
 };
 
+/** The recorder's note that a source switch worked. The same kind at start-up means the chosen mic is missing, which stays until the person acts. */
+function isSwitchAck(warning: RecordingWarning): boolean {
+  return warning.kind === 'deviceChanged' && warning.message.startsWith('Switched ');
+}
+
 function WarningBanner({ warning, failed }: { warning: RecordingWarning; failed: boolean }) {
   return (
     <div className={styles.banner} data-level={failed ? 'failed' : 'warning'} role="alert">
@@ -58,25 +66,34 @@ interface LiveAlertsProps {
   error: string | null;
   onUseDevice(device: DeviceChange['device']): void;
   onDismissDevice(): void;
+  children?: ReactNode;
 }
 
 export function LiveAlerts(props: LiveAlertsProps) {
   const { health, lag, active, device, error } = props;
+  // Source-switch notices the person closed or that faded by themselves; the health report keeps them.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  if (!active && hidden.size > 0) setHidden(new Set());
   return (
     <div className={styles.alerts}>
+      {props.children}
       {error && (
         <div className={styles.banner} data-level="failed" role="alert">
           {error}
         </div>
       )}
       {active &&
-        health?.warnings.map((warning) => (
-          <WarningBanner
-            key={`${warning.kind}-${warning.atMs}`}
-            warning={warning}
-            failed={health.level === 'failed'}
-          />
-        ))}
+        health?.warnings.map((warning) => {
+          const key = `${warning.kind}-${warning.atMs}`;
+          if (hidden.has(key)) return null;
+          return isSwitchAck(warning) ? (
+            <FadingNotice key={key} onDismiss={() => setHidden((all) => new Set(all).add(key))}>
+              {warning.message}
+            </FadingNotice>
+          ) : (
+            <WarningBanner key={key} warning={warning} failed={health.level === 'failed'} />
+          );
+        })}
       {active && health?.level === 'failed' && health.warnings.length === 0 && (
         <div className={styles.banner} data-level="failed" role="alert">
           Recording has failed. Audio saved so far is kept.
@@ -93,13 +110,45 @@ export function LiveAlerts(props: LiveAlertsProps) {
           <strong>Live transcription is restarting.</strong> New text may be delayed.
         </div>
       )}
-      {active && lag?.status === 'lagging' && lag.lagMs >= LAG_NOTICE_MS && (
-        <div className={styles.banner} data-level="warning" role="status">
-          <strong>Transcript is catching up.</strong> It is about {Math.round(lag.lagMs / 1000)}{' '}
-          seconds behind.
-        </div>
-      )}
-      {device && <DeviceNotice {...props} device={device} />}
+      {device && <DeviceNotice key={deviceKey(device)} {...props} device={device} />}
+    </div>
+  );
+}
+
+/** How long the device notice stays before it fades itself; the fade is the last 0.5 s of this. */
+export const DEVICE_NOTICE_MS = TRANSIENT_NOTICE_MS;
+
+function deviceKey(device: DeviceChange): string {
+  return `${device.kind}-${device.device.id}-${device.fallbackDevice?.id ?? ''}`;
+}
+
+/** A short, closable notice that removes itself after DEVICE_NOTICE_MS, fading over its last half second. */
+function FadingNotice({
+  onDismiss,
+  stays = false,
+  children,
+}: {
+  onDismiss(): void;
+  /** A notice that offers an action never times out; only the X closes it. */
+  stays?: boolean;
+  children: ReactNode;
+}) {
+  // The timer starts once; later renders hand it the newest callback instead of restarting it.
+  const latest = useRef(onDismiss);
+  useEffect(() => {
+    latest.current = onDismiss;
+  });
+  useEffect(() => {
+    if (stays) return undefined;
+    const timer = setTimeout(() => latest.current(), DEVICE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [stays]);
+  return (
+    <div className={stays ? styles.banner : styles.deviceNotice} data-level="info" role="status">
+      {children}
+      <span className={styles.dismissSlot}>
+        <DismissButton label="Dismiss" onClick={onDismiss} />
+      </span>
     </div>
   );
 }
@@ -111,27 +160,25 @@ function DeviceNotice({
 }: Pick<LiveAlertsProps, 'onUseDevice' | 'onDismissDevice'> & { device: DeviceChange }) {
   const name = device.device.name;
   const text = device.fallbackDevice
-    ? `${name} is gone. Now using ${device.fallbackDevice.name}.`
+    ? `${name} is gone. Using ${device.fallbackDevice.name}.`
     : device.kind === 'removed'
-      ? `${name} was disconnected.`
+      ? `${name} disconnected.`
       : device.kind === 'defaultChanged'
-        ? `The system default microphone is now ${name}.`
-        : `${name} was connected.`;
+        ? `Default mic is now ${name}.`
+        : `${name} connected.`;
   return (
-    <div className={styles.banner} data-level="warning" role="status">
-      <strong>Device changed.</strong> {text}
+    <FadingNotice onDismiss={onDismissDevice} stays={device.suggestSwitch === true}>
+      {text}
       {device.suggestSwitch && (
         <button
           type="button"
           className={styles.linkButton}
+          aria-label={`Use ${name}`}
           onClick={() => onUseDevice(device.device)}
         >
-          Use {name}
+          Use it
         </button>
       )}
-      <button type="button" className={styles.linkButton} onClick={onDismissDevice}>
-        Dismiss
-      </button>
-    </div>
+    </FadingNotice>
   );
 }

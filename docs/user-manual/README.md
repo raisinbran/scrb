@@ -65,7 +65,7 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 ## 11. Delete and storage
 
 - **Delete** on a meeting asks you to confirm, then removes its files. If some files cannot be removed, it lists them and offers **Try again**. This is not secure erasure: backups and copies you made remain.
-- **Settings > Storage** can auto-delete after 30, 90, 180 days or 1 year (default **Never**), either **Audio** only or **Audio & Transcript**.
+- **Settings > Storage** can auto-delete after 15, 30, 60, 90, 180 days or 1 year (default **Never**), either **Audio** only or **Audio & Transcript**.
 - Scribe keeps everything on this computer and uploads nothing itself; a cloud-synced library folder may be uploaded by its service. Protect it with your system's disk encryption (BitLocker or FileVault). A privacy reminder about recording consent may appear; it is not legal advice, and you are responsible for consent.
 
 ## 12. Settings

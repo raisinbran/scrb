@@ -30,11 +30,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   transcriptionQuality: 'balanced',
   summaryDefaultLength: 'brief',
-  storageLocation: '/Users/example/MeetingScribe',
+  storageLocation: '/Users/example/Documents/Scribe',
   autoDelete: { period: 'never', scope: 'audioOnly' },
   location: { country: 'US', usState: 'NY' },
   theme: 'system',
   transcriptFontPx: 15,
+  voiceProfiles: true,
 };
 
 export const INPUT_DEVICES: InputDevice[] = [

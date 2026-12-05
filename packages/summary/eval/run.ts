@@ -3,7 +3,7 @@
  *
  * Usage (always one meeting per process, so the model lock is released between meetings):
  *   lockf -k ~/.local/share/scrb-node/model.lock taskpolicy -c utility \
- *     node dist/eval/run.js <fixtures_dir> <out_dir> <meeting> [--no-coverage] [--section-chars N] [--coverage-chars N]
+ *     node dist/eval/run.js <fixtures_dir> <out_dir> <meeting> [--no-coverage] [--section-chars N] [--coverage-chars N] [--settled-only] [--drop-weak]
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -95,8 +95,12 @@ async function main(): Promise<void> {
     readFileSync(join(fixtures, `${meeting}.reference.json`), 'utf8'),
   ) as { actions: string[]; decisions: string[] };
   const worker = new LlamaServerWorker({
-    serverPath: join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
-    modelPath: join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
+    serverPath:
+      process.env.SCRB_LLAMA_SERVER ?? join(ASSETS, 'upstream/llama.cpp/build/bin/llama-server'),
+    modelPath: process.env.SCRB_LLM_MODEL ?? join(ASSETS, 'models/llm/Qwen3.5-9B-Q4_K_M.gguf'),
+    ...(process.env.SCRB_LLM_GPU_LAYERS
+      ? { gpuLayers: Number(process.env.SCRB_LLM_GPU_LAYERS) }
+      : {}),
   });
   const llm = new RecordingLlm(worker, join(out, `${meeting}.recording.json`));
   let peakRss = 0;
@@ -106,6 +110,10 @@ async function main(): Promise<void> {
     const extraction = await extractItems(transcript, llm, {
       sectionChars: arg(rest, '--section-chars', 16000),
       coverageChars: rest.includes('--no-coverage') ? 0 : arg(rest, '--coverage-chars', 8000),
+      precision: {
+        settledOnly: rest.includes('--settled-only'),
+        dropWeakEvidence: rest.includes('--drop-weak'),
+      },
       onProgress: (done, total) => console.error(`${meeting}: ${done}/${total}`),
     });
     const extractSeconds = (Date.now() - extractStart) / 1000;

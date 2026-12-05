@@ -1,5 +1,6 @@
 import {
   ContractError,
+  type PerformanceCheckSummary,
   matchesMeetingFilter,
   isValidRequest,
   type AppSettings,
@@ -10,6 +11,7 @@ import {
   type CallName,
   type DeleteResult,
   type EventName,
+  type FinalPassProgress,
   type ActiveImport,
   type ImportFailureReason,
   type ImportStage,
@@ -57,6 +59,7 @@ import {
   correctWordRange,
   finalizeProvisionalWords,
   reassignWordRange,
+  selectionOverlapsOtherSpeech,
   type TranscriptEdit,
 } from './corrections.ts';
 import { createPrng } from './prng.ts';
@@ -68,6 +71,7 @@ import {
   withWordStates,
 } from './transcript.ts';
 import { readStored, writeStored } from '../lib/stored-value.ts';
+import { isListedState } from '../lib/us-states.ts';
 
 const SETTINGS_KEY = 'scrb.mock.settings';
 const LONG_MEETING_WORDS = 80_000;
@@ -111,7 +115,7 @@ const IMPORT_FAULTS = {
     message: 'There is not enough disk space to import this file.',
   },
 } as const;
-const PICKED_STORAGE_LOCATION = '/Users/example/Documents/Meeting Scribe';
+const PICKED_STORAGE_LOCATION = '/Users/example/Documents/Scribe';
 
 /** Armed faults change what the next matching call does; see `dev-triggers.ts`. */
 export type ArmedFault =
@@ -130,7 +134,9 @@ export type ArmedFault =
   | 'profileDeleteFails'
   | 'permissionDenied'
   | 'noModelInfo'
+  | 'slowPc'
   | 'modelsMissing'
+  | 'libraryRecovery'
   | 'startDenied';
 
 type Handlers = {
@@ -244,7 +250,22 @@ function finalized(segment: TranscriptSegment): TranscriptSegment {
   return finalizeProvisionalWords(segment) ?? segment;
 }
 
-function toListItem(meeting: MeetingDetail): MeetingListItem {
+/** The fixture pass that is already under way when the mock starts, as after an app restart. */
+function midPassProgress(): Map<string, FinalPassProgress> {
+  return new Map([
+    [
+      'meeting-final-pass',
+      {
+        meetingId: 'meeting-final-pass',
+        stage: 'transcribing',
+        fraction: 0.4,
+        startedAt: '2026-10-29T17:00:00Z',
+      },
+    ],
+  ]);
+}
+
+function toListItem(meeting: MeetingDetail, progress?: FinalPassProgress): MeetingListItem {
   return {
     id: meeting.id,
     title: meeting.title,
@@ -254,13 +275,18 @@ function toListItem(meeting: MeetingDetail): MeetingListItem {
     status: meeting.status,
     summaryState: meeting.summaryState,
     speakerCount: meeting.speakerCount,
+    ...(progress && meeting.status === 'finalPassRunning' ? { finalPassProgress: progress } : {}),
   };
 }
 
 export class MockBackend implements Backend {
   private readonly listeners = new Map<EventName, Set<Listener>>();
   private readonly armed = new Set<ArmedFault>();
+  private performanceCheck: PerformanceCheckSummary | null = null;
+  private stopCheck: (() => void) | null = null;
   private readonly savedExports = new Set<string>();
+  private audioRun: { id: string; cancelled: boolean } | undefined;
+  private readonly savedAudio = new Set<string>();
   /** Running summaries, with the state to restore if one is cancelled. */
   private readonly summaryRuns = new Map<
     string,
@@ -275,6 +301,8 @@ export class MockBackend implements Backend {
     readStored<SettingsPatch>(SETTINGS_KEY) ?? {},
   );
   private library: MeetingDetail[] = createLibrary();
+  private latestProgress = midPassProgress();
+
   private profiles: VoiceProfile[] = VOICE_PROFILES.map((profile) => ({ ...profile }));
   private profileUndo: {
     kind: 'rename' | 'merge';
@@ -317,6 +345,7 @@ export class MockBackend implements Backend {
   private readonly activeImports = new Map<string, ActiveImport & { timer: Timer }>();
   private readonly pickedFiles = new Map<string, PickedAudioFile>();
   private playback: { meetingId: string; positionMs: number } | null = null;
+  private playbackRate = 1;
   private playbackTimer: ReturnType<typeof setInterval> | undefined;
   private readonly endedImports = new Set<string>();
   private health: RecordingHealth | null = null;
@@ -375,6 +404,7 @@ export class MockBackend implements Backend {
   reset(): void {
     this.armed.clear();
     this.library = createLibrary();
+    this.latestProgress = midPassProgress();
     this.summaries.clear();
     this.transcripts.clear();
     this.history.clear();
@@ -394,6 +424,16 @@ export class MockBackend implements Backend {
 
   private finalPassStarts = new Map<string, string>();
 
+  /** Sets what an already running pass reports in the meeting list, as after an app restart; null means no report yet. */
+  setMidPassProgress(meetingId: string, report: FinalPassProgress | null): void {
+    if (report) this.latestProgress.set(meetingId, report);
+    else this.latestProgress.delete(meetingId);
+  }
+
+  private listItem(meeting: MeetingDetail): MeetingListItem {
+    return toListItem(meeting, this.latestProgress.get(meeting.id));
+  }
+
   private emitFinalPassProgress(
     meetingId: string,
     stage: 'queued' | 'transcribing' | 'diarizing' | 'finishing',
@@ -401,8 +441,13 @@ export class MockBackend implements Backend {
   ): void {
     const startedAt = this.finalPassStarts.get(meetingId) ?? new Date().toISOString();
     this.finalPassStarts.set(meetingId, startedAt);
-    this.emit('finalPassProgress', { meetingId, stage, fraction, startedAt });
-    if (stage === 'finishing' && fraction === 1) this.finalPassStarts.delete(meetingId);
+    const report = { meetingId, stage, fraction, startedAt };
+    this.latestProgress.set(meetingId, report);
+    this.emit('finalPassProgress', report);
+    if (stage === 'finishing' && fraction === 1) {
+      this.finalPassStarts.delete(meetingId);
+      this.latestProgress.delete(meetingId);
+    }
   }
 
   /** What the end of a real final pass looks like to the UI: final words and a ready meeting. */
@@ -414,7 +459,7 @@ export class MockBackend implements Backend {
       this.rewriteHistory(meeting.id, finalized);
       this.updateMeetingStatus(meeting.id, { status: 'ready', transcriptionFailure: null });
       this.emitFinalPassProgress(meeting.id, 'finishing', 1);
-      this.emit('meetingChanged', toListItem(this.findMeeting(meeting.id)));
+      this.emit('meetingChanged', this.listItem(this.findMeeting(meeting.id)));
     }
   }
 
@@ -427,9 +472,9 @@ export class MockBackend implements Backend {
     if (
       after &&
       before &&
-      JSON.stringify(toListItem(after)) !== JSON.stringify(toListItem(before))
+      JSON.stringify(this.listItem(after)) !== JSON.stringify(this.listItem(before))
     ) {
-      this.emit('meetingChanged', toListItem(after));
+      this.emit('meetingChanged', this.listItem(after));
     }
   }
 
@@ -941,7 +986,10 @@ export class MockBackend implements Backend {
     this.playback = playback;
     this.playbackTimer = setInterval(() => {
       const endMs = this.audioEndMs(meetingId);
-      playback.positionMs = Math.min(playback.positionMs + PLAYBACK_STEP_MS, endMs);
+      playback.positionMs = Math.min(
+        playback.positionMs + PLAYBACK_STEP_MS * this.playbackRate,
+        endMs,
+      );
       const isPlaying = playback.positionMs < endMs;
       this.emit('playbackPosition', { ...playback, isPlaying });
       if (!isPlaying) this.stopPlayback();
@@ -1033,7 +1081,13 @@ export class MockBackend implements Backend {
     });
   }
 
-  private correct(meetingId: string, range: WordRange, text: string, remember: boolean) {
+  private correct(
+    meetingId: string,
+    range: WordRange,
+    text: string,
+    remember: boolean,
+    applyToAll = false,
+  ) {
     const segments = this.transcriptOf(meetingId);
     const edit = correctWordRange(segments, range, text, this.id('correction'));
     if (!edit) {
@@ -1041,7 +1095,31 @@ export class MockBackend implements Backend {
     }
     if (remember) this.rememberTerm(text, edit.originalText);
     this.applyEdit(meetingId, edit.before, edit.after);
-    return this.pushUndo(meetingId, { before: edit.before, after: edit.after });
+    const target = edit.originalText.split(' ');
+    const before = new Map(edit.before.map((segment) => [segment.id, segment]));
+    const runs: WordRange[] = [];
+    for (const segment of applyToAll ? this.transcriptOf(meetingId) : []) {
+      for (let at = 0; at + target.length <= segment.words.length; at++) {
+        const run = segment.words.slice(at, at + target.length);
+        if (run.some((word, k) => word.text !== target[k] || word.state === 'corrected')) continue;
+        runs.push({ firstWordId: run[0]!.id, lastWordId: run.at(-1)!.id });
+        at += target.length - 1;
+      }
+    }
+    for (const run of runs) {
+      const other = correctWordRange(
+        this.transcriptOf(meetingId),
+        run,
+        text,
+        this.id('correction'),
+      );
+      if (!other) continue;
+      for (const item of other.before) if (!before.has(item.id)) before.set(item.id, item);
+      this.applyEdit(meetingId, other.before, other.after);
+    }
+    const touched = new Set(before.keys());
+    const finals = this.transcriptOf(meetingId).filter((segment) => touched.has(segment.id));
+    return this.pushUndo(meetingId, { before: [...before.values()], after: finals });
   }
 
   private rememberTerm(term: string, misheard: string): void {
@@ -1144,7 +1222,7 @@ export class MockBackend implements Backend {
         },
         ...this.library,
       ];
-      this.emit('meetingChanged', toListItem(this.findMeeting(meetingId)));
+      this.emit('meetingChanged', this.listItem(this.findMeeting(meetingId)));
       this.transcripts.set(meetingId, []);
       this.second = 0;
       this.liveStartMs = 0;
@@ -1154,7 +1232,7 @@ export class MockBackend implements Backend {
         status: 'recording',
         meetingId,
         elapsedMs: 0,
-        privacyBannerRequired: this.settings.location.usState === 'IL',
+        privacyBannerRequired: isListedState(this.settings.location.usState),
       });
       const health: RecordingHealth = { level: 'ok', warnings: [], diskFreeBytes: FULL_DISK_BYTES };
       this.emit('recordingHealth', health);
@@ -1204,7 +1282,8 @@ export class MockBackend implements Backend {
       return file;
     },
     importAudioFile: ({ fileToken, buildVoiceProfiles }) => {
-      const privacyBannerRequired = buildVoiceProfiles && this.settings.location.usState === 'IL';
+      const privacyBannerRequired =
+        buildVoiceProfiles && isListedState(this.settings.location.usState);
       const importId = this.id('import');
       const { fileName, fileDate } = this.pickedFiles.get(fileToken) ?? PICKED_FILE;
       if (this.recording.status !== 'idle') {
@@ -1313,10 +1392,16 @@ export class MockBackend implements Backend {
       this.findMeeting(meetingId);
       return this.undoStateOf(meetingId);
     },
-    applyCorrection: ({ meetingId, range, text, remember }) =>
-      this.correct(meetingId, range, text, remember),
+    applyCorrection: ({ meetingId, range, text, remember, applyToAll }) =>
+      this.correct(meetingId, range, text, remember, applyToAll),
     reassignSpeaker: ({ meetingId, range, speakerId }) => {
       this.findSpeaker(meetingId, speakerId);
+      if (selectionOverlapsOtherSpeech(this.transcriptOf(meetingId), range)) {
+        throw new ContractError({
+          code: 'conflict',
+          message: 'These words overlap other speech.',
+        });
+      }
       const edit = reassignWordRange(this.transcriptOf(meetingId), range, speakerId);
       if (!edit) {
         throw new ContractError({ code: 'notFound', message: 'That text is no longer available.' });
@@ -1331,6 +1416,10 @@ export class MockBackend implements Backend {
       const positionMs = this.playback?.meetingId === meetingId ? this.playback.positionMs : 0;
       this.stopPlayback();
       this.emit('playbackPosition', { meetingId, positionMs, isPlaying: false });
+    },
+    setPlaybackRate: ({ meetingId, rate }) => {
+      this.findMeeting(meetingId);
+      this.playbackRate = rate;
     },
     // The mock moves the clock only; it has no audio files to serve.
     getPlaybackMedia: () => ({ chunks: [], nextPositionMs: null }),
@@ -1441,6 +1530,12 @@ export class MockBackend implements Backend {
       );
     },
     splitSpeaker: ({ meetingId, range, newLabel }) => {
+      if (selectionOverlapsOtherSpeech(this.transcriptOf(meetingId), range)) {
+        throw new ContractError({
+          code: 'conflict',
+          message: 'These words overlap other speech.',
+        });
+      }
       const speaker: Speaker = {
         id: this.id('sp-split'),
         label: newLabel,
@@ -1507,10 +1602,13 @@ export class MockBackend implements Backend {
       }
       this.suggestions = this.suggestions.filter((item) => item.id !== id);
       if (accepted) {
+        // Fixture terms already use term-1..3, so a fresh id must skip any that are taken.
+        let termId = this.id('term');
+        while (this.terms.some((item) => item.id === termId)) termId = this.id('term');
         this.terms = [
           ...this.terms,
           {
-            id: this.id('term'),
+            id: termId,
             term: suggestion.term,
             misheard: suggestion.misheard,
             contexts: [],
@@ -1599,7 +1697,7 @@ export class MockBackend implements Backend {
       this.library
         .filter((meeting) => matchesMeetingFilter(meeting, filter))
         .toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))
-        .map(toListItem),
+        .map((meeting) => this.listItem(meeting)),
     getMeeting: ({ meetingId }) => this.findMeeting(meetingId),
     retryFinalPass: ({ meetingId }) => {
       const meeting = this.findMeeting(meetingId);
@@ -1617,7 +1715,7 @@ export class MockBackend implements Backend {
         status: 'finalPassRunning',
         transcriptionFailure: null,
       });
-      this.emit('meetingChanged', toListItem(this.findMeeting(meetingId)));
+      this.emit('meetingChanged', this.listItem(this.findMeeting(meetingId)));
       this.emitFinalPassProgress(meetingId, 'queued', 0);
       setTimeout(() => {
         if (this.library.find((item) => item.id === meetingId)?.status === 'finalPassRunning') {
@@ -1629,7 +1727,7 @@ export class MockBackend implements Backend {
         if (current?.status !== 'finalPassRunning') return;
         this.updateMeetingStatus(meetingId, { status: 'ready' });
         this.emitFinalPassProgress(meetingId, 'finishing', 1);
-        this.emit('meetingChanged', toListItem(this.findMeeting(meetingId)));
+        this.emit('meetingChanged', this.listItem(this.findMeeting(meetingId)));
       }, 1000);
     },
     updateMeeting: ({ meetingId, ...patch }) => {
@@ -1657,7 +1755,7 @@ export class MockBackend implements Backend {
           ...(inIndex ? [{ segmentId: null, startMs: null, snippet: null }] : []),
           ...this.textMatches(meeting.id, needle),
         ];
-        return matches.length > 0 ? [{ meeting: toListItem(meeting), matches }] : [];
+        return matches.length > 0 ? [{ meeting: this.listItem(meeting), matches }] : [];
       });
     },
     deleteMeeting: async ({ meetingId, removeLearnedData }): Promise<DeleteResult> => {
@@ -1705,6 +1803,50 @@ export class MockBackend implements Backend {
         );
       }, 900);
       return { exportId };
+    },
+    exportAudio: async (request) => {
+      const meeting = this.findMeeting(request.meetingId);
+      if (!['ready', 'recovered', 'transcriptionFailed'].includes(meeting.status)) {
+        return { status: 'failed', message: 'Wait for the recording and processing to finish.' };
+      }
+      const tracks = (['microphone', 'meeting', 'mixed'] as const).filter(
+        (track) => request[track],
+      );
+      if (tracks.length === 0) {
+        return { status: 'failed', message: 'Choose at least one audio file to save.' };
+      }
+      if (this.audioRun || this.savedAudio.has(request.exportId)) {
+        return { status: 'failed', message: 'An audio export is already running.' };
+      }
+      const run = { id: request.exportId, cancelled: false };
+      this.audioRun = run;
+      try {
+        for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (run.cancelled) return { status: 'cancelled' };
+          this.emit('audioExportProgress', { exportId: request.exportId, fraction });
+        }
+        this.savedAudio.add(request.exportId);
+        return {
+          status: 'saved',
+          fileNames: tracks.map(
+            (track) => `${meeting.startedAt.slice(0, 10)} ${meeting.title} - ${track}.wav`,
+          ),
+        };
+      } finally {
+        this.audioRun = undefined;
+      }
+    },
+    cancelAudioExport: ({ exportId }) => {
+      if (this.audioRun?.id === exportId) this.audioRun.cancelled = true;
+    },
+    revealAudioExport: ({ exportId }) => {
+      if (!this.savedAudio.has(exportId)) {
+        throw new ContractError({
+          code: 'notFound',
+          message: 'The saved audio could not be found.',
+        });
+      }
     },
     revealExport: ({ exportId }) => {
       if (!this.savedExports.has(exportId)) {
@@ -1773,6 +1915,20 @@ export class MockBackend implements Backend {
       }
     },
 
+    getLibraryRecovery: () =>
+      this.armed.has('libraryRecovery')
+        ? {
+            newFolder: 'D:\\Scribe Library (new location)',
+            earlierFolder: 'C:\\Users\\You\\Documents\\Scribe Library',
+          }
+        : null,
+    resolveLibraryRecovery: ({ action }) => {
+      if (!this.armed.has('libraryRecovery')) {
+        throw new ContractError({ code: 'conflict', message: 'There is nothing to recover.' });
+      }
+      if (action === 'switchToEarlier') this.armed.delete('libraryRecovery');
+    },
+
     getSetupStatus: () => {
       const missing = this.armed.has('modelsMissing');
       const denied = this.armed.has('permissionDenied');
@@ -1816,6 +1972,31 @@ export class MockBackend implements Backend {
       return this.armed.has('permissionDenied') ? 'denied' : 'granted';
     },
 
+    getPerformanceCheck: () => this.performanceCheck,
+    runPerformanceCheck: async () => {
+      // A fake PC: fast by default, slow when `slowPc` is armed. The real run takes up to 90 s.
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 600);
+        this.stopCheck = () => {
+          clearTimeout(timer);
+          reject(
+            new ContractError({ code: 'conflict', message: 'The computer check was stopped.' }),
+          );
+        };
+      });
+      this.stopCheck = null;
+      const slow = this.armed.has('slowPc');
+      this.performanceCheck = {
+        checkedAt: new Date().toISOString(),
+        outcome: slow ? 'slow' : 'ready',
+        recommendedQuality: slow ? 'fast' : 'balanced',
+        liveText: !slow,
+        gpu: slow ? null : true,
+        finalThreads: slow ? null : 8,
+      };
+      return this.performanceCheck;
+    },
+    cancelPerformanceCheck: () => this.stopCheck?.(),
     getAppInfo: () => (this.armed.has('noModelInfo') ? { ...APP_INFO, models: [] } : APP_INFO),
     getLicenses: () => LICENSES,
     openLogsFolder: () => undefined,

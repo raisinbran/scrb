@@ -6,6 +6,10 @@ import { MUTED_KEY, storedVolume, VOLUME_KEY } from '../../lib/playback-level.ts
 import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { stopClipPlayback } from '../../lib/clip-player.ts';
 import { clipSessionOpen } from '../../lib/clip-session.ts';
+import {
+  rememberedPlaybackPosition,
+  rememberPlaybackPosition,
+} from '../../lib/playback-position-memory.ts';
 
 const AUDIBLE_KEY = 'scrb.playback.lastAudibleVolume';
 const DEFAULT_AUDIBLE_VOLUME = 0.5;
@@ -24,13 +28,31 @@ export interface Playback {
   setVolume(volume: number): void;
   /** Silent: muted, or at zero volume. Unmuting restores an audible level. */
   toggleMute(): void;
+  /** Playback speed, 0.25 to 2. It starts at 1 for every meeting and is kept while one is open. */
+  rate: number;
+  /** Switches to the chosen speed. */
+  setRate(rate: number): void;
 }
 
 /** The backend keeps the clock; this mirrors its position for every tab of one meeting. */
 /** A null meeting is idle: no audio is opened and nothing is sent to the backend. */
 export function usePlayback(meetingId: MeetingId | null): Playback {
   const backend = useBackend();
-  const [positionMs, setPositionMs] = useState(0);
+  // Held with its meeting, so another meeting shows its own remembered position at once.
+  const [shown, setShown] = useState<{ meetingId: MeetingId | null; positionMs: number }>({
+    meetingId,
+    positionMs: 0,
+  });
+  const positionMs =
+    shown.meetingId === meetingId
+      ? shown.positionMs
+      : meetingId === null
+        ? 0
+        : rememberedPlaybackPosition(meetingId);
+  const setPositionMs = useCallback(
+    (next: number) => setShown({ meetingId, positionMs: next }),
+    [meetingId],
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const playing = useRef(false);
@@ -41,6 +63,8 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     const value = readStored<number>(AUDIBLE_KEY);
     return typeof value === 'number' && value > 0 && value <= 1 ? value : DEFAULT_AUDIBLE_VOLUME;
   });
+  const [rate, setRateState] = useState(1);
+  const rateRef = useRef(1);
   const level = useRef({ volume, muted });
   useEffect(() => {
     level.current = { volume, muted: muted || volume === 0 };
@@ -52,11 +76,14 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     const audio = new PlaybackEngine(backend, meetingId, setError);
     engine.current = audio;
     audio.setVolume(level.current.volume, level.current.muted);
+    // The backend keeps one speed for all meetings, so every open starts both sides at 1x.
+    void backend.call('setPlaybackRate', { meetingId, rate: 1 }).catch(() => undefined);
     const off = backend.on('playbackPosition', (position) => {
       if (position.meetingId !== meetingId) return;
       // Events of a clip's borrowed session are not this meeting's, except a pause of its audio.
       if (clipSessionOpen() && (position.isPlaying || !playing.current)) return;
       setPositionMs(position.positionMs);
+      rememberPlaybackPosition(meetingId, position.positionMs);
       setIsPlaying(position.isPlaying);
       playing.current = position.isPlaying;
     });
@@ -64,12 +91,17 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
       off();
       audio.dispose();
       engine.current = null;
+      // The backend keeps one speed; the next meeting starts at normal speed.
+      if (rateRef.current !== 1) {
+        rateRef.current = 1;
+        setRateState(1);
+        void backend.call('setPlaybackRate', { meetingId, rate: 1 }).catch(() => undefined);
+      }
       if (playing.current) void backend.call('pauseAudio', { meetingId }).catch(() => undefined);
       playing.current = false;
       setIsPlaying(false);
-      setPositionMs(0);
     };
-  }, [backend, meetingId]);
+  }, [backend, meetingId, setPositionMs]);
 
   const report = useCallback((failure: unknown) => {
     setError(failure instanceof Error ? failure.message : 'The audio could not be played.');
@@ -81,15 +113,42 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
       stopClipPlayback();
       setError(null);
       setPositionMs(target);
+      rememberPlaybackPosition(meetingId, target);
       engine.current?.seek(Math.round(target)).catch(report);
     },
-    [meetingId, report],
+    [meetingId, report, setPositionMs],
   );
 
   const pause = useCallback(() => {
     if (meetingId === null) return;
     backend.call('pauseAudio', { meetingId }).catch(report);
   }, [backend, meetingId, report]);
+
+  const setPosition = useCallback(
+    (target: number) => {
+      setPositionMs(target);
+      if (meetingId !== null) rememberPlaybackPosition(meetingId, target);
+    },
+    [meetingId, setPositionMs],
+  );
+
+  const setRate = useCallback(
+    (next: number) => {
+      if (meetingId === null) return;
+      const mine = engine.current;
+      backend
+        .call('setPlaybackRate', { meetingId, rate: next })
+        .then(() => {
+          // The meeting changed while the call was out; its answer is not this player's.
+          if (engine.current !== mine) return;
+          rateRef.current = next;
+          setRateState(next);
+          engine.current?.setRate(next);
+        })
+        .catch(report);
+    },
+    [backend, meetingId, report],
+  );
 
   const setVolume = useCallback((next: number) => {
     const clamped = Math.min(1, Math.max(0, next));
@@ -121,10 +180,12 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
     error,
     play,
     pause,
-    setPosition: setPositionMs,
+    setPosition,
     volume,
     muted: muted || volume === 0,
     setVolume,
     toggleMute,
+    rate,
+    setRate,
   };
 }

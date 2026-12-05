@@ -40,7 +40,14 @@ const BACKGROUNDS = [
   '--color-surface',
   '--color-surface-sidebar',
   '--color-surface-raised',
+  '--color-banner',
   '--color-surface-hover',
+  '--color-line-current',
+  '--color-page',
+  '--color-card',
+  '--color-card-inset',
+  '--color-control',
+  '--color-control-hover',
 ];
 
 describe('resolveTheme', () => {
@@ -67,6 +74,24 @@ describe.each(['light', 'dark'] as const)('%s tokens', (theme) => {
     }
   });
 
+  it('draws the progress track at 3:1 against the surfaces it sits on', () => {
+    for (const background of ['--color-surface', '--color-surface-raised']) {
+      const ratio = contrast(
+        tokens['--color-progress-track'] as string,
+        tokens[background] as string,
+      );
+      expect(ratio, background).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('meets WCAG AA for text written on the progress track', () => {
+    const ratio = contrast(
+      tokens['--color-on-track'] as string,
+      tokens['--color-progress-track'] as string,
+    );
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('meets WCAG AA for text on the accent color', () => {
     const ratio = contrast(
       tokens['--color-on-accent'] as string,
@@ -90,14 +115,16 @@ describe('component styles', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('use the one radius token, or a true circle', () => {
+  it('use the two radius tokens, or a true circle', () => {
     const files = readdirSync(uiDir, { recursive: true, encoding: 'utf8' }).filter(
       (file) => file.endsWith('.css') && !/MiniRecording|tokens\.css/.test(file),
     );
     const bad = files.flatMap((file) =>
       [...readFileSync(join(uiDir, file), 'utf8').matchAll(/border-radius:\s*([^;]+);/g)]
         .map((m) => m[1] as string)
-        .filter((value) => !['var(--radius)', '50%', '0'].includes(value.trim()))
+        .filter(
+          (value) => !['var(--radius)', 'var(--radius-control)', '50%', '0'].includes(value.trim()),
+        )
         .map((value) => `${file}: ${value}`),
     );
     expect(bad).toEqual([]);

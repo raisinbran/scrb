@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chunk } from './chunk-fixture.ts';
-import { lateStartNsFor, readPages, sealAudio, type TrackName } from './recovery.ts';
+import {
+  lateStartNsFor,
+  readPages,
+  readSealedGaps,
+  sealAudio,
+  type TrackName,
+} from './recovery.ts';
 
 const dead = async () => false;
 const SECOND = 1_000_000_000;
@@ -205,6 +211,56 @@ describe('sealAudio', () => {
     expect(gaps).toEqual([
       { kind: 'paused', track: 'both', startNs: 2 * SECOND, endNs: 5 * SECOND },
     ]);
+  });
+
+  it('confirms a pause after a long stretch on the device clock that has drifted from the host clock', async () => {
+    // 5.6 hours of rollover chunks: the device-derived end is 0.15 s behind the host time of the pause (about 7.5 ppm).
+    put('meeting', '000000.opus', chunk(0, 0, 20_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.15 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps).toEqual([
+      { kind: 'paused', track: 'both', startNs: 20_000.15 * SECOND, endNs: 20_003 * SECOND },
+    ]);
+  });
+
+  it('counts the stretch back through rollover chunks to the last host-anchored open', async () => {
+    put('meeting', '000000.opus', chunk(0, 0, 10_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 10_000 * SECOND, 10_000, 'rollover'));
+    put('meeting', '000002.opus', chunk(2, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.9 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.map((gap) => gap.kind)).toEqual(['paused']);
+  });
+
+  it('restarts the stretch at a chunk that opened on the host clock', async () => {
+    // Same 0.9 s offset, but the stretch began at 10 000 s, so only about 0.6 s of drift is allowed.
+    put('meeting', '000000.opus', chunk(0, 0, 10_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 10_000 * SECOND, 10_000, 'resume'));
+    put('meeting', '000002.opus', chunk(2, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_000.9 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.some((gap) => gap.kind === 'audioMissing')).toBe(true);
+  });
+
+  it('still reports a gap that starts well before a pause after a long stretch', async () => {
+    put('meeting', '000000.opus', chunk(0, 0, 20_000, 'start'));
+    put('meeting', '000001.opus', chunk(1, 20_003 * SECOND, 2, 'resume'));
+    events([
+      { event: 'pause', atNs: 20_002 * SECOND, seq: 1 },
+      { event: 'resume', atNs: 20_003 * SECOND, seq: 2 },
+    ]);
+    const { gaps } = await sealAudio(audio, dead);
+    expect(gaps.some((gap) => gap.kind === 'audioMissing')).toBe(true);
   });
 
   it('ends a meeting that crashed while paused at the pause', async () => {
@@ -401,15 +457,50 @@ describe('sealAudio', () => {
     ]);
   });
 
-  it('does not call a silent whole-computer track lost', async () => {
-    put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
-    mkdirSync(join(audio, 'meeting'));
-    events([{ event: 'open', wholeComputer: true, seq: 1 }, stopEvent(2 * SECOND)]);
-    const { outcome, gaps } = await sealAudio(audio, dead);
-    expect(outcome).toBe('ready');
-    expect(gaps).toEqual([
-      { kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND },
-    ]);
+  describe('a silent whole-computer meeting track', () => {
+    const open = { event: 'open', wholeComputer: true, seq: 1 };
+    const opened = { event: 'meetingOpened', seq: 2 };
+    const possibly = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
+    // Failures stay visible: the display hides only short `possiblyMissing` marks.
+    const missing = [{ kind: 'audioMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
+    const run = async (log: object[]) => {
+      put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
+      mkdirSync(join(audio, 'meeting'));
+      events(log);
+      return sealAudio(audio, dead);
+    };
+
+    it('keeps a short silence in the sealed data for display filtering', async () => {
+      const { outcome, gaps, tracks } = await run([open, opened, stopEvent(2 * SECOND)]);
+      expect(outcome).toBe('ready');
+      expect(gaps).toEqual(possibly);
+      expect(tracks.meeting?.gaps).toEqual(possibly);
+      expect(readSealedGaps(audio, 2 * SECOND)).toEqual(possibly);
+    });
+
+    it('still warns, as missing, when the log has no proof the source opened (older helper, or failed open)', async () => {
+      expect((await run([open, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
+    });
+
+    it('still warns when the source failed to open, e.g. permission denied', async () => {
+      const failed = { event: 'meetingFailed', seq: 2 };
+      expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
+    });
+
+    it('still warns when the source died after opening', async () => {
+      const died = { event: 'meetingFailed', seq: 3 };
+      expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual(missing);
+    });
+
+    it('still warns after a crash with no clean stop', async () => {
+      expect((await run([open, opened])).gaps).toEqual(missing);
+    });
+
+    it('still warns after a worker restart', async () => {
+      const restart = { event: 'restart', atNs: 1 * SECOND, seq: 3 };
+      const { gaps } = await run([open, opened, restart, stopEvent(2 * SECOND)]);
+      expect(gaps.filter((gap) => gap.track === 'meeting')).not.toEqual([]);
+    });
   });
 
   it.each(['device', 'serviceRestarted'])(

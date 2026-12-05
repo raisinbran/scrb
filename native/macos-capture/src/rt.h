@@ -16,7 +16,12 @@ typedef struct {
   uint64_t host;
   uint32_t frames;
   uint32_t generation;
+  uint64_t droppedBefore; // cumulative frames the ring dropped before this slot (diagnostics only)
   double rate;
+  // The device's own sample clock for the slot's first frame, valid only when sampleValid is 1.
+  double sampleTime;
+  double rateScalar; // 0 when the device gave none
+  uint32_t sampleValid;
   int16_t samples[RT_SLOT_FRAMES];
 } RtSlot;
 
@@ -24,6 +29,7 @@ typedef struct {
   _Atomic uint64_t head;
   _Atomic uint64_t tail;
   _Atomic uint64_t dropped;
+  _Atomic uint64_t droppedTotal; // never reset: the health tick takes `dropped`
   _Atomic uint64_t lastPacketHost;
   _Atomic uint64_t lastSoundHost;
   _Atomic uint32_t peak;
@@ -73,7 +79,10 @@ static inline RtRing *rt_ring_create(void) {
   return ring;
 }
 
-static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_t host) {
+// sampleTime, rateScalar and flags come from the IO proc's AudioTimeStamp. They are copied into slots
+// for the writer thread and never change which samples are kept.
+static inline void rt_capture_stamped(RtRing *ring, const AudioBufferList *list, uint64_t host,
+                                      double sampleTime, double rateScalar, uint32_t flags) {
   atomic_store(&ring->lastPacketHost, host);
   const AudioBuffer *buffer = NULL;
   for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
@@ -106,6 +115,7 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     uint64_t head = atomic_load(&ring->head);
     if (head - atomic_load(&ring->tail) >= RT_SLOTS) {
       atomic_fetch_add(&ring->dropped, frames - done);
+      atomic_fetch_add(&ring->droppedTotal, frames - done);
       return;
     }
     RtSlot *slot = &ring->slots[head % RT_SLOTS];
@@ -114,6 +124,10 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     slot->frames = count;
     slot->rate = ring->rate;
     slot->generation = generation;
+    slot->droppedBefore = atomic_load_explicit(&ring->droppedTotal, memory_order_relaxed);
+    slot->sampleValid = (flags & kAudioTimeStampSampleTimeValid) ? 1 : 0;
+    slot->sampleTime = sampleTime + done;
+    slot->rateScalar = (flags & kAudioTimeStampRateScalarValid) ? rateScalar : 0;
     for (uint32_t i = 0; i < count; i++) {
       float mixed = 0;
       for (uint32_t c = 0; c < channels; c++) mixed += input[(done + i) * channels + c];
@@ -125,6 +139,11 @@ static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_
     atomic_store(&ring->head, head + 1);
     done += count;
   }
+}
+
+// Sources without a device sample clock (the voice-processing mic, tests).
+static inline void rt_capture(RtRing *ring, const AudioBufferList *list, uint64_t host) {
+  rt_capture_stamped(ring, list, host, 0, 0, 0);
 }
 
 static inline RtSlot *rt_peek(RtRing *ring) {
@@ -146,6 +165,7 @@ static inline int rt_slot_silent(const RtSlot *slot) {
 static inline uint32_t rt_peak(RtRing *ring) { return atomic_load(&ring->peak); }
 static inline void rt_reset_peak(RtRing *ring) { atomic_store(&ring->peak, 0); }
 static inline int rt_empty(RtRing *ring) { return atomic_load(&ring->tail) == atomic_load(&ring->head); }
+static inline uint64_t rt_dropped_total(RtRing *ring) { return atomic_load(&ring->droppedTotal); }
 static inline uint64_t rt_take_dropped(RtRing *ring) { return atomic_exchange(&ring->dropped, 0); }
 
 static inline OpusEncoder *rt_encoder(int32_t rate, int *lookahead) {

@@ -1,10 +1,18 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ICONS } from './IconButton.tsx';
+import iconStyles from './IconButton.module.css';
+import { Tooltip } from './Tooltip.tsx';
 import styles from './Menu.module.css';
 
 export interface MenuItem {
   label: string;
   onSelect(): void;
+  /** Marks the current choice in a pick-one list (role menuitemradio). */
+  checked?: boolean;
+  /** Greyed out and inert; `hint` says why, in a tooltip. */
+  disabled?: boolean;
+  hint?: string;
 }
 
 interface MenuButtonProps {
@@ -12,12 +20,39 @@ interface MenuButtonProps {
   label: string;
   className?: string;
   items: MenuItem[];
-  children: ReactNode;
+  children?: ReactNode;
+  /** Where the list opens relative to the button. Above is a drop-up. */
+  placement?: 'below' | 'above';
+  /**
+   * Fixed width of the list in px, so it never resizes with its items. 'trigger' makes the list
+   * exactly as wide as the button that opened it.
+   */
+  menuWidth?: number | 'trigger';
+  disabled?: boolean;
+  /** Small, centred labels, for short labels in a menu as narrow as its button. */
+  compact?: boolean;
+  /** A tooltip for the button itself (one word is usually enough). */
+  tip?: string;
+  /** Draws the button as a standard icon button (30px, `IconButton` look) instead of text. */
+  icon?: keyof typeof ICONS;
 }
 
+type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
+
 /** A button that opens a menu. Arrow keys move, Escape closes, focus returns to the button. */
-export function MenuButton({ label, className, items, children }: MenuButtonProps) {
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+export function MenuButton({
+  label,
+  className,
+  items,
+  children,
+  placement = 'below',
+  menuWidth,
+  disabled,
+  compact,
+  tip,
+  icon,
+}: MenuButtonProps) {
+  const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -25,7 +60,9 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector('button')?.focus();
+    const entries = menu.current?.querySelectorAll('button');
+    const current = menu.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    (current ?? entries?.[0])?.focus();
     const onPointerDown = (event: PointerEvent) => {
       if (!menu.current?.contains(event.target as Node)) setPosition(null);
     };
@@ -35,7 +72,14 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
 
   const toggle = () => {
     const rect = button.current?.getBoundingClientRect();
-    setPosition(open || !rect ? null : { top: rect.bottom + 4, left: rect.left });
+    if (open || !rect) return setPosition(null);
+    const width = menuWidth === 'trigger' ? Math.round(rect.width) : menuWidth;
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (width ?? 200) - 4));
+    setPosition(
+      placement === 'above'
+        ? { left, bottom: window.innerHeight - rect.top + 4, width }
+        : { left, top: rect.bottom + 4, width },
+    );
   };
 
   const close = () => {
@@ -61,20 +105,31 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
     }
   };
 
+  const trigger = (
+    <button
+      ref={button}
+      type="button"
+      className={icon ? [iconStyles.button, className].filter(Boolean).join(' ') : className}
+      aria-label={label}
+      disabled={disabled}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? menuId : undefined}
+      onClick={toggle}
+    >
+      {icon ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={iconStyles.icon}>
+          <path d={ICONS[icon]} />
+        </svg>
+      ) : (
+        children
+      )}
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className={className}
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={toggle}
-      >
-        {children}
-      </button>
+      {tip ? <Tooltip label={tip}>{trigger}</Tooltip> : trigger}
       {position &&
         createPortal(
           <div
@@ -83,23 +138,44 @@ export function MenuButton({ label, className, items, children }: MenuButtonProp
             className={styles.menu}
             role="menu"
             aria-label={label}
-            style={position}
+            style={
+              position.width
+                ? { ...position, minWidth: position.width, boxSizing: 'border-box' }
+                : position
+            }
             onKeyDown={onKeyDown}
           >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={styles.item}
-                role="menuitem"
-                onClick={() => {
-                  close();
-                  item.onSelect();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+            {items.map((item) => {
+              const entry = (
+                <button
+                  key={item.label}
+                  type="button"
+                  className={[
+                    compact ? `${styles.item} ${styles.compact}` : styles.item,
+                    item.disabled ? styles.itemDisabled : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                  aria-checked={item.checked}
+                  aria-disabled={item.disabled ? true : undefined}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    close();
+                    item.onSelect();
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+              return item.disabled && item.hint ? (
+                <Tooltip key={item.label} label={item.hint} placement="right">
+                  {entry}
+                </Tooltip>
+              ) : (
+                entry
+              );
+            })}
           </div>,
           document.body,
         )}

@@ -1,3 +1,4 @@
+import { startFinalPassProgress } from '../../lib/final-pass-progress.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -9,9 +10,12 @@ import { RecordingsScreen } from '../RecordingsScreen.tsx';
 
 const SLOW = { timeout: 5000 };
 let backend: MockBackend;
+/** The mock starts with one pass 40% done, as after a restart; cases about the first report start without it. */
+let beforeAnyReport = false;
 
-function renderScreen() {
-  backend = new MockBackend();
+function renderScreen(existing?: MockBackend) {
+  backend = existing ?? new MockBackend();
+  if (!existing && beforeAnyReport) backend.setMidPassProgress('meeting-final-pass', null);
   render(
     <BackendProvider backend={backend}>
       <RecordingsScreen />
@@ -43,19 +47,62 @@ describe('Recordings', () => {
     backend.dispose();
   });
 
+  describe('tab accessibility', () => {
+    it('labels the panel with its tab while the tabs fit', async () => {
+      renderScreen();
+      await openMeeting(/Vendor call/);
+      const panel = screen.getByRole('tabpanel');
+      expect(panel.getAttribute('aria-labelledby')).toBe('meeting-tab-Transcript');
+      expect(document.getElementById('meeting-tab-Transcript')).toBeTruthy();
+    });
+
+    it('never points the panel at tab buttons that are not rendered when the tabs collapse', async () => {
+      // Only the tab row measures itself here; every other observer stays silent.
+      class FakeObserver {
+        constructor(private readonly callback: () => void) {}
+        observe(target: Element) {
+          if (target.getAttribute('role') === 'tablist') this.callback();
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('ResizeObserver', FakeObserver);
+      const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+      const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(10);
+      try {
+        renderScreen();
+        fireEvent.click(await button(/Vendor call/));
+        const dropdown = await screen.findByRole('button', { name: /Meeting section: Transcript/ });
+        expect(dropdown).toBeTruthy();
+        expect(screen.queryByRole('tab')).toBeNull();
+        expect(screen.queryByRole('tabpanel')).toBeNull();
+        const panel = screen.getByRole('region', { name: 'Meeting section: Transcript' });
+        expect(panel.hasAttribute('aria-labelledby')).toBe(false);
+      } finally {
+        width.mockRestore();
+        client.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   describe('re-process', () => {
     it('re-runs a finished meeting and shows the processing banner', async () => {
       renderScreen();
       await openMeeting(/Weekly project sync/);
       expect(screen.queryByText(/Your edits and speaker names are kept/)).toBeNull();
-      const button = screen.getByRole('button', { name: 'Re-process' });
+      const button = screen.getByRole('button', { name: 'Re-process transcription' });
       fireEvent.focus(button);
       expect(screen.getByRole('tooltip').textContent).toBe(
-        'Re-run speech recognition and speaker detection. Uses the model currently selected in Settings. Edits and speaker names are kept where the words still match. The summary may become outdated.',
+        'Re-process transcription. Recommended if the model in Settings was upgraded from before. Edits and speaker names are kept where the words still match. The summary may become outdated.',
       );
       fireEvent.click(button);
       expect(await screen.findByRole('progressbar', {}, SLOW)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Re-process' })).toBeNull();
+      // The library list has its own progress bar, so wait for the detail view to swap the button out.
+      await waitFor(
+        () => expect(screen.queryByRole('button', { name: 'Re-process transcription' })).toBeNull(),
+        SLOW,
+      );
     });
   });
 
@@ -70,7 +117,10 @@ describe('Recordings', () => {
     it('filters by source', async () => {
       renderScreen();
       await button(/Budget review/);
-      fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'imported' } });
+      fireEvent.focus(screen.getByLabelText('Search recordings'));
+      fireEvent.click(screen.getByRole('menuitem', { name: /From a specific source/ }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Imported' }));
+      expect(screen.getByText('Source: Imported')).toBeTruthy();
       await waitFor(() => expect(screen.queryByText('Budget review')).toBeNull());
       expect(screen.getByText('Imported interview recording')).toBeTruthy();
     });
@@ -78,17 +128,81 @@ describe('Recordings', () => {
     it('filters by date', async () => {
       renderScreen();
       await button(/Budget review/);
+      fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /Recorded before a date/ }));
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-10-22' } });
+      expect(screen.getByText('To: 10/22/26')).toBeTruthy();
       await waitFor(() => expect(screen.queryByText('Budget review')).toBeNull());
+    });
+
+    it('opens the filter list by typing a keyword, and removes a chip with Backspace', async () => {
+      renderScreen();
+      await button(/Budget review/);
+      const search = screen.getByLabelText('Search recordings') as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'source:' } });
+      expect(search.value).toBe('');
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Imported' }));
+      await waitFor(() => expect(screen.queryByText('Budget review')).toBeNull());
+      fireEvent.keyDown(search, { key: 'Backspace' });
+      expect(screen.queryByText('Source: Imported')).toBeNull();
+      expect(await button(/Budget review/)).toBeTruthy();
+    });
+
+    it('opens the dropdown on focus, narrows it by typing a keyword prefix, and closes on Escape', async () => {
+      renderScreen();
+      await button(/Budget review/);
+      const search = screen.getByLabelText('Search recordings');
+      fireEvent.focus(search);
+      expect(screen.getByRole('menu', { name: 'Filters' })).toBeTruthy();
+      fireEvent.change(search, { target: { value: 'fr' } });
+      expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+      fireEvent.change(search, { target: { value: 'weekly' } });
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('applies several filters from the More filters dialog and clears them', async () => {
+      renderScreen();
+      await button(/Budget review/);
+      fireEvent.focus(screen.getByLabelText('Search recordings'));
+      fireEvent.click(screen.getByRole('menuitem', { name: /More filters/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Filters' });
+      fireEvent.change(within(dialog).getByRole('combobox', { name: /^Source/ }), {
+        target: { value: 'imported' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add date' }));
+      fireEvent.change(within(dialog).getByLabelText('Before date'), {
+        target: { value: '2026-10-30' },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply filters' }));
+      expect(await screen.findByText('Source: Imported')).toBeTruthy();
+      expect(screen.getByText('To: 10/30/26')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('moves through the filter list with the arrow keys and closes with Escape', async () => {
+      renderScreen();
+      await button(/Budget review/);
+      const search = screen.getByLabelText('Search recordings');
+      fireEvent.keyDown(search, { key: 'ArrowDown' });
+      const items = screen.getAllByRole('menuitem');
+      expect(items).toHaveLength(4);
+      expect(items[3]?.textContent).toContain('More filters');
+      await waitFor(() => expect(document.activeElement).toBe(items[0]));
+      fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(items[1]);
+      fireEvent.keyDown(items[1] as HTMLElement, { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(search);
     });
 
     it('focuses the title after meeting navigation', async () => {
       renderScreen();
-      (await button(/Weekly project sync/)).focus();
+      const row = await button(/Weekly project sync/);
+      row.focus();
       await openMeeting(/Weekly project sync/);
-      await waitFor(() =>
-        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Recordings' })),
-      );
+      // The list stays beside the meeting, so focus stays on the row that was pressed.
+      await waitFor(() => expect(document.activeElement).toBe(row));
+      expect(row.getAttribute('aria-current')).toBe('true');
     });
 
     it('searches transcripts and opens a match at its time', async () => {
@@ -100,6 +214,28 @@ describe('Recordings', () => {
       const snippets = await screen.findAllByText('northern');
       fireEvent.click(snippets[0]?.closest('button') as HTMLElement);
       expect(await screen.findByRole('tab', { name: 'Transcript' })).toBeTruthy();
+    });
+
+    it('puts the playhead at a search match, also when its meeting is already open', async () => {
+      renderScreen();
+      await openMeeting(/Budget review/);
+      fireEvent.change(screen.getByLabelText('Search recordings'), {
+        target: { value: 'northern depot' },
+      });
+      const snippets = await screen.findAllByText('northern');
+      const match = snippets[0]?.closest('button') as HTMLElement;
+      const at = match.querySelector('span')?.textContent as string;
+      const [minutes, seconds] = at.split(':').map(Number) as [number, number];
+      const slider = () => screen.getByLabelText('Playback position') as HTMLInputElement;
+      fireEvent.click(match);
+      await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
+      expect(Math.abs(Number(slider().value) - (minutes * 60 + seconds) * 1000)).toBeLessThan(1000);
+
+      // Moving the playhead away and choosing the same result again must jump back to it.
+      fireEvent.change(slider(), { target: { value: '0' } });
+      await waitFor(() => expect(Number(slider().value)).toBe(0));
+      fireEvent.click(match);
+      await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(0));
     });
 
     it('says when nothing matches, and differs from an empty library', async () => {
@@ -123,17 +259,24 @@ describe('Recordings', () => {
   });
 
   describe('final processing indicator', () => {
+    beforeEach(() => {
+      beforeAnyReport = true;
+    });
+    afterEach(() => {
+      beforeAnyReport = false;
+    });
+
     it('shows a provisional-text banner in the meeting and removes it when processing ends', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
-      expect(screen.getByText(/Final transcript is still being processed/)).toBeTruthy();
-      // The backend reports no final-pass progress, so the bar must not claim a position.
+      expect(screen.getByText(/Processing final transcript\. Text may change/)).toBeTruthy();
+      // No report yet: an empty, determinate bar, never a sweeping one.
       const bar = screen.getByRole('progressbar', { name: 'Final transcript processing' });
-      expect(bar.getAttribute('aria-valuenow')).toBeNull();
-      expect(screen.getByText(/Time since you opened this view/)).toBeTruthy();
+      expect(bar.getAttribute('aria-valuenow')).toBe('0');
       backend.finishFinalPass();
       await waitFor(
-        () => expect(screen.queryByText(/Final transcript is still being processed/)).toBeNull(),
+        () =>
+          expect(screen.queryByText(/Processing final transcript\. Text may change/)).toBeNull(),
         SLOW,
       );
       expect(screen.getByRole('tab', { name: 'Transcript' })).toBeTruthy();
@@ -142,7 +285,7 @@ describe('Recordings', () => {
     it('anchors the banner inside the transcript panel, never over the header or tabs', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
-      const banner = screen.getByText(/Final transcript is still being processed/);
+      const banner = screen.getByText(/Processing final transcript\. Text may change/);
       const panel = document.getElementById('meeting-panel');
       expect(panel?.contains(banner)).toBe(true);
       expect(screen.getByRole('tablist', { name: 'Meeting' }).contains(banner)).toBe(false);
@@ -167,8 +310,28 @@ describe('Recordings', () => {
       );
       const bar = screen.getByRole('progressbar', { name: 'Final transcript processing' });
       expect(bar.getAttribute('aria-valuenow')).toBe('60');
-      expect(screen.getByText('Working out who spoke')).toBeTruthy();
-      expect(screen.queryByText(/Time since you opened this view/)).toBeNull();
+      expect(screen.getAllByText('Working out who spoke...').length).toBeGreaterThan(0);
+    });
+
+    it('shows a small progress bar under a processing meeting in the list', async () => {
+      renderScreen();
+      const on = vi.spyOn(backend, 'on');
+      const row = (await screen.findByText(/Budget review/)).closest('li') as HTMLElement;
+      const bar = () =>
+        within(row).getByRole('progressbar', { name: /Final transcript processing/ });
+      expect(bar().getAttribute('aria-valuenow')).toBe('0');
+      await waitFor(() =>
+        expect(on).toHaveBeenCalledWith('finalPassProgress', expect.any(Function)),
+      );
+      act(() =>
+        backend.emit('finalPassProgress', {
+          meetingId: 'meeting-final-pass',
+          stage: 'transcribing',
+          fraction: 0.3,
+          startedAt: new Date().toISOString(),
+        }),
+      );
+      expect(bar().getAttribute('aria-valuenow')).toBe('30');
     });
 
     it('ignores progress that goes backwards, and starts over for a new pass', async () => {
@@ -201,20 +364,25 @@ describe('Recordings', () => {
       expect(value()).toBe('90');
       await report('transcribing', 0.2, A);
       expect(value()).toBe('90');
-      expect(screen.getByText('Working out who spoke')).toBeTruthy();
+      expect(screen.getAllByText('Working out who spoke...').length).toBeGreaterThan(0);
       await report('diarizing', 0.9, A);
       expect(value()).toBe('90');
-      await report('finishing', 1, A);
-      expect(value()).toBe('100');
+      await report('diarizing', 0.99, A);
+      expect(value()).toBe('99');
+      expect(
+        within(
+          screen.getByText(/^Processing final transcript\./).closest('[role="status"]')
+            ?.parentElement as HTMLElement,
+        ).getByText('99.0%'),
+      ).toBeTruthy();
       await report('diarizing', 0.95, A);
-      expect(value()).toBe('100');
-      expect(screen.getByText('Finishing up')).toBeTruthy();
+      expect(value()).toBe('99');
       await report('queued', 0, B);
       expect(value()).toBe('0');
       // A late report from the older pass must not undo the newer one.
       await report('finishing', 1, A);
       expect(value()).toBe('0');
-      expect(screen.getByText('Waiting to start')).toBeTruthy();
+      expect(screen.getAllByText('Waiting to start...').length).toBeGreaterThan(0);
     });
 
     it('other meetings progress does not touch this banner', async () => {
@@ -232,42 +400,120 @@ describe('Recordings', () => {
         screen
           .getByRole('progressbar', { name: 'Final transcript processing' })
           .getAttribute('aria-valuenow'),
-      ).toBeNull();
+      ).toBe('0');
+    });
+
+    it('shows an empty bar for a re-run waiting behind the previous pass finishing at 100%', async () => {
+      const early = new MockBackend();
+      startFinalPassProgress(early);
+      early.emit('finalPassProgress', {
+        meetingId: 'meeting-final-pass',
+        stage: 'finishing',
+        fraction: 1,
+        startedAt: '2026-11-27T10:00:00.000Z',
+      });
+      renderScreen(early);
+      const row = (await screen.findByText(/Budget review/)).closest('li') as HTMLElement;
+      expect(
+        within(row)
+          .getByRole('progressbar', { name: /Final transcript processing/ })
+          .getAttribute('aria-valuenow'),
+      ).toBe('0');
+    });
+
+    it('starts a list opened after a restart at the real progress the list returns', async () => {
+      const restarted = new MockBackend();
+      restarted.setMidPassProgress('meeting-final-pass', {
+        meetingId: 'meeting-final-pass',
+        stage: 'diarizing',
+        fraction: 0.7,
+        startedAt: '2026-11-27T10:00:00.000Z',
+      });
+      renderScreen(restarted);
+      const row = (await screen.findByText(/Budget review/)).closest('li') as HTMLElement;
+      expect(
+        within(row)
+          .getByRole('progressbar', { name: /Final transcript processing/ })
+          .getAttribute('aria-valuenow'),
+      ).toBe('70');
+      await openMeeting(/Budget review/);
+      expect(
+        screen
+          .getByRole('progressbar', { name: 'Final transcript processing' })
+          .getAttribute('aria-valuenow'),
+      ).toBe('70');
+      // A later event never goes backwards from the seeded value within the same pass.
+      act(() =>
+        backend.emit('finalPassProgress', {
+          meetingId: 'meeting-final-pass',
+          stage: 'transcribing',
+          fraction: 0.2,
+          startedAt: '2026-11-27T10:00:00.000Z',
+        }),
+      );
+      expect(
+        screen
+          .getByRole('progressbar', { name: 'Final transcript processing' })
+          .getAttribute('aria-valuenow'),
+      ).toBe('70');
+    });
+
+    it('seeds a row and banner that mount mid-pass from the latest report', async () => {
+      const early = new MockBackend();
+      startFinalPassProgress(early);
+      early.emit('finalPassProgress', {
+        meetingId: 'meeting-final-pass',
+        stage: 'transcribing',
+        fraction: 0.4,
+        startedAt: new Date().toISOString(),
+      });
+      renderScreen(early);
+      const row = (await screen.findByText(/Budget review/)).closest('li') as HTMLElement;
+      expect(
+        within(row)
+          .getByRole('progressbar', { name: /Final transcript processing/ })
+          .getAttribute('aria-valuenow'),
+      ).toBe('40');
+      await openMeeting(/Budget review/);
+      expect(
+        screen
+          .getByRole('progressbar', { name: 'Final transcript processing' })
+          .getAttribute('aria-valuenow'),
+      ).toBe('40');
     });
 
     it('lets the banner be dismissed with an X', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
-      fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
-      expect(screen.queryByText(/Final transcript is still being processed/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(/Processing final transcript\. Text may change/)).toBeNull();
     });
 
     it('shows the banner again after leaving and reopening the same processing meeting', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
-      fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
-      expect(screen.queryByText(/Final transcript is still being processed/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(/Processing final transcript\. Text may change/)).toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Back to Recordings' }));
-      await button(/Budget review/);
+      await openMeeting(/Vendor call/);
       await openMeeting(/Budget review/);
-      expect(screen.getByText(/Final transcript is still being processed/)).toBeTruthy();
+      expect(screen.getByText(/Processing final transcript\. Text may change/)).toBeTruthy();
     });
 
     it('keeps a dismissed banner hidden while switching tabs in the same meeting', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
-      fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
       fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
       fireEvent.click(screen.getByRole('tab', { name: 'Transcript' }));
-      expect(screen.queryByText(/Final transcript is still being processed/)).toBeNull();
+      expect(screen.queryByText(/Processing final transcript\. Text may change/)).toBeNull();
     });
 
-    it('keeps the narrower banner and progress bar within the same content width', async () => {
+    it('keeps the banner slim, with a 2px progress bar along its bottom edge', async () => {
       renderScreen();
       await openMeeting(/Budget review/);
       const banner = screen
-        .getByText(/Final transcript is still being processed/)
+        .getByText(/Processing final transcript\. Text may change/)
         .closest('[class*="processingBanner"]');
       const progress = screen.getByRole('progressbar', { name: 'Final transcript processing' });
       expect(banner?.contains(progress)).toBe(true);
@@ -283,21 +529,21 @@ describe('Recordings', () => {
         join(__dirname, '../../components/Progress.module.css'),
         'utf8',
       );
-      expect(bannerCss.match(/\.processingBanner \{([^}]*)\}/)?.[1]).toMatch(/max-width: 448px/);
       expect(bannerCss.match(/\.processingBanner \{([^}]*)\}/)?.[1]).toMatch(
         /font-size: var\(--text-sm\)/,
       );
-      expect(bannerCss.match(/\.processingBanner \{([^}]*)\}/)?.[1]).toMatch(/width: 100%/);
-      expect(popupCss.match(/\.stack \{([^}]*)\}/)?.[1]).toMatch(
-        /width: min\(640px, calc\(100% - var\(--space-5\) \* 2\)\)/,
-      );
+      // The bar is the standard 6px Progress, in the flow under the text; no 2px override.
+      expect(bannerCss).not.toMatch(/slimBar/);
+      expect(bannerCss.match(/\.processingPercent \{([^}]*)\}/)?.[1]).toMatch(/min-width/);
+      expect(popupCss.match(/\.stack \{([^}]*)\}/)?.[1]).toMatch(/composes: stack from/);
       expect(progressCss.match(/\.track \{([^}]*)\}/)?.[1]).toMatch(/width: 100%/);
     });
 
     it('marks the library row as changing', async () => {
       renderScreen();
       await screen.findByText('Processing final transcript');
-      expect(screen.getByText('Text will change')).toBeTruthy();
+      expect(screen.queryByText('Text will change')).toBeNull();
+      expect(screen.getByRole('progressbar', { name: /Final transcript processing/ })).toBeTruthy();
     });
   });
 
@@ -338,13 +584,12 @@ describe('Recordings', () => {
       const reminder = /Voice-profile building (is|was) enabled for this import\./;
       expect(await screen.findByText(reminder)).toBeTruthy();
       fireEvent.click(
-        screen.getByRole('button', { name: /Dismiss voice-profile privacy reminder for/ }),
+        screen.getByRole('button', { name: 'Dismiss voice-profile privacy reminder' }),
       );
       expect(screen.queryByText(reminder)).toBeNull();
 
       fireEvent.click(await button(/Budget review/));
       await screen.findByRole('tab', { name: 'Transcript' });
-      fireEvent.click(screen.getByRole('button', { name: /Recordings/ }));
       await button('Import audio file');
       expect(screen.queryByText(reminder)).toBeNull();
     });
@@ -355,6 +600,17 @@ describe('Recordings', () => {
       await startImport(true);
       await screen.findByRole('button', { name: 'Open' }, SLOW);
       expect(screen.getByText('Voice-profile building was enabled for this import.')).toBeTruthy();
+    });
+
+    it('shows the import privacy reminder as an app banner, not inside the import card', async () => {
+      renderScreen();
+      await backend.call('updateSettings', { location: { country: 'US', usState: 'IL' } });
+      await startImport(true);
+      const reminder = await screen.findByText(
+        /Voice-profile building (is|was) enabled for this import\./,
+      );
+      expect(reminder.closest('li')).toBeNull();
+      expect(reminder.closest('[role="status"]')).not.toBeNull();
     });
 
     it('does not show the import privacy reminder when profiling is off', async () => {
@@ -378,7 +634,9 @@ describe('Recordings', () => {
       renderScreen();
       await startImport();
       fireEvent.click(await button(/Cancel import/));
-      await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+      await waitFor(() =>
+        expect(screen.queryByRole('progressbar', { name: /Importing/ })).toBeNull(),
+      );
       expect(await backend.call('listMeetings', {})).toHaveLength(6);
     });
 
@@ -484,7 +742,7 @@ describe('Recordings', () => {
       expect(call).toHaveBeenCalledWith('pauseAudio', expect.anything());
       expect(call).not.toHaveBeenCalledWith('seekAudio', expect.anything());
       for (const control of [
-        screen.getByRole('button', { name: 'Back 15 seconds' }),
+        screen.getByRole('button', { name: 'Skip back 15 seconds' }),
         screen.getByRole('tab', { name: 'Transcript' }),
         screen.getByRole('slider', { name: 'Playback position' }),
       ]) {
@@ -514,7 +772,7 @@ describe('Recordings', () => {
       await openMeeting(/Weekly project sync/);
       await screen.findAllByRole('button', { name: /Play from/ });
       const time = () => screen.getByRole('group', { name: 'Audio player' }).textContent;
-      const forward = screen.getByRole('button', { name: 'Forward 15 seconds' });
+      const forward = screen.getByRole('button', { name: 'Skip forward 15 seconds' });
       fireEvent.click(forward);
       expect(time()).toMatch(/00:15/);
       expect(fireEvent.keyDown(forward, { key: 'ArrowRight' })).toBe(false);
@@ -522,6 +780,102 @@ describe('Recordings', () => {
       const slider = screen.getByRole('slider', { name: 'Playback position' });
       expect(fireEvent.keyDown(slider, { key: 'ArrowLeft' })).toBe(false);
       expect(time()).toMatch(/00:15/);
+    });
+
+    it('always shows Jump to playback as an icon, disabled only while the transcript already follows', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      const show = () => screen.getByRole('button', { name: 'Jump to playback' });
+      expect(show().textContent).toBe('');
+      expect(show().getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));
+      expect(show().getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(show());
+      await screen.findAllByRole('button', { name: /Play from/ });
+      expect(screen.getByRole('tab', { name: 'Transcript' }).getAttribute('aria-selected')).toBe(
+        'true',
+      );
+      expect(show().getAttribute('aria-disabled')).toBe('true');
+    });
+
+    const speedButton = () => screen.getByRole('button', { name: /^Playback speed/ });
+    const pickSpeed = (name: string) => {
+      fireEvent.click(speedButton());
+      fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    };
+
+    it('picks the playback speed from a drop-up menu on a button that keeps its size', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      expect(speedButton().textContent).toBe('1x');
+      expect(speedButton().getAttribute('aria-haspopup')).toBe('menu');
+      fireEvent.click(speedButton());
+      const items = screen.getAllByRole('menuitemradio');
+      expect(items.map((item) => item.textContent)).toEqual([
+        '0.25x',
+        '0.5x',
+        '0.75x',
+        '1x',
+        '1.25x',
+        '1.5x',
+        '1.75x',
+        '2x',
+      ]);
+      expect(screen.getByRole('menuitemradio', { name: '1x' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+      // The current choice takes focus, so arrows start from it.
+      expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '1x' }));
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '1.25x' }));
+      await waitFor(() => expect(speedButton().textContent).toBe('1.25x'));
+      expect(speedButton().getAttribute('aria-label')).toBe('Playback speed 1.25x');
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('opens the speed menu exactly as wide as the speed button', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      const button = speedButton();
+      // jsdom has no layout, so give the button a measured width.
+      button.getBoundingClientRect = () => ({ width: 54, left: 0, top: 0 }) as DOMRect;
+      fireEvent.click(button);
+      const menu = screen.getByRole('menu');
+      expect(menu.style.width).toBe('54px');
+      expect(menu.style.minWidth).toBe('54px');
+    });
+
+    it('closes the speed menu with Escape and returns focus to the button', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      fireEvent.click(speedButton());
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(speedButton());
+    });
+
+    it('keeps the speed and shows an error when the backend refuses it', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      const call = backend.call.bind(backend) as (
+        name: string,
+        request: unknown,
+      ) => Promise<unknown>;
+      vi.spyOn(backend, 'call').mockImplementation(((name: string, request: unknown) =>
+        name === 'setPlaybackRate'
+          ? Promise.reject(new Error('Speed could not be changed.'))
+          : call(name, request)) as typeof backend.call);
+      pickSpeed('1.25x');
+      expect((await screen.findByRole('alert')).textContent).toBe('Speed could not be changed.');
+      expect(speedButton().textContent).toBe('1x');
+    });
+
+    it('starts another meeting at 1x', async () => {
+      renderScreen();
+      await openMeeting(/Weekly project sync/);
+      pickSpeed('1.25x');
+      await waitFor(() => expect(speedButton().textContent).toBe('1.25x'));
+      await openMeeting(/Budget review/);
+      expect(speedButton().textContent).toBe('1x');
     });
 
     it('sets the app volume with a labelled slider and mute button, and remembers it', async () => {
@@ -643,7 +997,7 @@ describe('Recordings', () => {
         fireEvent.doubleClick(word);
         const form = await screen.findByRole('form', { name: 'Correct transcript' });
         fireEvent.change(within(form).getByRole('textbox'), { target: { value: text } });
-        fireEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+        fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
       };
       const undoButton = () => screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
 
@@ -663,6 +1017,86 @@ describe('Recordings', () => {
         await waitFor(() =>
           expect(document.querySelector(`[data-word="${id}"]`)?.textContent).toBe(original),
         );
+      });
+
+      it('clears the word selection when the editor closes', async () => {
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        const word = await firstWord();
+        window.getSelection()?.selectAllChildren(word);
+        fireEvent.doubleClick(word);
+        const form = await screen.findByRole('form', { name: 'Correct transcript' });
+        // The browser's own double-click selection is what the editor must not leave behind.
+        window.getSelection()?.selectAllChildren(word);
+        expect(window.getSelection()?.toString()).toBe(word.textContent);
+        fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+        await waitFor(() =>
+          expect(screen.queryByRole('form', { name: 'Correct transcript' })).toBeNull(),
+        );
+        expect(window.getSelection()?.toString()).toBe('');
+      });
+
+      it('corrects every identical spelling with one undo, and remembers an unticked box', async () => {
+        window.localStorage.removeItem('scrb.corrections.applyToAll');
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        const shown = () => screen.getAllByText(/./, { selector: '[data-word]' });
+        const texts = shown().map((word) => word.textContent);
+        const repeated = texts.find((text, i) => texts.indexOf(text) !== i) as string;
+        const copies = texts.filter((text) => text === repeated).length;
+        expect(copies).toBeGreaterThan(1);
+
+        fireEvent.doubleClick(shown().find((word) => word.textContent === repeated) as HTMLElement);
+        const form = await screen.findByRole('form', { name: 'Correct transcript' });
+        const box = within(form).getByRole('checkbox', {
+          name: 'Apply to all identical misspellings',
+        }) as HTMLInputElement;
+        expect(box.checked).toBe(true);
+        fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Zebra' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(copies),
+        );
+        fireEvent.click(undoButton());
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(0),
+        );
+
+        fireEvent.doubleClick(shown().find((word) => word.textContent === repeated) as HTMLElement);
+        const again = await screen.findByRole('form', { name: 'Correct transcript' });
+        fireEvent.click(
+          within(again).getByRole('checkbox', { name: 'Apply to all identical misspellings' }),
+        );
+        fireEvent.change(within(again).getByRole('textbox'), { target: { value: 'Zebra' } });
+        fireEvent.click(within(again).getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(shown().filter((word) => word.textContent === 'Zebra')).toHaveLength(1),
+        );
+        fireEvent.doubleClick(shown().find((word) => word.textContent === 'Zebra') as HTMLElement);
+        const reopened = await screen.findByRole('form', { name: 'Correct transcript' });
+        expect(
+          (
+            within(reopened).getByRole('checkbox', {
+              name: 'Apply to all identical misspellings',
+            }) as HTMLInputElement
+          ).checked,
+        ).toBe(false);
+        window.localStorage.removeItem('scrb.corrections.applyToAll');
+      });
+
+      it('right-click offers Copy and Correct text for the word under the pointer', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        const word = await firstWord();
+        fireEvent.contextMenu(word);
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy' }));
+        expect(writeText).toHaveBeenCalledWith(word.textContent);
+        fireEvent.contextMenu(word);
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Correct text' }));
+        expect(await screen.findByRole('form', { name: 'Correct transcript' })).toBeTruthy();
       });
 
       it('corrects a word while audio plays, without pausing it', async () => {
@@ -709,6 +1143,53 @@ describe('Recordings', () => {
         );
       });
 
+      it('opens the rename popup without changing the name or timestamp, and an outside click closes it', async () => {
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        const name = screen.getAllByRole('button', { name: /^Rename speaker/ })[0] as HTMLElement;
+        const row = name.closest('[data-row]') as HTMLElement;
+        const time = row.querySelector('button[aria-label^="Play from"]') as HTMLElement;
+        const before = [name, time, row].map((node) => node.outerHTML);
+        const label = name.textContent;
+        const rowCount = row.children.length;
+        fireEvent.click(name);
+        const popup = await screen.findByRole('group', { name: 'Speaker name editor' });
+        // The same name button and timestamp stay in the row, and nothing was added to it.
+        expect(row.contains(popup)).toBe(false);
+        expect(row.children.length).toBe(rowCount);
+        expect(name.isConnected && time.isConnected).toBe(true);
+        expect(name.textContent).toBe(label);
+        expect(within(popup).getByRole('form', { name: 'Rename speaker' })).toBeTruthy();
+        fireEvent.pointerDown(document.body);
+        await waitFor(() =>
+          expect(screen.queryByRole('group', { name: 'Speaker name editor' })).toBeNull(),
+        );
+        expect(name.getAttribute('aria-expanded')).toBe('false');
+        expect(time.outerHTML).toBe(before[1]);
+      });
+
+      it('keeps Undo available after a speaker is renamed or merged on the Speakers tab', async () => {
+        renderScreen();
+        await openMeeting(/Weekly project sync/);
+        await firstWord();
+        expect(undoButton().disabled).toBe(true);
+        fireEvent.click(screen.getByRole('tab', { name: 'Speakers' }));
+        fireEvent.click(
+          (await screen.findAllByRole('button', { name: /^Rename / }))[0] as HTMLElement,
+        );
+        const form = await screen.findByRole('dialog', { name: 'Rename speaker' });
+        fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Tab renamed' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'Rename' }));
+        await screen.findByText('Tab renamed');
+        fireEvent.click(screen.getByRole('tab', { name: 'Transcript' }));
+        await waitFor(() => expect(undoButton().disabled).toBe(false));
+        fireEvent.click(undoButton());
+        fireEvent.click(screen.getByRole('tab', { name: 'Speakers' }));
+        await screen.findAllByRole('button', { name: /^Rename / });
+        expect(screen.queryByText('Tab renamed')).toBeNull();
+      });
+
       it('rejects blank, too long and duplicate speaker names without calling the backend', async () => {
         renderScreen();
         await openMeeting(/Weekly project sync/);
@@ -752,10 +1233,8 @@ describe('Recordings', () => {
         await openMeeting(/Weekly project sync/);
         await correct(await firstWord(), 'Zebra');
         await waitFor(() => expect(undoButton().disabled).toBe(false));
-        fireEvent.click(screen.getByRole('button', { name: /Recordings/ }));
         await openMeeting(/Vendor call/);
         await waitFor(() => expect(undoButton().disabled).toBe(true));
-        fireEvent.click(screen.getByRole('button', { name: /Recordings/ }));
         await openMeeting(/Weekly project sync/);
         await waitFor(() => expect(undoButton().disabled).toBe(false));
       });
@@ -837,23 +1316,28 @@ describe('Recordings', () => {
       );
     });
 
-    it('opens both folders', async () => {
+    it('opens the meeting folder, which holds the transcript and the audio folder', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
       const call = vi.spyOn(backend, 'call');
       fireEvent.click(screen.getByRole('button', { name: 'Open meeting folder' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
+      expect(screen.queryByRole('button', { name: 'Open audio folder' })).toBeNull();
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
         expect.objectContaining({
           folder: 'meeting',
         }),
       );
+    });
+
+    it('opens the audio folder from the Audio tab', async () => {
+      renderScreen();
+      await openTab(/Vendor call/, 'Audio');
+      const call = vi.spyOn(backend, 'call');
+      fireEvent.click(screen.getByRole('button', { name: 'Open audio folder' }));
       expect(call).toHaveBeenCalledWith(
         'openMeetingFolder',
-        expect.objectContaining({
-          folder: 'audio',
-        }),
+        expect.objectContaining({ folder: 'audio' }),
       );
     });
 
@@ -885,7 +1369,10 @@ describe('Recordings', () => {
             ).toISOString(),
           ).toBe(expected),
         );
-        const updated = await screen.findByRole('button', { name: /Oct 1, 2026/ });
+        const updated = await within(document.querySelector('header') as HTMLElement).findByRole(
+          'button',
+          { name: /Oct 1, 2026/ },
+        );
         expect(document.activeElement).toBe(updated);
       });
 
@@ -955,7 +1442,7 @@ describe('Recordings', () => {
           'Quick rename',
         ),
       );
-      // After the refreshed meeting has rendered, the same input is still there and focused.
+      // Enter leaves the field; after the refreshed meeting has rendered, the same input shows the saved title.
       await waitFor(() => {
         const names = calls.mock.calls.map(([name]) => name);
         expect(names.slice(names.indexOf('updateMeeting'))).toContain('getMeeting');
@@ -965,24 +1452,30 @@ describe('Recordings', () => {
       expect((screen.getByLabelText('Meeting title') as HTMLInputElement).value).toBe(
         'Quick rename',
       );
+      expect(document.activeElement).not.toBe(title);
+    });
+
+    it('keeps the title field focused on Enter when the title is empty, and shows the error', async () => {
+      renderScreen();
+      await openMeeting(/Vendor call/);
+      const title = (await screen.findByLabelText('Meeting title')) as HTMLInputElement;
+      title.focus();
+      fireEvent.change(title, { target: { value: '   ' } });
+      fireEvent.keyDown(title, { key: 'Enter' });
+      expect(await screen.findByText('A meeting needs a title.')).toBeTruthy();
       expect(document.activeElement).toBe(title);
     });
 
-    it('keeps the Recordings title and a named back button', async () => {
+    it('has no back button: the list column stays beside the open meeting', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
-      expect(screen.getByRole('heading', { level: 1, name: 'Recordings' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Back to Recordings' }));
-      expect(await screen.findByLabelText('Search recordings')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Back to Recordings' })).toBeNull();
+      expect(screen.getByLabelText('Search recordings')).toBeTruthy();
     });
 
-    it('puts the back link above the meeting title and keeps the player outside the scrolling panel', async () => {
+    it('keeps the player outside the scrolling panel', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
-      const back = screen.getByRole('button', { name: 'Back to Recordings' });
-      expect(back.textContent).toBe('Recordings');
-      const title = screen.getByRole('textbox', { name: /title/i });
-      expect(back.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const panel = screen.getByRole('tabpanel');
       const player = screen.getByRole('group', { name: 'Audio player' });
       expect(panel.contains(player)).toBe(false);
@@ -991,14 +1484,7 @@ describe('Recordings', () => {
     it('names every icon button', async () => {
       renderScreen();
       await openMeeting(/Vendor call/);
-      for (const name of [
-        'Export',
-        'Open meeting folder',
-        'Open audio folder',
-        'Delete',
-        'Undo',
-        'Redo',
-      ]) {
+      for (const name of ['Export', 'Open meeting folder', 'Delete', 'Undo', 'Redo']) {
         expect(screen.getByRole('button', { name })).toBeTruthy();
       }
       const mute = screen.getByRole('button', { name: 'Mute' });
@@ -1036,7 +1522,7 @@ describe('Recordings', () => {
       await openMeeting(/Vendor call/);
       await confirm();
       expect(await screen.findByText('Deleted Vendor call.')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Vendor call/ })).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('button', { name: /Vendor call/ })).toBeNull());
     });
 
     it('keeps learned data by default and removes it only when ticked', async () => {
@@ -1122,27 +1608,36 @@ describe('Recordings', () => {
       expect(await button('Generate Summary')).toBeTruthy();
     });
 
-    it('keeps banners in flow ahead of the Brief/Full toggle, so none covers it', async () => {
+    it('floats banners over the summary, so showing or dismissing one never moves it', async () => {
       renderScreen();
       await openTab(/Weekly project sync/, 'Summary');
       const banner = await screen.findByRole('button', { name: 'Regenerate' });
-      const layer = banner.closest('[class*="inline"]');
-      expect(layer).not.toBeNull();
-      const toggle = screen.getByRole('radiogroup', { name: 'Summary length' });
-      expect(layer?.compareDocumentPosition(toggle)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(banner.closest('[class*="layer"]')).not.toBeNull();
       const css = readFileSync(join(__dirname, '../../components/PopupBanner.module.css'), 'utf8');
-      expect(css.match(/\.inline \.stack \{([^}]*)\}/)?.[1]).toMatch(/position: static/);
+      expect(css).not.toMatch(/\.inline/);
+      expect(css.match(/\.layer \{([^}]*)\}/)?.[1]).toMatch(/height: 0;/);
+      expect(css.match(/\.stack \{([^}]*)\}/)?.[1]).toMatch(/composes: stack from/);
     });
 
     it('flags an outdated summary and its warnings', async () => {
       renderScreen();
       await openTab(/Weekly project sync/, 'Summary');
       expect(
-        await screen.findByText(
-          'This transcript was recently re-processed. This summary may be outdated. Recommend generating the summary again.',
-        ),
+        await screen.findByText('Transcript was re-processed. The summary may be outdated.'),
       ).toBeTruthy();
       expect(screen.getByText(/does not cover it/)).toBeTruthy();
+    });
+
+    it('lets the outdated banner be dismissed with an X, keeping Regenerate, and shows the pointer', async () => {
+      renderScreen();
+      await openTab(/Weekly project sync/, 'Summary');
+      const text = 'Transcript was re-processed. The summary may be outdated.';
+      await screen.findByText(text);
+      expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
+      const banner = screen.getByText(text).closest('[role="status"]') as HTMLElement;
+      fireEvent.click(within(banner).getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(text)).toBeNull();
+      expect(screen.getByText(/turn banners on or off in Settings/)).toBeTruthy();
     });
 
     it('turns outdated when the event arrives', async () => {
@@ -1202,8 +1697,18 @@ describe('Recordings', () => {
     async function openExport(title: RegExp) {
       await openMeeting(title);
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Transcript' }));
       return screen.findByRole('dialog', { name: 'Export meeting' });
     }
+
+    it('offers Transcript and Audio under the one Export button', async () => {
+      renderScreen();
+      await openMeeting(/Depot rollout/);
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByRole('menuitem', { name: 'Transcript' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Audio' }));
+      expect(await screen.findByRole('dialog', { name: 'Export audio' })).toBeTruthy();
+    });
 
     it('exports and offers the folder', async () => {
       renderScreen();
@@ -1224,6 +1729,18 @@ describe('Recordings', () => {
         'revealExport',
         expect.objectContaining({ exportId: expect.any(String) }),
       );
+    });
+
+    it('switches away from WebVTT when a summary is included', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      const vtt = within(dialog).getByRole('radio', { name: '.vtt' }) as HTMLInputElement;
+      fireEvent.click(vtt);
+      expect(vtt.checked).toBe(true);
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Both' }));
+      expect(vtt.disabled).toBe(true);
+      const docx = within(dialog).getByRole('radio', { name: '.docx' }) as HTMLInputElement;
+      expect(docx.checked).toBe(true);
     });
 
     it('needs a summary before exporting one', async () => {

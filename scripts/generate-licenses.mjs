@@ -84,6 +84,62 @@ export function collectNpmLicenses(root, { startDirs, extraRoots = EXTRA_ROOTS }
   return { entries: [...entries.values()], problems };
 }
 
+const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const decodeHtml = (t) =>
+  t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    }
+    return HTML_ENTITIES[e.toLowerCase()] ?? m;
+  });
+
+/**
+ * Chromium's notices ship inside Electron as LICENSES.chromium.html (about 5 MB, one block per project).
+ * Identical license texts are listed once with the projects they cover, so the full notice text is kept
+ * but the list stays a single entry of a few MB. Fails closed when the file is missing or yields nothing.
+ */
+export function collectChromiumLicense(root) {
+  const electron = findPackageDir('electron', root);
+  const file = electron && path.join(electron, 'dist', 'LICENSES.chromium.html');
+  if (!file || !existsSync(file)) {
+    return { entries: [], problems: ['Chromium: electron/dist/LICENSES.chromium.html not found'] };
+  }
+  const html = readFileSync(file, 'utf8');
+  const groups = new Map();
+  let count = 0;
+  for (const m of html.matchAll(/<div class="product">([\s\S]*?)<\/pre>/g)) {
+    const title = /class="title">([\s\S]*?)<\/span>/.exec(m[1])?.[1];
+    const body = /<pre>([\s\S]*)$/.exec(m[1])?.[1];
+    if (!title || !body?.trim()) continue;
+    const text = decodeHtml(body).trim();
+    const key = text.replace(/\s+/g, ' ');
+    const names = groups.get(key)?.names ?? [];
+    names.push(decodeHtml(title).trim());
+    groups.set(key, { text, names });
+    count += 1;
+  }
+  if (count < 100) {
+    return { entries: [], problems: [`Chromium: only ${count} notices parsed from ${file}`] };
+  }
+  const version = readJson(path.join(electron, 'package.json')).version;
+  const text = [
+    'Chromium is bundled in Electron. The full original notice file is also installed with the app as LICENSES.chromium.html.',
+    ...[...groups.values()].map(({ text: t, names }) => `Applies to: ${names.join('; ')}\n\n${t}`),
+  ].join('\n\n----------\n\n');
+  return {
+    entries: [
+      {
+        name: 'Chromium (bundled in Electron)',
+        version: `Electron ${version}`,
+        license: 'BSD-3-Clause and other licenses listed below',
+        text,
+      },
+    ],
+    problems: [],
+  };
+}
+
 export function collectCatalogLicenses(root, catalog, digests) {
   const entries = [];
   const problems = [];
@@ -105,13 +161,14 @@ export function generateLicenses(root = repo) {
   const catalog = readJson(path.join(root, 'third_party/license-catalog.json'));
   const digests = readJson(path.join(root, 'scripts/model-digests.json'));
   const native = collectCatalogLicenses(root, catalog, digests);
-  const problems = [...npm.problems, ...native.problems];
+  const chromium = collectChromiumLicense(root);
+  const problems = [...npm.problems, ...native.problems, ...chromium.problems];
   if (problems.length) {
     throw new Error(
       `Cannot resolve licenses for shipped dependencies:\n- ${problems.join('\n- ')}`,
     );
   }
-  return [...npm.entries, ...native.entries].sort(
+  return [...npm.entries, ...native.entries, ...chromium.entries].sort(
     (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
   );
 }

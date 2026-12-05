@@ -3,6 +3,7 @@ import { resolveEvidence } from './evidence.js';
 import { nonItemReason } from './filter.js';
 import { completeStructured, type LlmClient } from './llm.js';
 import { transcriptHash } from './outdated.js';
+import { applyPrecision, NO_PRECISION, type PrecisionOptions } from './precision.js';
 import { COVERAGE_FOCI, coverageSystem, primarySystem } from './prompts.js';
 import { ACTIONS_ONLY_SCHEMA, DECISIONS_ONLY_SCHEMA, EXTRACTION_SCHEMA } from './schema.js';
 import { sectionOf, splitSections, type Section } from './sections.js';
@@ -34,6 +35,8 @@ export interface ExtractOptions {
   /** Window size for the coverage pass; 0 turns the pass off. */
   coverageChars?: number;
   maxTokens?: number;
+  /** Cut unsettled or weakly supported actions and decisions after dedupe; off by default. */
+  precision?: PrecisionOptions;
   signal?: AbortSignal;
   /** `sections` of `total` are the first pass; the rest is the coverage pass. */
   onProgress?: (done: number, total: number, sections: number) => void;
@@ -255,9 +258,19 @@ class Extractor {
   }
 
   finish(): Extraction {
-    const merged = dedupe(this.items).sort(
-      (a, b) => a.evidence.timestampSec - b.evidence.timestampSec,
+    const { kept, cut } = applyPrecision(
+      dedupe(this.items),
+      this.options.precision ?? NO_PRECISION,
     );
+    for (const { item, reason } of cut)
+      this.rejected.push({
+        kind: item.kind,
+        text: item.text,
+        timestamp: formatStamp(item.evidence.timestampSec),
+        pass: item.pass,
+        reason: `precision filter: ${reason}`,
+      });
+    const merged = kept.sort((a, b) => a.evidence.timestampSec - b.evidence.timestampSec);
     flagConflicts(merged.filter((item) => item.kind === 'decision'));
     for (const item of merged) {
       item.id = `${item.kind}-${this.nextId}`;

@@ -111,7 +111,11 @@ export class RecordingSession {
     const command: CaptureCommand =
       'mic' in change
         ? { name: 'selectMic', mic: change.mic }
-        : { name: 'selectSource', source: change.source };
+        : {
+            name: 'selectSource',
+            source: change.source,
+            ...(change.followApp === undefined ? {} : { followApp: change.followApp }),
+          };
     const ack = await this.untilExit(command);
     if (ack.ok && this.openCommand && !this.ending) {
       const open = { ...this.openCommand };
