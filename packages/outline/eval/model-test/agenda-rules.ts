@@ -4,22 +4,45 @@ import { contentStems, f1 } from './text.js';
 /**
  * Model-free note finder (dev-only). Every candidate is a verbatim sentence from one transcript line, so
  * its evidence is real by construction; whether it is a real decision or action is what gets measured.
- * Hedged, questioning and negated-decision sentences are never labelled as decisions. Changes of mind
- * (a later decision replacing an earlier one) are not handled yet.
+ * Sentences that match the listed hedge, question, past-time and negation cues are not labelled as decisions;
+ * anything outside those cues can still be mislabelled. Changes of mind (a later decision replacing an earlier
+ * one) and reported past decisions beyond the listed cues are not handled.
  */
 
 const MONTHS =
   'January|February|March|April|May|June|July|August|September|October|November|December';
 
 const HEDGE =
-  /\b(should we|shall we|what if|maybe|perhaps|might|could we|can we|do we|did we|have we|if we|not sure|wondering|i suggest|we could|i propose|thinking about|considering|haven'?t (yet )?(decided|agreed|chosen|selected)|have not (yet )?(decided|agreed|chosen|selected)|not (yet )?(decided|agreed)|didn'?t (decide|agree)|did not (decide|agree)|undecided|no decision)\b/i;
+  /\b(should we|shall we|what if|maybe|perhaps|might|could we|can we|do we|did we|have we|if we|not sure|wondering|i suggest|we could|i propose|thinking about|considering|haven'?t (yet )?(decided|agreed|chosen|selected)|have not (yet )?(decided|agreed|chosen|selected)|not (yet )?(decided|agreed)|didn'?t (decide|agree)|did not (decide|agree)|undecided|no decision|i guess|i think|i doubt|(do not|don'?t) think|whether|unless|not everyone|we think|yet to (decide|agree|choose))\b/i;
 const DECISION =
-  /\b(we|they|the team|everyone|management)\s+(have\s+|had\s+|all\s+)?(decided|agreed|selected|chose|approved|settled on|resolved)\b|\b(let'?s|we'?ll|we will|we are going to|we'?re going to) go with\b|\bthe decision is\b|\bit'?s (been )?(decided|settled)\b/i;
+  /\b(we|they|the team|everyone|management)(\s+(have|had|all)|'ve)?\s+(decided|agreed|selected|chose|approved|settled on|resolved)\b|\b(let'?s|we'?ll|we will|we are going to|we'?re going to) go with\b|\bthe decision is\b|\bit'?s (been )?(decided|settled)\b/i;
 const ACTION_VERBS =
   'send|confirm|share|review|prepare|follow up|check|update|draft|book|schedule|write|file|submit|call|email|finish|deliver|fix|set up|organi[sz]e|circulate';
 const ACTION = new RegExp(
-  `\\b(I|[A-Z][a-z]+)\\s+(will|'ll|is going to|are going to)\\s+(${ACTION_VERBS})\\b|\\bI'll\\s+(${ACTION_VERBS})\\b`,
+  `\\b(I|We|[A-Z][a-z]+)\\s+(will|'ll|is going to|are going to)\\s+(${ACTION_VERBS})\\b|\\bI'll\\s+(${ACTION_VERBS})\\b`,
 );
+/** Subjects that are not a person who can own an action. */
+const NOT_OWNER = new Set([
+  'We',
+  'It',
+  'This',
+  'That',
+  'There',
+  'They',
+  'You',
+  'He',
+  'She',
+  'What',
+  'Which',
+  'Who',
+  'These',
+  'Those',
+]);
+const PAST =
+  /\b(last (year|month|week|quarter)|previously|in the past|years? ago|earlier this year)\b/i;
+const NEG_CAVEAT =
+  /\b(not a risk|no risk|not (really )?(a )?(concern|problem)|(am|is|are) not worried|isn'?t a risk)\b/i;
+
 const DATE = new RegExp(`\\b(${MONTHS})\\s+\\d{1,2}(st|nd|rd|th)?\\b`);
 const CAVEAT =
   /\b(might not|may not|is a risk|a risk|could be a problem|worried|concern is|might be slow)\b/i;
@@ -29,7 +52,9 @@ const QUESTION = /^(who|when|which|where|how|what)\b.*\b(will|should|do we|are w
 
 const sentences = (t: string): string[] =>
   t
-    .split(/(?<=[.!?])\s+/)
+    // Split only before a capital, digit or opening quote, and never after a common abbreviation,
+    // so "Acme Inc. only if legal approves" stays one sentence.
+    .split(/(?<!\b(?:Inc|Ltd|Co|Corp|Dr|Mr|Mrs|Ms|Jr|Sr|St|vs|etc))(?<=[.!?])\s+(?=[A-Z0-9"'([])/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -49,11 +74,15 @@ export function agendaItems(agenda: string): { id: string; title: string }[] {
 
 export function classifySentence(s: string): FactKind | null {
   const hedged = HEDGE.test(s);
-  if (/\?\s*$/.test(s) && QUESTION.test(s)) return 'question';
-  if (!hedged && DECISION.test(s)) return 'decision';
-  if (!hedged && ACTION.test(s)) return 'action';
+  // A sentence that asks something is never a decision, action or date.
+  if (/\?\s*$/.test(s)) return QUESTION.test(s) ? 'question' : null;
+  if (!hedged && !PAST.test(s) && DECISION.test(s)) return 'decision';
+  if (!hedged) {
+    const a = ACTION.exec(s);
+    if (a && !(a[1] && NOT_OWNER.has(a[1]) && a[1] !== 'We')) return 'action';
+  }
   if (!hedged && DATE.test(s)) return 'date';
-  if (CAVEAT.test(s)) return 'caveat';
+  if (CAVEAT.test(s) && !NEG_CAVEAT.test(s)) return 'caveat';
   return null;
 }
 
@@ -69,7 +98,10 @@ export function findCandidates(
       if (!kind) continue;
       const g: GenFact = { topic: '', kind, text: s, cite: { from: i + 1, to: i + 1 } };
       const m = ACTION.exec(s);
-      if (kind === 'action' && m) g.owner = m[1] === 'I' || !m[1] ? line.speaker : m[1];
+      if (kind === 'action' && m) {
+        if (m[1] === 'I' || !m[1]) g.owner = line.speaker;
+        else if (!NOT_OWNER.has(m[1])) g.owner = m[1];
+      }
       if (items.length > 0) {
         const near = lines
           .slice(Math.max(0, i - 3), i + 1)

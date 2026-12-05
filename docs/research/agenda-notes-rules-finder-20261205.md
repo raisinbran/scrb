@@ -4,7 +4,7 @@ Dev-only code in `packages/outline/eval/model-test/agenda-rules.ts`. No model wa
 
 ## What it does
 
-Splits each transcript line into sentences and labels a sentence as decision, action, date, caveat or open question using fixed cue patterns. Hedged, questioning and "not yet decided" sentences are never decisions. Every candidate is a verbatim sentence from one cited line, so its evidence exists by construction. Candidates are filed under the agenda item whose words best match the nearest lines. Not handled: a later decision replacing an earlier one, decisions spread over several lines, and anything phrased without a cue.
+Splits each transcript line into sentences and labels a sentence as decision, action, date, caveat or open question using fixed cue patterns. Sentences that match the listed hedge, question, past-time and negation cues (maybe, should we, I guess, I doubt, whether, unless, not everyone, yet to decide, last year and similar, and any sentence ending in a question mark) are not labelled decisions or actions. Anything outside those cues can still be mislabelled. Every candidate is a verbatim sentence from one cited line, so its evidence exists by construction. Candidates are filed under the agenda item whose words best match the nearest lines. Not handled: a later decision replacing an earlier one, decisions spread over several lines, reported past decisions beyond the listed cues, and anything phrased without a cue. Sentence splitting avoids breaking after common abbreviations (Inc., Dr., St., vs.) or before a lowercase word, so a condition stays with its decision.
 
 ## Numbers (invented meetings, seeds 101 to 130, 215 lines each)
 
@@ -23,7 +23,7 @@ Candidates matching no reference: 197, all labelled actions. They come from fill
 
 ## How far to trust this
 
-Very little. The generator and the cue patterns use the same everyday phrasing, so the 90 of 90 is largely circular and says nothing about real speech. The honest checks are the 21 hand-written sentences in the unit test (hedges, negations, suggestions, "not yet decided", conversational questions), which were written separately from the generator and all pass. Real conversation, speech-recognition errors and implicit decisions are untested. The public AMI set is needed for that and only Regiurn has its annotations.
+Very little. The generator and the cue patterns use the same everyday phrasing, so the 90 of 90 is largely circular and says nothing about real speech. The unit test holds hand-written sentences (hedges, negations, suggestions, "not yet decided", conversational questions, abbreviations, and the examples an independent review found mislabelled). They were written separately from the generator but by the same author as the cues and were tuned until they passed, so they are regression examples, not an independent evaluation. Real conversation, speech-recognition errors and implicit decisions are untested. The public AMI set is needed for that and only Regiurn has its annotations.
 
 ## Next
 

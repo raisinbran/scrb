@@ -30,6 +30,22 @@ const CASES: [string, string | null][] = [
   ['The beta goes live on March 14th.', 'date'],
   ['The supplier might not deliver in time.', 'caveat'],
   ['Thanks everyone, that was useful.', null],
+  // Review regression examples (added after an independent review found them mislabelled).
+  ["Let's go with Plan B?", null],
+  ["We'll go with option B, I guess.", null],
+  ['I doubt we agreed to that.', null],
+  ["I don't think we decided.", null],
+  ['Not everyone agreed.', null],
+  ["Whether we decided or not, I'll send it.", null],
+  ['Unless we decided otherwise, it stays.', null],
+  ['We have yet to decide on the venue.', null],
+  ["We've decided to postpone the launch.", 'decision'],
+  ['Last year we decided to move offices.', null],
+  ['It will update overnight.', null],
+  ['This will check the logs.', null],
+  ['That is not a risk.', null],
+  ['I am not worried about it.', null],
+  ['We decided to go with Acme Inc. only if legal approves.', 'decision'],
 ];
 
 describe('rules-only note finder', () => {
@@ -46,6 +62,26 @@ describe('rules-only note finder', () => {
         expect(m.lines[c.cite!.from - 1]!.text).toContain(c.text);
       }
     }
+  });
+
+  it('keeps a condition after an abbreviation in the same sentence', () => {
+    for (const abbr of ['Inc.', 'Dr.', 'St.', 'vs.']) {
+      const text = `We decided to go with Acme ${abbr} only if legal approves.`;
+      const found = findCandidates([{ speaker: 'Ana', text }]);
+      expect(found.map((f) => f.text)).toEqual([text]);
+    }
+    const two = findCandidates([
+      { speaker: 'Ana', text: 'We decided to hire Dr. Lee. Ben will send the offer.' },
+    ]);
+    expect(two.map((f) => f.kind)).toEqual(['decision', 'action']);
+  });
+
+  it('gives a pronoun-subject action no owner and a named subject its name', () => {
+    const [a] = findCandidates([{ speaker: 'Ana', text: 'We will send the report.' }]);
+    expect(a).toMatchObject({ kind: 'action' });
+    expect(a!.owner).toBeUndefined();
+    const [b] = findCandidates([{ speaker: 'Ana', text: 'Priya will send the draft.' }]);
+    expect(b!.owner).toBe('Priya');
   });
 
   it('files a candidate under the matching agenda item and takes the owner from the speaker', () => {
