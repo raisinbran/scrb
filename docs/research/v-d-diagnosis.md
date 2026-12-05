@@ -7,11 +7,11 @@
 Source inspected: `bc731e263220307c106edf64987c552041339796`. The controlling baseline is PR #196's held-out score preserved in [score.json](../gates/gate-6/score.json), corroborated by [score.txt](../gates/gate-6/score.txt), [summary evaluation](../gates/gate-6-summary-eval.md) and [recall investigation](../gates/gate-6-summary-recall.md), particularly its 13-miss cause table. These are public AMI fixtures, not owner recordings. No transcript, reference sentence, extracted item or summary text is reproduced here. No new model call, scoring execution, private-data access or code edit occurred.
 
 | Meeting | Reference items | Recovered | Missed |
-| --- | ---: | ---: | ---: |
-| IS1004d | 12 | 5 | 7 |
-| ES2015c | 13 | 11 | 2 |
-| TS3005b | 15 | 11 | 4 |
-| Total | 40 | 27 | 13 |
+| ------- | --------------: | --------: | -----: |
+| IS1004d |              12 |         5 |      7 |
+| ES2015c |              13 |        11 |      2 |
+| TS3005b |              15 |        11 |      4 |
+| Total   |              40 |        27 |     13 |
 
 Baseline recall is exactly 67.5% (reported rounded as 68%); the 80% gate requires 32/40, five net additional recoveries. The matching rule is at least 50% of reference stemmed content words in any one output action or decision, with both kinds pooled. It is not an independent semantic judgment. Two documented scoring artifacts would raise a hypothetical semantic-adjusted count to 29/40 (72.5%), not change the frozen score. The earlier hand-judged 78% held-out result is a different measure. Structural links passed 189/189 primary and 33/33 secondary; true precision remains unknown (self-judged 54/171, reference-matched 81/171).
 
@@ -19,31 +19,31 @@ Baseline recall is exactly 67.5% (reported rounded as 68%); the 80% gate require
 
 Numbering is global, one-based, in the exact order of the three `missed` arrays in the preserved score.json: 1–7 IS1004d, 8–9 ES2015c, 10–13 TS3005b. This is a stable pointer to each item without reproducing its contents.
 
-| Item | Category |
-| ---: | --- |
-| 1 | prompt wording |
-| 2 | duplicate removal |
-| 3 | prompt wording |
-| 4 | prompt wording |
-| 5 | prompt wording |
-| 6 | prompt wording |
-| 7 | prompt wording |
-| 8 | prompt wording |
-| 9 | prompt wording |
-| 10 | prompt wording |
-| 11 | scorer mismatch |
-| 12 | scorer mismatch |
-| 13 | prompt wording |
+| Item | Category          |
+| ---: | ----------------- |
+|    1 | prompt wording    |
+|    2 | duplicate removal |
+|    3 | prompt wording    |
+|    4 | prompt wording    |
+|    5 | prompt wording    |
+|    6 | prompt wording    |
+|    7 | prompt wording    |
+|    8 | prompt wording    |
+|    9 | prompt wording    |
+|   10 | prompt wording    |
+|   11 | scorer mismatch   |
+|   12 | scorer mismatch   |
+|   13 | prompt wording    |
 
-| Category | Count |
-| --- | ---: |
-| chunking boundary | 0 |
-| ranking cutoff | 0 |
-| prompt wording | 10 |
-| model capacity | 0 |
-| duplicate removal | 1 |
-| scorer mismatch | 2 |
-| Total | 13 |
+| Category          | Count |
+| ----------------- | ----: |
+| chunking boundary |     0 |
+| ranking cutoff    |     0 |
+| prompt wording    |    10 |
+| model capacity    |     0 |
+| duplicate removal |     1 |
+| scorer mismatch   |     2 |
+| Total             |    13 |
 
 **Attribution limits:** These are mutually exclusive **provisional diagnostic categories**, not 13 independently proved causal mechanisms. The prior investigation records eight non-extractions, two stale states, one bundled item and two matching-rule artifacts. The eight omissions and two stale-state misses are assigned to prompt wording as the first testable hypothesis; the bundled item is provisionally assigned to duplicate removal. Only the two scorer mismatches have specific matching-rule evidence (33% and 45% overlap respectively for items 12 and 11). No per-item pre-dedupe request/response trace was located in the committed Gate 6 evidence. In particular, a bundled item does not prove that the dedupe function deleted it, and an omission does not prove that the model never emitted it before validation. The 11 provisional assignments require that trace or a controlled test for confirmation. Zero assignments to the other categories means no specific item can be attributed to those mechanisms with the available evidence, not that they were ruled out.
 
@@ -77,6 +77,7 @@ This is newly proposed instruction text, not fixture content. Retain the six-ite
    ```
 
    Build the package first (`npm run build`) using the existing dependency environment. Set `SCRB_DEV_ASSETS` to the verified local assets directory and use a supported Windows model-lock/launcher arrangement; the existing shell script is Mac-specific. Do not start if runtime compatibility or cache controls are unverified. Count actual requests, retries, cache hits/misses and elapsed time. No concurrent inference runs.
+
 4. Score saved outputs from each arm with the unchanged deterministic scorer; no judge flag, no additional inference:
 
    ```text
@@ -85,6 +86,7 @@ This is newly proposed instruction text, not fixture content. Retain the six-ite
    ```
 
    Verify 40 reference items, baseline identity, each meeting's recall, all original 13 numbered misses, recovered/lost items and net change, output counts, reference-matched precision and all primary/secondary structural links. Use the same 50% rule; do not alter the scorer or award the two artifacts credit selectively. Compare A against B for the prompt effect; compare both against 27/40 for historical regression, not as a controlled hardware-independent comparison. If A differs from the historical baseline, report that explicitly. In the allowed verification budget, independently inspect changed/recovered items for supported meaning, stale state and duplicates using public fixtures only; report counts by item ID and category, no text. A higher recall with materially more unsupported items is not success. If full semantic review cannot fit, mark precision NOT VERIFIED.
+
 5. Report only numeric/category evidence, manifest hashes and timing. Keep all request recordings, transcripts, generated summaries, judge sheets and scorer JSON (which contains reference text) in isolated local directories outside Git. No text or paraphrases in chat/PR. Preserve evidence; stop the owned worker and clean only disposable scratch under the existing retention rules. No installed-V1 or Gate 6 PASS is implied even if recall crosses 80%.
 
 **Gate:** diagnosis complete at the available evidence level; one proposed change pending independent review, explicit owner approval of its implementation and the 60-minute REGIURN comparison, and verified local prerequisites. No run or merge is authorized by publishing this note.

@@ -10,7 +10,8 @@ import { LABELLED } from './agenda-verifier-set.js';
 /**
  * Verifier pilot (dev-only, invented data only). A local model sees a candidate sentence with its label and
  * a little context and answers yes, no or uncertain. Only "yes" keeps a note, so anything else fails closed.
- *   npx tsx eval/model-test/agenda-verifier-pilot.ts --url http://127.0.0.1:8089 --model <id> --seeds 201,202 --out <file outside the repo>
+ *   npx tsx eval/model-test/agenda-verifier-pilot.ts --url http://127.0.0.1:8089 --model <id> --seeds "201,202" --out <file outside the repo>
+ * Quote the seeds value in PowerShell, which otherwise splits it on commas.
  * Prints numbers only. With --out, the per-item verdicts (indices and verdicts, no text) go to that file.
  */
 

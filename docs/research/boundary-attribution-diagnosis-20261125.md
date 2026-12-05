@@ -12,15 +12,15 @@ Diagnosis only; no production code changed. Numbers only, on AMI (public). The o
 
 ## Results (3 meetings, 4,263 clean words)
 
-| Measure | Value |
-| --- | --- |
-| Clean words wrongly assigned | 182 (4.3%); per meeting 4.7%, 5.8%, 2.2% |
-| Near a boundary (413 words) | 98 wrong, 23.7% |
-| Not near a boundary (3,850 words) | 84 wrong, 2.2% |
-| Boundaries (174) with at least one wrong word within 1 s | 72, 41% |
-| Same, both neighbouring turns 5 or more words (66) | 13, 20% |
-| Experiment 1 vs 2 (3,270 matched clean words, not 4,263) | wrong 94 with reference times, 114 with whisper times; 24 flip |
-| Distance of a wrong word to the nearest boundary | median 890 ms, p75 1,935, p90 3,370; 12% within 250 ms, 54% within 1 s |
+| Measure                                                  | Value                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Clean words wrongly assigned                             | 182 (4.3%); per meeting 4.7%, 5.8%, 2.2%                               |
+| Near a boundary (413 words)                              | 98 wrong, 23.7%                                                        |
+| Not near a boundary (3,850 words)                        | 84 wrong, 2.2%                                                         |
+| Boundaries (174) with at least one wrong word within 1 s | 72, 41%                                                                |
+| Same, both neighbouring turns 5 or more words (66)       | 13, 20%                                                                |
+| Experiment 1 vs 2 (3,270 matched clean words, not 4,263) | wrong 94 with reference times, 114 with whisper times; 24 flip         |
+| Distance of a wrong word to the nearest boundary         | median 890 ms, p75 1,935, p90 3,370; 12% within 250 ms, 54% within 1 s |
 
 Substantive boundaries (both turns 5 or more words): the previous speaker's span ends a median 553 ms after their last word (p10 17, p90 2,914), and the next speaker's span starts a median 513 ms before their first word (p10 -2,681, p90 0). So spans of two speakers overlap at most hand-offs.
 
@@ -28,13 +28,13 @@ Substantive boundaries (both turns 5 or more words): the previous speaker's span
 
 Exclusive categories, in this order:
 
-| Cause | Words | Share |
-| --- | --- | --- |
-| (a/c) two spans of different speakers cover the word (overlap, max-overlap rule decides) | 34 | 19% |
-| (d) word in a turn of 3 or fewer words (70% of such words are wrong, 54 of 77) | 40 | 22% |
-| no span covers the word, nearest span used (57% wrong, 31 of 54) | 31 | 17% |
-| other, within 1 s of a boundary | 34 | 19% |
-| other, interior (diarization put the stretch with the wrong voice) | 43 | 24% |
+| Cause                                                                                    | Words | Share |
+| ---------------------------------------------------------------------------------------- | ----- | ----- |
+| (a/c) two spans of different speakers cover the word (overlap, max-overlap rule decides) | 34    | 19%   |
+| (d) word in a turn of 3 or fewer words (70% of such words are wrong, 54 of 77)           | 40    | 22%   |
+| no span covers the word, nearest span used (57% wrong, 31 of 54)                         | 31    | 17%   |
+| other, within 1 s of a boundary                                                          | 34    | 19%   |
+| other, interior (diarization put the stretch with the wrong voice)                       | 43    | 24%   |
 
 - (a) Span edges are imprecise, but shifting word times by 100 or 200 ms in either direction moves the wrong count by within about 5% (178 to 192 vs 182), and assigning by word midpoint gives 186. Edge precision is not recoverable by changing how words are matched.
 - (b) Whisper words start a median 130 ms before the reference (p10 -750, p90 +150). Experiments 1 and 2 compared on the 3,270 clean words matched by text (not the 4,263 above): wrong with reference times 94, with whisper times 114 (24 words flip, +0.6 point). Real but small.

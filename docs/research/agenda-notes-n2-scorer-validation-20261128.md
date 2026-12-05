@@ -16,13 +16,13 @@ Ran the runtime logic of the source-pinned scorer/suite functions in an isolated
 
 Grid: embedding weights 0.50, 0.65, 0.80, 1.00 (word weight = 1 minus embedding weight); tau 0.30 through 0.90 in steps of 0.01. Existing fixed stratified split; selection uses tuning only: zero adversarial, contradiction and irrelevant credits, duplicates exactly once, then maximize paraphrase recall, break ties by higher tau then lower embedding weight. All 244 configurations passed the tuning negative/duplicate checks; selected tau **0.79**, weights **0.80/0.20**, tuning paraphrases 10/10. Evaluate that fixed candidate once on held-out suites; do not retune against the held-out result.
 
-| Metric | Historical tau 0.79, weights 0.50/0.50 (trigram, held out) | Candidate tuning | Candidate held out |
-| --- | ---: | ---: | ---: |
-| Correct paraphrases | 6/10 | 10/10 | 8/10 |
-| Contradictions credited | 0/8 | 0/7 | 0/8 |
-| Irrelevant claims credited | 0/8 | 0/7 | 0/8 |
-| Duplicates credited exactly once | 5/5 | 5/5 | 5/5 |
-| Adversarial false credits | 0/42 | 0/42 | 0/42 |
+| Metric                           | Historical tau 0.79, weights 0.50/0.50 (trigram, held out) | Candidate tuning | Candidate held out |
+| -------------------------------- | ---------------------------------------------------------: | ---------------: | -----------------: |
+| Correct paraphrases              |                                                       6/10 |            10/10 |               8/10 |
+| Contradictions credited          |                                                        0/8 |              0/7 |                0/8 |
+| Irrelevant claims credited       |                                                        0/8 |              0/7 |                0/8 |
+| Duplicates credited exactly once |                                                        5/5 |              5/5 |                5/5 |
+| Adversarial false credits        |                                                       0/42 |             0/42 |               0/42 |
 
 All seven adversarial categories (swapped owner, swapped number, flipped negation, wrong role, wrong date, action inversion, wrong-action date) had 0/6 credits each on each candidate half. Net held-out paraphrase credit rose by two, but **8/10 = 80%, below the frozen 85% general-suite bar**; two correct suite paraphrases remain refused. These are not the historical 17. Zero false credit on a finite suite is not proof against other wrong meanings, especially a different vendor, hiring role or decision status at the right line. Do not adopt the candidate or line-only credit.
 
@@ -42,16 +42,16 @@ Next: recover and judge the 17 before choosing a new rule. On fresh invented tun
 
 **Near-miss test built from the run (new).** `scorer-crosspairs.ts` matches each of the 24 claims, citing its own evidence line, against its own reference (must credit) and against the 15 other distinct references that differ in role, budget line or amount (must not credit; 360 wrong pairs). Credited right pairs (of 24) and credited wrong pairs (of 360), MiniLM:
 
-| Weights, tau | Right | Wrong |
-| --- | ---: | ---: |
-| 0.5 cosine + 0.5 word F1, tau 0.79 (current) | 7 | 0 |
-| same weights, tau 0.64 | 24 | 10 |
-| same weights, tau 0.68 | 7 | 5 |
-| cosine only, tau 0.66 / 0.67 | 24 | 4 |
-| cosine only, tau 0.68 | 24 | 1 |
-| cosine only, tau 0.69 to 0.72 | 24 | 0 |
-| cosine only, tau 0.73 / 0.74 / 0.76 | 23 / 22 / 20 | 0 |
-| cosine only, tau 0.80 | 7 | 0 |
+| Weights, tau                                 |        Right | Wrong |
+| -------------------------------------------- | -----------: | ----: |
+| 0.5 cosine + 0.5 word F1, tau 0.79 (current) |            7 |     0 |
+| same weights, tau 0.64                       |           24 |    10 |
+| same weights, tau 0.68                       |            7 |     5 |
+| cosine only, tau 0.66 / 0.67                 |           24 |     4 |
+| cosine only, tau 0.68                        |           24 |     1 |
+| cosine only, tau 0.69 to 0.72                |           24 |     0 |
+| cosine only, tau 0.73 / 0.74 / 0.76          | 23 / 22 / 20 |     0 |
+| cosine only, tau 0.80                        |            7 |     0 |
 
 At the current weights no tau separates right from wrong (right claims fall below the highest wrong pair). With cosine only, 0.69 to 0.72 credits all 24 and none of the 360. Candidate rule: `wEmbed` 1, tau 0.71 (band midpoint). At that setting the suites give 0 of 84 adversarial credited, 0 contradictions, 0 irrelevant, duplicates once, paraphrase recall 10/10 and 10/10. Decision recall on these meetings would be 24/36 (67%), the same as the corrected line-anchored count, now by claim match. Hallucination is unchanged by a matching change (18/180 in stage 1).
 

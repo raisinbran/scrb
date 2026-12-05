@@ -13,14 +13,14 @@ Read-only step 1 of [the recording-integrity plan](../plans/recording-integrity-
 
 Step = next chunk start minus this chunk end (ms, negative = overlap).
 
-| Step | Mic | Meeting |
-| --- | --- | --- |
-| 225 -> 226 | -0.026 | -0.025 |
-| 226 -> 227 | -0.025 | -0.025 |
-| 227 -> 228 | -0.026 | -0.026 |
+| Step           | Mic        | Meeting     |
+| -------------- | ---------- | ----------- |
+| 225 -> 226     | -0.026     | -0.025      |
+| 226 -> 227     | -0.025     | -0.025      |
+| 227 -> 228     | -0.026     | -0.026      |
 | **228 -> 229** | **-0.026** | **+10.640** |
-| 229 -> 230 | -0.025 | -0.025 |
-| 230 -> 231 | -0.026 | -0.026 |
+| 229 -> 230     | -0.025     | -0.025      |
+| 230 -> 231     | -0.026     | -0.026      |
 
 Chunk 228 and 229 on the meeting track both have 240 128 frames, open/close reason rollover, 48 000 Hz. The mic track shows nothing at the same index, so it is not a shared host stall. Outside this one step all other 1 725 steps on both tracks lie between -0.032 and -0.015 ms.
 
