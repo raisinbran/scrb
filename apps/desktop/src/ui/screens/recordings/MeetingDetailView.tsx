@@ -671,12 +671,13 @@ interface LoadedDetailProps {
   meeting: MeetingDetail;
   settings: AppSettings;
   initialJumpMs: number | undefined;
+  jumpNonce: number | undefined;
   onBack(notice?: string): void;
   onChanged(): void;
 }
 
 function LoadedDetail(props: LoadedDetailProps) {
-  const { meeting, settings, initialJumpMs, onBack, onChanged } = props;
+  const { meeting, settings, initialJumpMs, jumpNonce, onBack, onChanged } = props;
   const backend = useBackend();
   const meetingId = meeting.id;
   const [tab, setTab] = useState<Tab>(() =>
@@ -739,6 +740,22 @@ function LoadedDetail(props: LoadedDetailProps) {
     selectTab('Transcript');
     setJump({ ms: playback.positionMs, nonce: Date.now() });
   };
+
+  // A search result opens the match: the transcript scrolls to it and the playhead moves there.
+  // Choosing another result of the open meeting arrives as a new nonce, not a new mount.
+  const jumpedFor = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (initialJumpMs === undefined || jumpNonce === undefined || jumpedFor.current === jumpNonce)
+      return;
+    jumpedFor.current = jumpNonce;
+    selectTab('Transcript');
+    setJump({ ms: initialJumpMs, nonce: jumpNonce });
+    setPlaced(true);
+    if (playback.isPlaying) playback.play(initialJumpMs);
+    else playback.setPosition(initialJumpMs);
+    // Only a new result jumps; later playback changes must not pull the view back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialJumpMs, jumpNonce]);
 
   const live = meeting.status === 'recording' || meeting.status === 'paused';
   const canEdit = !live && meeting.status !== 'deleting';
@@ -1146,10 +1163,16 @@ function LoadedDetail(props: LoadedDetailProps) {
 interface MeetingDetailViewProps {
   meetingId: string;
   jumpMs: number | undefined;
+  jumpNonce?: number | undefined;
   onBack(notice?: string): void;
 }
 
-export function MeetingDetailView({ meetingId, jumpMs, onBack }: MeetingDetailViewProps) {
+export function MeetingDetailView({
+  meetingId,
+  jumpMs,
+  jumpNonce,
+  onBack,
+}: MeetingDetailViewProps) {
   const backend = useBackend();
   const load = useCallback(
     (client: Backend) => client.call('getMeeting', { meetingId }),
@@ -1187,6 +1210,7 @@ export function MeetingDetailView({ meetingId, jumpMs, onBack }: MeetingDetailVi
               meeting={meeting}
               settings={loaded}
               initialJumpMs={jumpMs}
+              jumpNonce={jumpNonce}
               onBack={onBack}
               onChanged={reload}
             />

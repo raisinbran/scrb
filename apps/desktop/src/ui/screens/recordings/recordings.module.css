@@ -771,11 +771,6 @@
   color: var(--color-word-idle);
 }
 
-/* The line being followed reads at full contrast; tint and bar mark it without changing any width. */
-.segmentActive .words {
-  color: var(--color-text);
-}
-
 .wordProvisional {
   font-style: italic;
   color: var(--color-text-muted);
@@ -786,9 +781,9 @@
   text-underline-offset: 3px;
 }
 
-/* After the state classes, so the current word wins for every state. */
+/* While following, every word is gray and the current one is full contrast. Colour never changes a width. */
 .wordCurrent {
-  color: var(--color-word-current);
+  color: var(--color-text);
 }
 
 .gapRow {
