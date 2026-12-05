@@ -8,6 +8,7 @@ import {
   HINTED_MAX_CONTEXT,
   STYLE_PROMPT,
   decodeWithoutFlatStyle,
+  isEnglish,
   isFlat,
   parseVadSegments,
   parseWords,
@@ -297,7 +298,7 @@ describe('flat transcripts', () => {
     const out = await decodeWithoutFlatStyle(async (prompt) => {
       prompts.push(prompt);
       return prompt ? words(600, 20) : words(600, 0);
-    }, false);
+    }, true);
     expect(prompts).toEqual([undefined, STYLE_PROMPT]);
     expect(out.filter((w) => w.text.endsWith('.')).length).toBe(30);
   });
@@ -307,16 +308,24 @@ describe('flat transcripts', () => {
     let calls = 0;
     const out = await decodeWithoutFlatStyle(
       async () => (calls++ === 0 ? first : words(600, 0)),
-      false,
+      true,
     );
     expect(out).toBe(first);
     expect(calls).toBe(2);
   });
 
-  it('decodes once when the track is normal or already carries a hint', async () => {
+  it('treats an unset or English language as English and anything else as not', () => {
+    expect(isEnglish(undefined)).toBe(true);
+    expect(isEnglish('en')).toBe(true);
+    expect(isEnglish('en-GB')).toBe(true);
+    expect(isEnglish('es')).toBe(false);
+    expect(isEnglish('auto')).toBe(false);
+  });
+
+  it('decodes once when the track is normal, or a retry is not allowed (hint or other language)', async () => {
     let calls = 0;
-    await decodeWithoutFlatStyle(async () => (calls++, words(600, 30)), false);
-    await decodeWithoutFlatStyle(async () => (calls++, words(600, 0)), true);
+    await decodeWithoutFlatStyle(async () => (calls++, words(600, 30)), true);
+    await decodeWithoutFlatStyle(async () => (calls++, words(600, 0)), false);
     expect(calls).toBe(2);
   });
 });

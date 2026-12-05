@@ -119,6 +119,10 @@ export const STYLE_PROMPT = "Hello, everyone. Thanks for joining the meeting. Le
 const sentenceEnds = (words: WhisperWord[]): number =>
   words.reduce((n, w) => n + (SENTENCE_END.test(w.text) ? 1 : 0), 0);
 
+/** Whisper's default is English, so an unset language counts. */
+export const isEnglish = (language: string | undefined): boolean =>
+  language === undefined || /^en([-_]|$)/i.test(language);
+
 export function isFlat(words: WhisperWord[]): boolean {
   return (
     words.length >= FLAT_MIN_WORDS && sentenceEnds(words) / words.length < FLAT_MAX_ENDS_PER_WORD
@@ -126,15 +130,16 @@ export function isFlat(words: WhisperWord[]): boolean {
 }
 
 /**
- * Runs `decode`, and when a decode without a hint comes out flat, runs it once more with the
- * style prompt and keeps whichever result has more sentence endings.
+ * Runs `decode`, and when a decode comes out flat, runs it once more with the style prompt and
+ * keeps whichever result has more sentence endings.  `mayRetry` is false when the caller already
+ * passes a hint, or the language is not English (the prompt is English).
  */
 export async function decodeWithoutFlatStyle(
   decode: (prompt?: string) => Promise<WhisperWord[]>,
-  hinted: boolean,
+  mayRetry: boolean,
 ): Promise<WhisperWord[]> {
   const first = await decode();
-  if (hinted || !isFlat(first)) return first;
+  if (!mayRetry || !isFlat(first)) return first;
   const second = await decode(STYLE_PROMPT);
   return sentenceEnds(second) > sentenceEnds(first) ? second : first;
 }
@@ -160,7 +165,7 @@ export async function transcribeWholeFile(
         onFraction,
         ...(prompt ? { prompt } : {}),
       }),
-    !!options.prompt,
+    !options.prompt && isEnglish(options.language),
   );
 }
 
