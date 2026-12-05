@@ -1,0 +1,7 @@
+### A-1502 — 2026-12-04 — Claude — Hand-written volume probe muted the owner's mic and speakers
+
+- **Agent:** Claude (Sonnet 5.5, W10 PC over Remote Control)
+- **What failed:** To raise speaker volume for the echo test I wrote a PowerShell COM wrapper for `IAudioEndpointVolume` with the methods in the wrong order. Its "read mute" call landed on the real `SetMute` slot, so every call that was meant to read mute state muted that endpoint instead (speakers on the volume calls, the microphone on one "read" of the capture device). It printed `mute=False` from an unset variable, so the output looked healthy.
+- **Impact:** The owner's microphone and speakers were muted again after they had unmuted them, and the owner lost time unmuting twice. Two real-audio recordings were silent on the mic and could not be used. The mic was already silent in the first recording, before any of my calls, so the first mute has another cause that is not established.
+- **Root cause and correction:** I changed a system audio setting through code I had not verified against the interface definition, and trusted an output I had no cross-check for (the repo's `Mute.exe status` said unmuted). The code was not run again once the owner reported it; unmuting is left to the owner. Use the repo's `native/windows-capture/tools/windows-mute/Mute.exe status` for read-only checks and do not change system audio state beyond what the test needs.
+- **Remaining risk:** The microphone and speakers are muted until the owner unmutes them. Speaker volume was restored to 14% after each run.
