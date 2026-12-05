@@ -230,7 +230,12 @@ export function createHybridBackend(
         return await callReal(name, request);
       } catch (error) {
         // The library did not open; the main process has told the user.
-        if (error instanceof ContractError && error.code === 'notImplemented') {
+        // A library move must never pretend to succeed on the mock: surface the real refusal.
+        if (
+          error instanceof ContractError &&
+          error.code === 'notImplemented' &&
+          name !== 'pickStorageLocation'
+        ) {
           return callMock(name, request);
         }
         // Blocked: the idle snapshot comes from the mock; recording itself stays refused.
