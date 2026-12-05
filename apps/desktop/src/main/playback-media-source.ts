@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { ContractError, type TrackKind } from '@scrb/contracts';
+import { ensureImportedTiming } from './imported-timing.ts';
 import type { Library } from '@scrb/storage';
 
 type LibraryAccess = Pick<Library, 'getMeeting' | 'meetingPaths'>;
@@ -77,6 +78,7 @@ async function sealedChunks(
   origin: 'recorded' | 'imported',
 ): Promise<PlaybackChunk[]> {
   try {
+    if (origin === 'imported') await ensureImportedTiming(folder);
     const manifest = record(JSON.parse(await readFile(join(folder, 'chunks.json'), 'utf8')));
     if (
       !manifest ||

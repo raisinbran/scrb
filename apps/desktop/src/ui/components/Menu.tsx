@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ICONS } from './IconButton.tsx';
+import iconStyles from './IconButton.module.css';
+import { Tooltip } from './Tooltip.tsx';
 import styles from './Menu.module.css';
 
 export interface MenuItem {
@@ -7,6 +10,9 @@ export interface MenuItem {
   onSelect(): void;
   /** Marks the current choice in a pick-one list (role menuitemradio). */
   checked?: boolean;
+  /** Greyed out and inert; `hint` says why, in a tooltip. */
+  disabled?: boolean;
+  hint?: string;
 }
 
 interface MenuButtonProps {
@@ -14,15 +20,24 @@ interface MenuButtonProps {
   label: string;
   className?: string;
   items: MenuItem[];
-  children: ReactNode;
+  children?: ReactNode;
   /** Where the list opens relative to the button. Above is a drop-up. */
   placement?: 'below' | 'above';
-  /** Fixed width of the list in px, so it never resizes with its items. */
-  menuWidth?: number;
+  /**
+   * Fixed width of the list in px, so it never resizes with its items. 'trigger' makes the list
+   * exactly as wide as the button that opened it.
+   */
+  menuWidth?: number | 'trigger';
   disabled?: boolean;
+  /** Small, centred labels, for short labels in a menu as narrow as its button. */
+  compact?: boolean;
+  /** A tooltip for the button itself (one word is usually enough). */
+  tip?: string;
+  /** Draws the button as a standard icon button (30px, `IconButton` look) instead of text. */
+  icon?: keyof typeof ICONS;
 }
 
-type Position = { left: number; top?: number; bottom?: number };
+type Position = { left: number; top?: number; bottom?: number; width?: number | undefined };
 
 /** A button that opens a menu. Arrow keys move, Escape closes, focus returns to the button. */
 export function MenuButton({
@@ -33,6 +48,9 @@ export function MenuButton({
   placement = 'below',
   menuWidth,
   disabled,
+  compact,
+  tip,
+  icon,
 }: MenuButtonProps) {
   const [position, setPosition] = useState<Position | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -55,11 +73,12 @@ export function MenuButton({
   const toggle = () => {
     const rect = button.current?.getBoundingClientRect();
     if (open || !rect) return setPosition(null);
-    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (menuWidth ?? 200) - 4));
+    const width = menuWidth === 'trigger' ? Math.round(rect.width) : menuWidth;
+    const left = Math.max(4, Math.min(rect.left, window.innerWidth - (width ?? 200) - 4));
     setPosition(
       placement === 'above'
-        ? { left, bottom: window.innerHeight - rect.top + 4 }
-        : { left, top: rect.bottom + 4 },
+        ? { left, bottom: window.innerHeight - rect.top + 4, width }
+        : { left, top: rect.bottom + 4, width },
     );
   };
 
@@ -86,21 +105,31 @@ export function MenuButton({
     }
   };
 
+  const trigger = (
+    <button
+      ref={button}
+      type="button"
+      className={icon ? [iconStyles.button, className].filter(Boolean).join(' ') : className}
+      aria-label={label}
+      disabled={disabled}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? menuId : undefined}
+      onClick={toggle}
+    >
+      {icon ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={iconStyles.icon}>
+          <path d={ICONS[icon]} />
+        </svg>
+      ) : (
+        children
+      )}
+    </button>
+  );
+
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        className={className}
-        aria-label={label}
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={toggle}
-      >
-        {children}
-      </button>
+      {tip ? <Tooltip label={tip}>{trigger}</Tooltip> : trigger}
       {position &&
         createPortal(
           <div
@@ -109,24 +138,44 @@ export function MenuButton({
             className={styles.menu}
             role="menu"
             aria-label={label}
-            style={menuWidth ? { ...position, width: menuWidth, minWidth: menuWidth } : position}
+            style={
+              position.width
+                ? { ...position, minWidth: position.width, boxSizing: 'border-box' }
+                : position
+            }
             onKeyDown={onKeyDown}
           >
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={styles.item}
-                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
-                aria-checked={item.checked}
-                onClick={() => {
-                  close();
-                  item.onSelect();
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+            {items.map((item) => {
+              const entry = (
+                <button
+                  key={item.label}
+                  type="button"
+                  className={[
+                    compact ? `${styles.item} ${styles.compact}` : styles.item,
+                    item.disabled ? styles.itemDisabled : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                  aria-checked={item.checked}
+                  aria-disabled={item.disabled ? true : undefined}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    close();
+                    item.onSelect();
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+              return item.disabled && item.hint ? (
+                <Tooltip key={item.label} label={item.hint} placement="right">
+                  {entry}
+                </Tooltip>
+              ) : (
+                entry
+              );
+            })}
           </div>,
           document.body,
         )}

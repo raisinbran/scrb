@@ -64,6 +64,37 @@ describe('correction layer', () => {
     expect(next.segments[0]?.words.map((x) => x.text)).toEqual(w.map((x) => x.text));
   });
 
+  it('applies to identical spellings only, as one undo step', () => {
+    const w = words('ask jon then Jon then jon again and jon.', 0);
+    const t = transcript([segment('s1', 'a', w)], [speaker('a')]);
+    const first = applyCorrection(t, { wordIds: [w[1]!.id], replacement: 'John' }).transcript;
+    const all = applyCorrection(first, {
+      wordIds: [w[5]!.id],
+      replacement: 'John',
+      applyToAll: true,
+    }).transcript;
+    expect(shown(all)).toBe('ask John then Jon then John again and jon.');
+    expect(all.undoStack.length).toBe(2);
+    expect(shown(undo(all))).toBe('ask John then Jon then jon again and jon.');
+    expect(shown(redo(undo(all)))).toBe('ask John then Jon then John again and jon.');
+    const one = applyCorrection(t, { wordIds: [w[1]!.id], replacement: 'John' }).transcript;
+    expect(shown(one)).toBe('ask John then Jon then jon again and jon.');
+  });
+
+  it('applies to every identical run of a multi-word selection and skips corrected words', () => {
+    const w = words('jon smith met jon smith and jon smith', 0);
+    const t = transcript([segment('s1', 'a', w)], [speaker('a')]);
+    const first = applyCorrection(t, { wordIds: ids(w, 3, 5), replacement: 'Joan' }).transcript;
+    const all = applyCorrection(first, {
+      wordIds: ids(w, 0, 2),
+      replacement: 'John Smythe',
+      applyToAll: true,
+    }).transcript;
+    expect(shown(all)).toBe('John Smythe met Joan and John Smythe');
+    expect(all.undoStack.length).toBe(2);
+    expectSurvives(first, all);
+  });
+
   it('refuses a gap in the selection, a missing word and a mixed-track selection', () => {
     const { t, w } = live();
     const gap = { wordIds: [w[0]!.id, w[2]!.id], replacement: 'x' };

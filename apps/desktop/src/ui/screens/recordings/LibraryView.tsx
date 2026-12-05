@@ -5,6 +5,8 @@ import list from '../../components/ListItem.module.css';
 import { Chip } from './Chip.tsx';
 import { formatPercent } from '../../lib/progress-format.ts';
 import { Progress } from '../../components/Progress.tsx';
+import { ICONS } from '../../components/IconButton.tsx';
+import { Tooltip } from '../../components/Tooltip.tsx';
 import { PlayingIndicator } from '../../components/PlayingIndicator.tsx';
 import { useNowPlaying } from '../../lib/playback-context.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
@@ -101,9 +103,17 @@ function MeetingRow({ result: { meeting, matches }, query, selected, onOpen }: R
           {formatMeetingWhen(meeting.startedAt)} · {formatDurationShort(meeting.durationMs)}
         </span>
         <span className={styles.rowStatus}>
-          <span className={styles.muted}>
-            {meeting.speakerCount === 1 ? '1 speaker' : `${meeting.speakerCount} speakers`}
-          </span>
+          <Tooltip label="Speakers">
+            <span className={`${styles.muted} ${styles.speakerCount}`}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.speakerIcon}>
+                <path d={ICONS.person} />
+              </svg>
+              <span aria-hidden="true">{meeting.speakerCount}</span>
+              <span className={styles.srOnly}>
+                {meeting.speakerCount === 1 ? '1 speaker' : `${meeting.speakerCount} speakers`}
+              </span>
+            </span>
+          </Tooltip>
           {meeting.origin === 'imported' && <Chip text="Imported" className={styles.badge} />}
           {status && <Chip text={status} className={styles.badgeStrong} busy={busy} />}
           {summary && (

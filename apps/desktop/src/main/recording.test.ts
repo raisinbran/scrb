@@ -398,11 +398,14 @@ describe('Start while the previous recording is finishing', () => {
     const last = () =>
       emit.mock.calls.filter(([name]) => name === 'recordingHealth').at(-1)?.[1] as {
         level: string;
-        warnings: { kind: string; track?: string }[];
+        warnings: { kind: string; track?: string; message: string }[];
       };
     send({ type: 'permissionLost', track: 'microphone' });
     send({ type: 'permissionLost', track: 'microphone' });
     expect(last().warnings).toHaveLength(1);
+    expect(last().warnings[0]?.message).toBe(
+      "Microphone access was lost. Check your operating system's microphone privacy settings.",
+    );
     expect(last().level).toBe('warning');
 
     // A reopen while blocked must not clear it.
@@ -830,6 +833,37 @@ describe('Privacy banner flag per recording (Gate 4)', () => {
       state: { privacyBannerRequired: boolean };
     };
     expect(snapshot.state.privacyBannerRequired).toBe(true);
+    await controller.shutdown();
+  });
+});
+
+describe('voice profile setting for new recordings', () => {
+  it.each([true, false])('stores the current setting (%s) on the live meeting', async (enabled) => {
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: 0 });
+    const library = libraryStub();
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      () => enabled,
+    );
+
+    await controller.handlers.startRecording!({ title: 'Invented call' });
+
+    expect(library.createMeeting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Invented call',
+        source: 'recorded',
+        status: 'recording',
+        buildVoiceProfiles: enabled,
+      }),
+    );
     await controller.shutdown();
   });
 });

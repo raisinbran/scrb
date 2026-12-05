@@ -4,6 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorFields,
+  finalPassSpeakerIds,
   type Library,
   type ModelReplacement,
   type Segment,
@@ -11,6 +12,7 @@ import {
   type TranscriptFile,
 } from '@scrb/storage';
 import {
+  correctImportedChunkTiming,
   importAudioFile,
   isMicVoiceId,
   runFinalPass,
@@ -32,7 +34,7 @@ import {
   type ProfileMatchingJob,
   type ProfileAssignmentEdit,
 } from './profile-matching.ts';
-import { saveFinalVoices } from './voices.ts';
+import { prepareFinalVoices } from './voices.ts';
 import { jobVocabularyHint } from './vocabulary-hints.ts';
 import type { LargeModelGate } from './large-model-gate.ts';
 
@@ -395,6 +397,10 @@ export class FinalPassQueue {
     };
     try {
       report('queued', 0);
+      // An import made before chunks were placed by decoded length would put its audio off the words.
+      await correctImportedChunkTiming(
+        join(this.library.meetingPaths(meetingId).audio, 'meeting'),
+      ).catch(() => false);
       const tracks = sealedTracks(this.library.meetingPaths(meetingId).audio);
       // A re-run whose audio vanished must not report success over the old transcript.
       if (tracks.length === 0 && (await this.library.getMeeting(meetingId)).statusBeforeReprocess) {
@@ -425,8 +431,24 @@ export class FinalPassQueue {
           ? await this.modelGate.run(job, this.abort.signal)
           : await job();
         this.abort.signal.throwIfAborted();
-        await saveFinalVoices(this.library, meetingId, transcript, modelPath, this.fingerprint);
-        await this.library.applyFinalPass(meetingId, toModelReplacement(transcript));
+        const incoming = toModelReplacement(transcript);
+        const voices = await prepareFinalVoices(
+          this.library,
+          meetingId,
+          transcript,
+          modelPath,
+          this.fingerprint,
+        );
+        this.abort.signal.throwIfAborted();
+        const saved = await this.library.applyFinalPass(meetingId, incoming, voices);
+        const ids = finalPassSpeakerIds(incoming, saved);
+        transcript = {
+          ...transcript,
+          speakers: transcript.speakers.flatMap((speaker) => {
+            const id = ids.get(speaker.id);
+            return id === undefined ? [] : [{ ...speaker, id }];
+          }),
+        };
       }
       this.abort.signal.throwIfAborted();
       await this.library.updateMeeting(meetingId, {

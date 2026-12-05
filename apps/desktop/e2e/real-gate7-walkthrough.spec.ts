@@ -211,6 +211,7 @@ test.describe('Gate 7 walkthrough', () => {
       const exportsDir = join(folder, 'exports');
       for (const format of ['.docx', '.pdf']) {
         await page.getByRole('button', { name: 'Export', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Transcript', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Export meeting' });
         await dialog.getByLabel(format, { exact: true }).check();
         await dialog.getByRole('button', { name: 'Export', exact: true }).click();

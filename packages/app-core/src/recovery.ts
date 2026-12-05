@@ -267,8 +267,9 @@ const MIN_GAP_NS = 2_000_000;
 
 /**
  * Silence, not loss: the helper logged that the meeting source opened and never logged it failing,
- * and the track stopped cleanly with no restart and no chunks. Meetings recorded before the helper
- * logged this keep their warning, because a failed open looked the same.
+ * and the track stopped cleanly with no restart and no chunks. Only this case may be downgraded to
+ * a low-confidence mark that the display hides when short. A failed open, a source that died, a
+ * crash, or a log with no proof the source opened (older helper) stays a visible `audioMissing`.
  */
 function isHealthySilence(events: SessionEvent[], chunkCount: number, stopped: boolean): boolean {
   return (
@@ -500,7 +501,9 @@ export async function sealAudio(
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
     if (track === 'meeting' && wholeComputer) {
-      if (isHealthySilence(sessionEvents, value.chunks.length, stopped)) found.length = 0;
+      // A track with no audio at all and no proof of healthy silence may be a failed open.
+      const unprovenEmpty =
+        value.chunks.length === 0 && !isHealthySilence(sessionEvents, 0, stopped);
       for (const gap of found) {
         // A silent computer sends nothing, but a dead worker or stream's time is known to be lost.
         const workerDown = restarts.some((at) => gap.startNs <= at && at <= gap.endNs);
@@ -509,7 +512,13 @@ export async function sealAudio(
         );
         const knownPermissionLoss =
           permissionLost && gap.startNs === value.endNs && gap.endNs === endNs;
-        if (gap.kind === 'audioMissing' && !workerDown && !streamFailed && !knownPermissionLoss) {
+        if (
+          gap.kind === 'audioMissing' &&
+          !unprovenEmpty &&
+          !workerDown &&
+          !streamFailed &&
+          !knownPermissionLoss
+        ) {
           gap.kind = 'possiblyMissing';
         }
       }

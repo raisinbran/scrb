@@ -1,5 +1,7 @@
 import type { AppInfo, ModelInfo, ModelRole } from '@scrb/contracts';
 
+declare const __SCRB_BUILD_DATE__: string;
+
 const ROLES: ModelRole[] = ['liveSpeech', 'finalSpeech', 'speaker', 'summary'];
 
 /** About reports only verified files; group roles because the existing UI keys by role. */
@@ -7,7 +9,7 @@ export function appInfo(name: string, version: string, rows: readonly ModelInfo[
   return {
     name,
     version,
-    buildDate: 'Not recorded',
+    buildDate: typeof __SCRB_BUILD_DATE__ === 'string' ? __SCRB_BUILD_DATE__ : 'Not recorded',
     copyright: '© 2026 BJC, all rights reserved; personal use only',
     storageStatement: 'Recordings, transcripts and voice profiles stay on this computer.',
     models: ROLES.flatMap((role) => {

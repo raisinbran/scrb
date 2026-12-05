@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FirstLaunchLocation } from './components/FirstLaunchLocation.tsx';
+import { LibraryRecoveryDialog } from './components/LibraryRecoveryDialog.tsx';
 import { SpeakerSuggestionsProvider } from './components/speakers/SpeakerSuggestions.tsx';
 import { useBackend } from './lib/backend-context.tsx';
 import { fetchSources } from './lib/sources-cache.ts';
@@ -71,6 +72,7 @@ export function App() {
             </OpenModelsProvider>
           </GoToProvider>
         </div>
+        <LibraryRecoveryDialog />
         <FirstLaunchLocation onAnswered={() => setSetupRound((round) => round + 1)} />
       </PlaybackProvider>
     </SpeakerSuggestionsProvider>

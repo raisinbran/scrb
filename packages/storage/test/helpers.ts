@@ -13,8 +13,13 @@ export async function tempDir(): Promise<string> {
   return dir;
 }
 
+// Windows can hold a just-written file for a moment (scanner, indexer), so removal retries on EBUSY.
 afterEach(async () => {
-  await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    made
+      .splice(0)
+      .map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  );
 });
 
 let wordCounter = 0;
