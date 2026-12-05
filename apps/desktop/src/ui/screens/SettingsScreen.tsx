@@ -29,6 +29,7 @@ import { useTheme } from '../theme/ThemeProvider.tsx';
 import { DataView } from './Screen.tsx';
 import { AudioSection } from './settings/AudioSection.tsx';
 import { ModelsSection } from './settings/ModelsSection.tsx';
+import { PerformanceCheckRow, usePerformanceCheck } from './settings/PerformanceCheck.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import { SettingsNav, type SettingsGroup } from './settings/SettingsNav.tsx';
 import styles from './SettingsScreen.module.css';
@@ -196,10 +197,12 @@ function SettingsForm({
   const backend = useBackend();
   const { theme, setTheme } = useTheme();
   const [saved, setSaved] = useState(draftOf(initial));
-  const storageLocation = initial.storageLocation;
+  const [storageLocation, setStorageLocation] = useState(initial.storageLocation);
+  const move = useAction();
   const [draft, setDraft] = useState(() => readStored<Draft>(DRAFT_KEY) ?? draftOf(initial));
   const [confirming, setConfirming] = useState(false);
   const { busy, error, run } = useAction();
+  const check = usePerformanceCheck();
   const dirty = !sameDraft(draft, saved);
 
   const change = (patch: Partial<Draft>) => {
@@ -263,7 +266,11 @@ function SettingsForm({
           <Select
             label="Performance"
             value={draft.transcriptionQuality}
-            options={QUALITY_OPTIONS}
+            options={QUALITY_OPTIONS.map((option) =>
+              check.summary?.recommendedQuality === option.value
+                ? { ...option, label: `${option.label} (Recommended for this PC)` }
+                : option,
+            )}
             onChange={(transcriptionQuality) => change({ transcriptionQuality })}
           />
           <Select
@@ -277,6 +284,7 @@ function SettingsForm({
           Fast turns live text off: the text appears after Stop. A change applies to the next
           recording. The final transcript is not affected by live text.
         </p>
+        <PerformanceCheckRow check={check} />
         <label className={`${styles.check} ${styles.afterHelp}`}>
           <input
             type="checkbox"
@@ -301,13 +309,29 @@ function SettingsForm({
         </h2>
         <div className={styles.inline}>
           <span className={styles.path}>{storageLocation}</span>
-          <Button disabled aria-describedby="settings-storage-move-help">
+          <Button
+            disabled={move.busy}
+            aria-describedby="settings-storage-move-help"
+            onClick={() =>
+              void move.run(async () => {
+                const settings = await backend.call('pickStorageLocation');
+                setStorageLocation(settings.storageLocation);
+              })
+            }
+          >
             Change location…
           </Button>
         </div>
         <p id="settings-storage-move-help" className={styles.help}>
-          Moving a saved library is not available yet. Your existing storage location is unchanged.
+          {move.busy
+            ? 'Working on your library. Scribe asks you to confirm, copies it, checks the copy, then restarts.'
+            : 'Choose any folder. Scribe copies your library there, checks the copy, then restarts. The current folder is kept until you remove it yourself.'}
         </p>
+        {move.error && (
+          <p role="alert" className={styles.error}>
+            {move.error}
+          </p>
+        )}
         <div className={styles.fields}>
           <Select
             label="Auto-delete meetings after"

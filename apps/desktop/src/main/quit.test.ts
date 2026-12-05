@@ -241,7 +241,7 @@ describe('createSafeQuitGuard', () => {
       'closeBeforeQuit(app, async () => (await backendPromise).close());',
     );
     expect(backendSource).toMatch(
-      /const startupActivity = createStartupActivity\(\(\) => \(\{[\s\S]*?recording: recording\?\.isBusy\(\)[\s\S]*?finalPass: finalPasses\?\.hasWork\(\)[\s\S]*?importing: \(imports\?\.list\(\)\.length \?\? 0[\s\S]*?recovering,/,
+      /const startupActivity = createStartupActivity\(\(\) =>\s*withStorageMove\(\s*\{[\s\S]*?recording: recording\?\.isBusy\(\)[\s\S]*?finalPass: finalPasses\?\.hasWork\(\)[\s\S]*?importing: \(imports\?\.list\(\)\.length \?\? 0[\s\S]*?recovering,[\s\S]*?storageMoveGate,/,
     );
     // The busy activity reader must be registered before any index/library operation.
     expect(backendSource).toMatch(

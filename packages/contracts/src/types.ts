@@ -584,6 +584,29 @@ export interface ExportRequest {
   summary: SummaryExportOptions;
 }
 
+/** Original audio saved as WAV files: one per chosen track, plus an optional mix of both. */
+export interface AudioExportRequest {
+  /** Fresh opaque id from the renderer, so progress and cancel work before the call returns. */
+  exportId: ExportId;
+  meetingId: MeetingId;
+  format: 'wav';
+  microphone: boolean;
+  meeting: boolean;
+  mixed: boolean;
+}
+
+/** `failed` carries a message fit to show the user. The main process picks the folder; requests never carry paths. */
+export type AudioExportResult =
+  | { status: 'saved'; fileNames: string[] }
+  | { status: 'cancelled' }
+  | { status: 'failed'; message: string };
+
+export interface AudioExportProgress {
+  exportId: ExportId;
+  /** 0 to 1. */
+  fraction: number;
+}
+
 export type ExportFinished =
   | { exportId: ExportId; meetingId: MeetingId; ok: true; fileName: string }
   | {
@@ -692,6 +715,16 @@ export type ModelDownloadFailure =
 export type PermissionKind = 'microphone' | 'meetingAudio';
 /** `unknown`: the OS offers no way to read it, as with System Audio Recording on macOS. */
 export type PermissionState = 'notDetermined' | 'granted' | 'denied' | 'unknown';
+
+/** Set only when the app started without a library because a moved library's new folder is missing or incomplete. */
+export interface LibraryRecovery {
+  /** The folder the app was moved to and could not use. */
+  newFolder: string;
+  /** The retained earlier library, or null when none is recorded. */
+  earlierFolder: string | null;
+}
+
+export type LibraryRecoveryAction = 'switchToEarlier' | 'tryAgain' | 'openEarlierFolder';
 
 export interface SetupStatus {
   models: ModelInfo[];

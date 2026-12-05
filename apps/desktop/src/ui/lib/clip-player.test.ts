@@ -53,6 +53,14 @@ function setup(
   return { player, audios, ends, calls, backend };
 }
 
+function twoChunks(second: { startMs: number; endMs: number }) {
+  const chunks = [
+    { track: 'meeting' as const, startMs: 0, endMs: 5000, url: 'scribe-media://m/0' },
+    { track: 'meeting' as const, ...second, url: 'scribe-media://m/1' },
+  ];
+  return setup(chunks);
+}
+
 const meeting = { track: 'meeting' as const, startMs: 0, endMs: 60000, url: 'scribe-media://m/0' };
 
 describe('ClipPlayer', () => {
@@ -124,6 +132,96 @@ describe('ClipPlayer', () => {
     const { player, audios, ends } = setup([{ ...meeting, endMs: 5000 }]);
     await player.play('m1', 4000, 9000);
     audios[0]?.listeners.get('ended')?.();
+    expect(ends).toEqual([null]);
+  });
+
+  it('keeps playing into the next chunks when the clip runs past the first', async () => {
+    const chunk = (index: number) => ({
+      track: 'meeting' as const,
+      startMs: index * 5000,
+      endMs: (index + 1) * 5000,
+      url: `scribe-media://m/${index}`,
+    });
+    const requested: number[] = [];
+    const backend = {
+      call: vi.fn((name: string, request: { positionMs?: number }) => {
+        if (name !== 'getPlaybackMedia') return Promise.resolve(undefined);
+        const at = request.positionMs as number;
+        requested.push(at);
+        const index = Math.floor(at / 5000);
+        return Promise.resolve({
+          chunks: [chunk(index)],
+          nextPositionMs: index < 3 ? (index + 1) * 5000 : null,
+        });
+      }),
+    } as unknown as Backend;
+    const audios: FakeAudio[] = [];
+    const ends: Array<string | null> = [];
+    const player = new ClipPlayer(
+      backend,
+      (error) => ends.push(error),
+      () => {
+        const audio = new FakeAudio();
+        audios.push(audio);
+        return audio as unknown as AudioOutput;
+      },
+    );
+    await player.play('m1', 3000, 9000, undefined, 0);
+    expect(requested).toEqual([3000, 5000]);
+    expect(audios).toHaveLength(2);
+    expect(audios.map(({ paused }) => paused)).toEqual([false, true]);
+    (audios[0] as FakeAudio).currentTime = 4.98;
+    vi.advanceTimersByTime(50);
+    expect((audios[1] as FakeAudio).paused).toBe(false);
+    audios[0]?.listeners.get('ended')?.();
+    expect(ends).toEqual([]);
+    (audios[1] as FakeAudio).currentTime = 4.1;
+    vi.advanceTimersByTime(50);
+    expect(ends).toEqual([null]);
+  });
+
+  it('opens the session once more when a seek was overtaken, and fails if that fails too', async () => {
+    const { player, audios, ends, calls, backend } = setup([meeting]);
+    const answer = vi.mocked(backend.call).getMockImplementation() as (
+      name: string,
+    ) => Promise<unknown>;
+    let refusals = 1;
+    vi.mocked(backend.call).mockImplementation(((name: string) => {
+      if (name === 'getPlaybackMedia' && refusals > 0) {
+        refusals -= 1;
+        calls.push(name);
+        return Promise.reject(new Error('That audio is not saved yet.'));
+      }
+      return answer(name);
+    }) as never);
+    await player.play('m1', 10_000, 12_000);
+    expect(calls.filter((name) => name === 'seekAudio')).toHaveLength(2);
+    expect(audios).toHaveLength(1);
+    expect(ends).toEqual([]);
+    player.stop();
+
+    refusals = 2;
+    await player.play('m1', 10_000, 12_000);
+    expect(ends).toEqual(['That audio is not saved yet.']);
+  });
+
+  it('ends the clip when a chunk that has not started yet fails to load', async () => {
+    const { player, audios, ends } = twoChunks({ startMs: 5000, endMs: 10_000 });
+    await player.play('m1', 3000, 9000, undefined, 0);
+    audios[1]?.listeners.get('error')?.();
+    (audios[0] as FakeAudio).currentTime = 5;
+    audios[0]?.listeners.get('ended')?.();
+    expect(ends).toEqual([null]);
+  });
+
+  it('plays on over a gap before the next chunk, and always ends', async () => {
+    const { player, audios, ends } = twoChunks({ startMs: 8000, endMs: 13_000 });
+    await player.play('m1', 3000, 11_000, undefined, 0);
+    audios[0]?.listeners.get('ended')?.();
+    vi.advanceTimersByTime(50);
+    expect((audios[1] as FakeAudio).paused).toBe(false);
+    expect(ends).toEqual([]);
+    vi.advanceTimersByTime(20_000);
     expect(ends).toEqual([null]);
   });
 

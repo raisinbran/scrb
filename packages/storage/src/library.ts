@@ -6,7 +6,7 @@ import type { AtomicWriteOptions } from './atomic.ts';
 import { atomicWriteFile, removeTempFiles } from './atomic.ts';
 import * as corrections from './corrections.ts';
 import type { CorrectionInput, ModelReplacement } from './corrections.ts';
-import { openIndex, type DatabaseSync } from './db/database.ts';
+import { backupIndex, openIndex, type DatabaseSync } from './db/database.ts';
 import {
   deleteMeetingRows,
   findMeetingRows,
@@ -454,6 +454,17 @@ export class Library {
     await Promise.allSettled(this.locks.values());
     this.db.close();
     await this.logger.flush();
+  }
+
+  /** Copies a consistent index snapshot using SQLite's online backup API. */
+  async backupIndexTo(destination: string): Promise<void> {
+    await backupIndex(this.db, destination);
+    if (process.platform !== 'win32') await fs.chmod(destination, 0o600);
+  }
+
+  /** True while scheduled or manual auto-delete owns a library write. */
+  isAutoDeleteBusy(): boolean {
+    return this.autoDeletionInFlight !== null;
   }
 
   private nowIso(): string {
@@ -1904,6 +1915,7 @@ export class Library {
   startAutoDeleteSchedule(
     intervalMs = 6 * 3_600_000,
     beforeDelete?: (meetingId: string) => void | Promise<void>,
+    runImmediately = true,
   ): () => void {
     let running = false;
     const tick = (): void => {
@@ -1918,7 +1930,7 @@ export class Library {
           running = false;
         });
     };
-    tick();
+    if (runImmediately) tick();
     const timer = setInterval(tick, intervalMs);
     timer.unref();
     return () => clearInterval(timer);

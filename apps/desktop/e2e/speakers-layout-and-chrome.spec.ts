@@ -94,7 +94,12 @@ async function expectAligned(page: Page, firstListText: Locator) {
 
 async function tooltipBounds(page: Page, label: string) {
   const button = page.getByRole('button', { name: label, exact: true });
+  // A bubble opens on pointerenter, which needs a pointer that moves onto the button from outside it.
+  // Start from a spot that is on no sidebar control, so a pointer left over the button (or on a
+  // control that just remounted) from an earlier step cannot swallow the enter.
+  await page.mouse.move(640, 360);
   await button.hover();
+  await expect.poll(() => button.evaluate((element) => element.matches(':hover'))).toBe(true);
   const tip = page.locator('[role="tooltip"]').filter({ hasText: label });
   await expect(tip).toHaveAttribute('data-open', 'true');
   const bounds = await tip.boundingBox();

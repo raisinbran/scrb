@@ -19,6 +19,9 @@ import type {
   ExportFinished,
   ExportId,
   ExportRequest,
+  AudioExportRequest,
+  AudioExportResult,
+  AudioExportProgress,
   ImportCancelled,
   ImportFailed,
   ImportFinished,
@@ -50,6 +53,8 @@ import type {
   RecordingState,
   SearchResult,
   SettingsPatch,
+  LibraryRecovery,
+  LibraryRecoveryAction,
   SetupStatus,
   SourceSelection,
   SpeakerId,
@@ -121,7 +126,14 @@ export interface BackendCalls {
   };
   getUndoState: { request: { meetingId: MeetingId }; response: UndoState };
   applyCorrection: {
-    request: { meetingId: MeetingId; range: WordRange; text: string; remember: boolean };
+    request: {
+      meetingId: MeetingId;
+      range: WordRange;
+      text: string;
+      remember: boolean;
+      /** Also corrects every other identical wording in this transcript, as one undo step. */
+      applyToAll?: boolean;
+    };
     response: UndoState;
   };
   reassignSpeaker: {
@@ -232,6 +244,12 @@ export interface BackendCalls {
   exportMeeting: { request: ExportRequest; response: { exportId: ExportId } };
   /** Shows the file this run saved for `exportId` in the system file manager. Unknown id gives `notFound`. */
   revealExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Saves the meeting's original audio as WAV files in a folder the user picks. Resolves when finished. */
+  exportAudio: { request: AudioExportRequest; response: AudioExportResult };
+  /** @addition Stops the audio export with this id; saves nothing. Unknown or finished id does nothing. */
+  cancelAudioExport: { request: { exportId: ExportId }; response: void };
+  /** @addition Shows the first file the audio export saved in the system file manager. Unknown id gives `notFound`. */
+  revealAudioExport: { request: { exportId: ExportId }; response: void };
 
   // Settings
   getPrivacyJurisdictions: { request: void; response: { countries: string[]; usStates: string[] } };
@@ -255,6 +273,10 @@ export interface BackendCalls {
   revertModel: { request: { role: ModelRole }; response: void };
 
   // Setup
+  /** @addition The blocked-start recovery, or null in a normal run. */
+  getLibraryRecovery: { request: void; response: LibraryRecovery | null };
+  /** @addition `switchToEarlier` verifies the earlier library, points the app at it and restarts; `tryAgain` restarts; `openEarlierFolder` shows it in the file manager. Nothing is deleted. Refused with `conflict` when there is no recovery or the earlier library does not verify. */
+  resolveLibraryRecovery: { request: { action: LibraryRecoveryAction }; response: void };
   /** @addition */
   getSetupStatus: { request: void; response: SetupStatus };
   /** @addition */
@@ -312,6 +334,8 @@ export interface BackendEvents {
 
   // Library
   exportFinished: ExportFinished;
+  /** @addition */
+  audioExportProgress: AudioExportProgress;
   meetingChanged: MeetingListItem;
 
   // Settings
@@ -434,6 +458,9 @@ const CALL_TABLE: Record<CallName, true> = {
   openMeetingFolder: true,
   exportMeeting: true,
   revealExport: true,
+  exportAudio: true,
+  cancelAudioExport: true,
+  revealAudioExport: true,
   getPrivacyJurisdictions: true,
   getSharedLibraryNotice: true,
   dismissSharedLibraryNotice: true,
@@ -446,6 +473,8 @@ const CALL_TABLE: Record<CallName, true> = {
   checkModelUpdates: true,
   installModelUpdate: true,
   revertModel: true,
+  getLibraryRecovery: true,
+  resolveLibraryRecovery: true,
   getSetupStatus: true,
   startModelDownload: true,
   cancelModelDownload: true,
@@ -475,6 +504,7 @@ const EVENT_TABLE: Record<EventName, true> = {
   summaryProgress: true,
   summaryOutdated: true,
   exportFinished: true,
+  audioExportProgress: true,
   meetingChanged: true,
   modelDownloadProgress: true,
   miniWindowHiddenChanged: true,

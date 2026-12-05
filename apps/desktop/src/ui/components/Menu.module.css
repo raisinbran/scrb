@@ -1,6 +1,7 @@
 .menu {
   position: fixed;
-  z-index: 15;
+  /* Above the popup banners (z-index 20), so an open menu is never covered by one. */
+  z-index: 25;
   min-width: 200px;
   padding: var(--space-1);
   background: var(--color-surface-raised);
@@ -20,12 +21,24 @@
   border-radius: var(--radius-control);
 }
 
+.compact {
+  padding-inline: var(--menu-item-inset);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
 .item[aria-checked='true'] {
   font-weight: 600;
   background: var(--color-card-inset);
 }
 
-.item:hover,
+.item:hover:not([aria-disabled='true']),
 .item:focus-visible {
   background: var(--color-surface-hover);
+}
+
+/* Inert but readable; it never lights up on hover (see disabled-hover-rule.test). */
+.itemDisabled {
+  color: var(--color-text-muted);
+  opacity: 0.55;
 }

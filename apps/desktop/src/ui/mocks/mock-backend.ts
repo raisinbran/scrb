@@ -136,6 +136,7 @@ export type ArmedFault =
   | 'noModelInfo'
   | 'slowPc'
   | 'modelsMissing'
+  | 'libraryRecovery'
   | 'startDenied';
 
 type Handlers = {
@@ -282,7 +283,10 @@ export class MockBackend implements Backend {
   private readonly listeners = new Map<EventName, Set<Listener>>();
   private readonly armed = new Set<ArmedFault>();
   private performanceCheck: PerformanceCheckSummary | null = null;
+  private stopCheck: (() => void) | null = null;
   private readonly savedExports = new Set<string>();
+  private audioRun: { id: string; cancelled: boolean } | undefined;
+  private readonly savedAudio = new Set<string>();
   /** Running summaries, with the state to restore if one is cancelled. */
   private readonly summaryRuns = new Map<
     string,
@@ -1077,7 +1081,13 @@ export class MockBackend implements Backend {
     });
   }
 
-  private correct(meetingId: string, range: WordRange, text: string, remember: boolean) {
+  private correct(
+    meetingId: string,
+    range: WordRange,
+    text: string,
+    remember: boolean,
+    applyToAll = false,
+  ) {
     const segments = this.transcriptOf(meetingId);
     const edit = correctWordRange(segments, range, text, this.id('correction'));
     if (!edit) {
@@ -1085,7 +1095,31 @@ export class MockBackend implements Backend {
     }
     if (remember) this.rememberTerm(text, edit.originalText);
     this.applyEdit(meetingId, edit.before, edit.after);
-    return this.pushUndo(meetingId, { before: edit.before, after: edit.after });
+    const target = edit.originalText.split(' ');
+    const before = new Map(edit.before.map((segment) => [segment.id, segment]));
+    const runs: WordRange[] = [];
+    for (const segment of applyToAll ? this.transcriptOf(meetingId) : []) {
+      for (let at = 0; at + target.length <= segment.words.length; at++) {
+        const run = segment.words.slice(at, at + target.length);
+        if (run.some((word, k) => word.text !== target[k] || word.state === 'corrected')) continue;
+        runs.push({ firstWordId: run[0]!.id, lastWordId: run.at(-1)!.id });
+        at += target.length - 1;
+      }
+    }
+    for (const run of runs) {
+      const other = correctWordRange(
+        this.transcriptOf(meetingId),
+        run,
+        text,
+        this.id('correction'),
+      );
+      if (!other) continue;
+      for (const item of other.before) if (!before.has(item.id)) before.set(item.id, item);
+      this.applyEdit(meetingId, other.before, other.after);
+    }
+    const touched = new Set(before.keys());
+    const finals = this.transcriptOf(meetingId).filter((segment) => touched.has(segment.id));
+    return this.pushUndo(meetingId, { before: [...before.values()], after: finals });
   }
 
   private rememberTerm(term: string, misheard: string): void {
@@ -1358,8 +1392,8 @@ export class MockBackend implements Backend {
       this.findMeeting(meetingId);
       return this.undoStateOf(meetingId);
     },
-    applyCorrection: ({ meetingId, range, text, remember }) =>
-      this.correct(meetingId, range, text, remember),
+    applyCorrection: ({ meetingId, range, text, remember, applyToAll }) =>
+      this.correct(meetingId, range, text, remember, applyToAll),
     reassignSpeaker: ({ meetingId, range, speakerId }) => {
       this.findSpeaker(meetingId, speakerId);
       if (selectionOverlapsOtherSpeech(this.transcriptOf(meetingId), range)) {
@@ -1770,6 +1804,50 @@ export class MockBackend implements Backend {
       }, 900);
       return { exportId };
     },
+    exportAudio: async (request) => {
+      const meeting = this.findMeeting(request.meetingId);
+      if (!['ready', 'recovered', 'transcriptionFailed'].includes(meeting.status)) {
+        return { status: 'failed', message: 'Wait for the recording and processing to finish.' };
+      }
+      const tracks = (['microphone', 'meeting', 'mixed'] as const).filter(
+        (track) => request[track],
+      );
+      if (tracks.length === 0) {
+        return { status: 'failed', message: 'Choose at least one audio file to save.' };
+      }
+      if (this.audioRun || this.savedAudio.has(request.exportId)) {
+        return { status: 'failed', message: 'An audio export is already running.' };
+      }
+      const run = { id: request.exportId, cancelled: false };
+      this.audioRun = run;
+      try {
+        for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (run.cancelled) return { status: 'cancelled' };
+          this.emit('audioExportProgress', { exportId: request.exportId, fraction });
+        }
+        this.savedAudio.add(request.exportId);
+        return {
+          status: 'saved',
+          fileNames: tracks.map(
+            (track) => `${meeting.startedAt.slice(0, 10)} ${meeting.title} - ${track}.wav`,
+          ),
+        };
+      } finally {
+        this.audioRun = undefined;
+      }
+    },
+    cancelAudioExport: ({ exportId }) => {
+      if (this.audioRun?.id === exportId) this.audioRun.cancelled = true;
+    },
+    revealAudioExport: ({ exportId }) => {
+      if (!this.savedAudio.has(exportId)) {
+        throw new ContractError({
+          code: 'notFound',
+          message: 'The saved audio could not be found.',
+        });
+      }
+    },
     revealExport: ({ exportId }) => {
       if (!this.savedExports.has(exportId)) {
         throw new ContractError({
@@ -1837,6 +1915,20 @@ export class MockBackend implements Backend {
       }
     },
 
+    getLibraryRecovery: () =>
+      this.armed.has('libraryRecovery')
+        ? {
+            newFolder: 'D:\\Scribe Library (new location)',
+            earlierFolder: 'C:\\Users\\You\\Documents\\Scribe Library',
+          }
+        : null,
+    resolveLibraryRecovery: ({ action }) => {
+      if (!this.armed.has('libraryRecovery')) {
+        throw new ContractError({ code: 'conflict', message: 'There is nothing to recover.' });
+      }
+      if (action === 'switchToEarlier') this.armed.delete('libraryRecovery');
+    },
+
     getSetupStatus: () => {
       const missing = this.armed.has('modelsMissing');
       const denied = this.armed.has('permissionDenied');
@@ -1883,7 +1975,16 @@ export class MockBackend implements Backend {
     getPerformanceCheck: () => this.performanceCheck,
     runPerformanceCheck: async () => {
       // A fake PC: fast by default, slow when `slowPc` is armed. The real run takes up to 90 s.
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 600);
+        this.stopCheck = () => {
+          clearTimeout(timer);
+          reject(
+            new ContractError({ code: 'conflict', message: 'The computer check was stopped.' }),
+          );
+        };
+      });
+      this.stopCheck = null;
       const slow = this.armed.has('slowPc');
       this.performanceCheck = {
         checkedAt: new Date().toISOString(),
@@ -1895,7 +1996,7 @@ export class MockBackend implements Backend {
       };
       return this.performanceCheck;
     },
-    cancelPerformanceCheck: () => undefined,
+    cancelPerformanceCheck: () => this.stopCheck?.(),
     getAppInfo: () => (this.armed.has('noModelInfo') ? { ...APP_INFO, models: [] } : APP_INFO),
     getLicenses: () => LICENSES,
     openLogsFolder: () => undefined,

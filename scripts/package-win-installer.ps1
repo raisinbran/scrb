@@ -1,6 +1,9 @@
 # Build a per-user NSIS installer from an already verified seven-tool Windows package.
 # This script does not install or launch the application.
 param(
+    [ValidateSet('3', '4')]
+    [string]$Slice = '3',
+
     [Parameter(Mandatory = $true)]
     [string]$StagingDirectory,
 
@@ -72,8 +75,8 @@ if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v22\.') {
 }
 
 $verify = Join-Path $repo 'scripts\verify-win-package.mjs'
-& node $verify --staging $staging --packaged (Join-Path $prepackaged 'resources\bin') --slice 3
-if ($LASTEXITCODE -ne 0) { throw 'Seven-tool prepackaged input failed verification' }
+& node $verify --staging $staging --packaged (Join-Path $prepackaged 'resources\bin') --slice $Slice
+if ($LASTEXITCODE -ne 0) { throw "Slice $Slice prepackaged input failed verification" }
 
 if ($BuilderCli) {
     $BuilderCli = [IO.Path]::GetFullPath($BuilderCli)
@@ -136,7 +139,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         throw 'Trusted hosted installer producer source and output channel are unavailable'
     }
     # Both metadata digests must describe the same verified stage and package inputs.
-    & node $verify --staging $staging --packaged (Join-Path $prepackaged 'resources\bin') --slice 3
+    & node $verify --staging $staging --packaged (Join-Path $prepackaged 'resources\bin') --slice $Slice
     if ($LASTEXITCODE -ne 0) { throw 'Trusted producer stage revalidation failed' }
     $candidate = Get-Content -LiteralPath $candidateManifest -Raw | ConvertFrom-Json
     $provenanceSha = (Get-FileHash -LiteralPath (Join-Path $staging 'PROVENANCE.json') -Algorithm SHA256).Hash.ToLowerInvariant()

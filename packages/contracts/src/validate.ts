@@ -279,7 +279,10 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   getPerformanceCheck: nothing,
   runPerformanceCheck: nothing,
   cancelPerformanceCheck: nothing,
-  applyCorrection: shape({ meetingId: id, range: wordRange, text: text(MAX_TEXT), remember: flag }),
+  applyCorrection: shape(
+    { meetingId: id, range: wordRange, text: text(MAX_TEXT), remember: flag },
+    { applyToAll: flag },
+  ),
   reassignSpeaker: shape({ meetingId: id, range: wordRange, speakerId: id }),
   undo: meeting,
   redo: meeting,
@@ -335,6 +338,16 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   openMeetingFolder: shape({ meetingId: id, folder: oneOf('meeting', 'audio', 'exports') }),
   exportMeeting: exportRequest,
   revealExport: shape({ exportId: id }),
+  exportAudio: shape({
+    exportId: id,
+    meetingId: id,
+    format: oneOf('wav'),
+    microphone: flag,
+    meeting: flag,
+    mixed: flag,
+  }),
+  cancelAudioExport: shape({ exportId: id }),
+  revealAudioExport: shape({ exportId: id }),
 
   getPrivacyJurisdictions: nothing,
   getSharedLibraryNotice: nothing,
@@ -346,6 +359,10 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   installModelUpdate: shape({ role: modelRole }),
   revertModel: shape({ role: modelRole }),
 
+  getLibraryRecovery: nothing,
+  resolveLibraryRecovery: shape({
+    action: oneOf('switchToEarlier', 'tryAgain', 'openEarlierFolder'),
+  }),
   getSetupStatus: nothing,
   startModelDownload: nothing,
   cancelModelDownload: nothing,

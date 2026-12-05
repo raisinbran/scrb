@@ -1,4 +1,4 @@
-### A-1320 — 2026-12-01 — Codex — audio-gap task setup and reporting errors
+### A-1510 — 2026-12-01 — Codex — audio-gap task setup and reporting errors
 
 - **Agent:** Codex (model and effort unavailable, Windows Codex Desktop)
 - **Status:** Confirmed minor task execution errors; no production defect resulted.
@@ -6,3 +6,4 @@
 - **Agent-controlled cause:** Assumed the brief file location, searched broader paths than needed, and made avoidable shell, script, and patch-context mistakes. The startup test failure was caused by the checkout's missing installed dependency; the attempted install did not complete.
 - **Impact:** Unrelated historical incident and native test-result excerpts were read in tool output. No owner's recordings or transcript text were read, copied, or changed. No out-of-scope repository files were modified. The earlier response was reporting-noncompliant until this task's usage row is added below.
 - **Correction / remaining risk:** The owner supplied the rules, the AMI command and patch were corrected, searches were narrowed afterward, and the usage row is being added to this branch. `npm run check` still fails before lint and tests because `@vitejs/plugin-react` is unavailable; test assertions remain unverified. Low for repository state; check status remains unresolved.
+- **Numbering history:** Originally A-1320 in PR #641; renumbered after merging main, which contains a different incident with that number.

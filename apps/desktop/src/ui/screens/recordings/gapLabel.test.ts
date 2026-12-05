@@ -44,6 +44,12 @@ describe('gapLabel', () => {
     expect(visibleTimelineGaps([short, mild, confirmed])).toEqual([mild, confirmed]);
   });
 
+  it('keeps a short failed-open whole-computer gap visible', () => {
+    // Recovery keeps failed opens as audioMissing, so a short one is never filtered out.
+    const failedOpen = gap('audioMissing', 'meeting', 0, 2_000);
+    expect(visibleTimelineGaps([failedOpen])).toEqual([failedOpen]);
+  });
+
   it('never shows a zero-length range', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 150_106, 150_138))).toBe(
       'No meeting sound, 02:30 to 02:31',
