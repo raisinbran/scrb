@@ -80,6 +80,14 @@ function loadWords(
   return { words: flat.map((o) => o.w), keys: flat.map((o) => o.key) };
 }
 
+export function loadMeetingWords(
+  dir: string,
+  id: string,
+): { words: TranscriptWord[]; wordKeys: { speaker: string; index: number }[] } {
+  const { words, keys } = loadWords(dir, id);
+  return { words, wordKeys: keys };
+}
+
 function decode(text: string): string {
   return text
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)))
