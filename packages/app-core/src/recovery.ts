@@ -55,7 +55,7 @@ export interface RecoveredAudio {
   gaps: AudioSpan[];
 }
 
-export type DecodeRecoveryChunk = (path: string) => Promise<Int16Array>;
+export type DecodeRecoveryChunk = (path: string, signal?: AbortSignal) => Promise<Int16Array>;
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
   let value = (index << 24) >>> 0;
@@ -270,6 +270,200 @@ const MIN_GAP_NS = 2_000_000;
 export const DIGITAL_SILENCE_MAX_SAMPLE = 1;
 export const DIGITAL_SILENCE_MIN_NS = 10_000_000_000;
 const RECOVERY_SAMPLE_RATE = 16_000;
+const MAX_SILENCE_SCAN_CHUNKS_PER_BATCH = 2;
+const SILENCE_SCAN_CHUNK_TIMEOUT_MS = 5_000;
+
+export type DigitalSilenceScanStatus = 'pending' | 'complete' | 'incomplete' | 'unavailable';
+
+interface TrackSilenceScan {
+  nextChunk: number;
+  runStartNs: number | null;
+  runSamples: number;
+  previousSampleEndNs: number | null;
+  previousChunkIndex: number | null;
+  gaps: AudioSpan[];
+}
+
+interface DigitalSilenceScan {
+  schemaVersion: 1;
+  status: DigitalSilenceScanStatus;
+  hadDecodeFailure: boolean;
+  tracks: Partial<Record<TrackName, TrackSilenceScan>>;
+}
+
+function readSilenceScan(audioDir: string): DigitalSilenceScan | null {
+  try {
+    const saved = JSON.parse(
+      readFileSync(join(audioDir, 'digital-silence.json'), 'utf8'),
+    ) as DigitalSilenceScan | null;
+    return saved?.schemaVersion === 1 ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSilenceScan(audioDir: string, scan: DigitalSilenceScan): void {
+  writeSafely(join(audioDir, 'digital-silence.json'), Buffer.from(JSON.stringify(scan, null, 2)));
+}
+
+function newTrackSilenceScan(): TrackSilenceScan {
+  return {
+    nextChunk: 0,
+    runStartNs: null,
+    runSamples: 0,
+    previousSampleEndNs: null,
+    previousChunkIndex: null,
+    gaps: [],
+  };
+}
+
+function wholeComputerSession(audioDir: string): boolean {
+  return readLogLines<SessionEvent>(join(audioDir, 'session.log')).some(
+    ({ event, wholeComputer, followApp }) =>
+      event === 'open' && (wholeComputer === true || Boolean(followApp)),
+  );
+}
+
+function appendSilentRun(
+  state: TrackSilenceScan,
+  track: TrackName,
+  wholeComputer: boolean,
+  endNs: number,
+): void {
+  if (
+    state.runStartNs !== null &&
+    state.runSamples >= (DIGITAL_SILENCE_MIN_NS * RECOVERY_SAMPLE_RATE) / 1e9
+  ) {
+    state.gaps.push({
+      kind: track === 'meeting' && wholeComputer ? 'possiblyMissing' : 'audioMissing',
+      track,
+      startNs: state.runStartNs,
+      endNs,
+    });
+  }
+  state.runStartNs = null;
+  state.runSamples = 0;
+}
+
+/** Scans at most two saved chunks; each committed chunk can be resumed after a restart. */
+export async function scanDigitalSilenceBatch(
+  audioDir: string,
+  decode: DecodeRecoveryChunk | null,
+  signal: AbortSignal,
+): Promise<DigitalSilenceScanStatus> {
+  const scan = readSilenceScan(audioDir) ?? {
+    schemaVersion: 1 as const,
+    status: 'pending' as const,
+    hadDecodeFailure: false,
+    tracks: {},
+  };
+  if (scan.status === 'complete' || scan.status === 'unavailable') return scan.status;
+
+  const sealed = new Map<TrackName, SealedTrack>();
+  for (const track of TRACKS) {
+    try {
+      const value = JSON.parse(
+        readFileSync(join(audioDir, track, 'chunks.json'), 'utf8'),
+      ) as SealedTrack;
+      if (value.schemaVersion === 2) sealed.set(track, value);
+    } catch {
+      // A missing track has no saved samples to inspect.
+    }
+  }
+  for (const track of sealed.keys()) scan.tracks[track] ??= newTrackSilenceScan();
+  if (sealed.size === 0) {
+    scan.status = 'complete';
+    return scan.status;
+  }
+  if (decode === null) {
+    scan.status = 'unavailable';
+    writeSilenceScan(audioDir, scan);
+    return scan.status;
+  }
+
+  const wholeComputer = wholeComputerSession(audioDir);
+  const scanEndNs = Math.max(...[...sealed.values()].map((manifest) => manifest.endNs));
+  const pauses = pausedSpans(audioDir, scanEndNs);
+  let remaining = MAX_SILENCE_SCAN_CHUNKS_PER_BATCH;
+  for (const [track, manifest] of sealed) {
+    const state = scan.tracks[track] ?? newTrackSilenceScan();
+    scan.tracks[track] = state;
+    while (remaining > 0 && state.nextChunk < manifest.chunks.length) {
+      if (signal.aborted) return scan.status;
+      const index = state.nextChunk;
+      const chunk = manifest.chunks[index];
+      if (!chunk) break;
+      const previous = index > 0 ? manifest.chunks[index - 1] : undefined;
+      const continuousRollover =
+        previous !== undefined &&
+        previous.closeReason === 'rollover' &&
+        chunk.openReason === 'rollover' &&
+        previous.rate === chunk.rate &&
+        previous.preSkip === chunk.preSkip &&
+        state.previousSampleEndNs !== null &&
+        Math.abs(chunk.startNs - state.previousSampleEndNs) <= ROLLOVER_JITTER_NS &&
+        !pauses.some(
+          (pause) =>
+            state.previousSampleEndNs !== null &&
+            state.previousSampleEndNs <= pause.startNs &&
+            pause.endNs <= chunk.startNs,
+        );
+      if (state.previousChunkIndex !== null && !continuousRollover) {
+        appendSilentRun(state, track, wholeComputer, state.previousSampleEndNs ?? chunk.startNs);
+      }
+
+      const timeout = AbortSignal.timeout(SILENCE_SCAN_CHUNK_TIMEOUT_MS);
+      const chunkSignal = AbortSignal.any([signal, timeout]);
+      let samples: Int16Array;
+      try {
+        samples = await decode(join(audioDir, track, chunk.file), chunkSignal);
+      } catch {
+        if (signal.aborted) return scan.status;
+        scan.hadDecodeFailure = true;
+        appendSilentRun(state, track, wholeComputer, state.previousSampleEndNs ?? chunk.startNs);
+        state.previousSampleEndNs = null;
+        state.previousChunkIndex = null;
+        state.nextChunk += 1;
+        remaining -= 1;
+        writeSilenceScan(audioDir, scan);
+        continue;
+      }
+
+      for (let sampleIndex = 0; sampleIndex < samples.length; sampleIndex += 1) {
+        const sampleNs = chunk.startNs + Math.round((sampleIndex * 1e9) / RECOVERY_SAMPLE_RATE);
+        const sample = samples[sampleIndex] ?? 0;
+        if (Math.abs(sample) <= DIGITAL_SILENCE_MAX_SAMPLE) {
+          state.runStartNs ??= sampleNs;
+          state.runSamples += 1;
+        } else if (state.runStartNs !== null) {
+          appendSilentRun(state, track, wholeComputer, sampleNs);
+        }
+      }
+      state.previousSampleEndNs =
+        chunk.startNs + Math.round((samples.length * 1e9) / RECOVERY_SAMPLE_RATE);
+      state.previousChunkIndex = index;
+      state.nextChunk += 1;
+      remaining -= 1;
+      writeSilenceScan(audioDir, scan);
+    }
+  }
+
+  const finished = [...sealed.entries()].every(
+    ([track, manifest]) => (scan.tracks[track]?.nextChunk ?? 0) >= manifest.chunks.length,
+  );
+  if (finished) {
+    for (const [track] of sealed) {
+      const state = scan.tracks[track];
+      if (state && state.runStartNs !== null && state.previousSampleEndNs !== null)
+        appendSilentRun(state, track, wholeComputer, state.previousSampleEndNs);
+    }
+    scan.status = scan.hadDecodeFailure ? 'incomplete' : 'complete';
+  } else {
+    scan.status = 'pending';
+  }
+  writeSilenceScan(audioDir, scan);
+  return scan.status;
+}
 
 // A planned chunk rollover leaves a few tens of milliseconds between chunks: 32 ms, the only
 // figure measured (a real meeting), is inaudible. 50 ms leaves headroom without hiding a
@@ -350,50 +544,6 @@ function trackGaps(
   return gaps;
 }
 
-async function digitalSilenceGaps(
-  track: TrackName,
-  folder: string,
-  chunks: SealedChunk[],
-  decode: DecodeRecoveryChunk,
-): Promise<AudioSpan[]> {
-  const gaps: AudioSpan[] = [];
-  let runStartNs: number | null = null;
-  let previousSampleEndNs: number | null = null;
-  const keepRun = (endNs: number): void => {
-    if (runStartNs !== null && endNs - runStartNs >= DIGITAL_SILENCE_MIN_NS)
-      gaps.push({ kind: 'audioMissing', track, startNs: runStartNs, endNs });
-    runStartNs = null;
-  };
-  for (const chunk of chunks) {
-    let samples: Int16Array;
-    try {
-      samples = await decode(join(folder, chunk.file));
-    } catch {
-      keepRun(previousSampleEndNs ?? chunk.startNs);
-      previousSampleEndNs = null;
-      continue;
-    }
-    const chunkStartNs = chunk.startNs;
-    if (
-      previousSampleEndNs !== null &&
-      Math.abs(chunkStartNs - previousSampleEndNs) > ROLLOVER_JITTER_NS
-    )
-      keepRun(previousSampleEndNs);
-    for (let index = 0; index < samples.length; index += 1) {
-      const sampleNs = chunkStartNs + Math.round((index * 1e9) / RECOVERY_SAMPLE_RATE);
-      const value = samples[index] ?? 0;
-      if (Math.abs(value) <= DIGITAL_SILENCE_MAX_SAMPLE) {
-        runStartNs ??= sampleNs;
-      } else if (runStartNs !== null) {
-        keepRun(sampleNs);
-      }
-    }
-    previousSampleEndNs = chunkStartNs + Math.round((samples.length * 1e9) / RECOVERY_SAMPLE_RATE);
-  }
-  if (previousSampleEndNs !== null) keepRun(previousSampleEndNs);
-  return gaps;
-}
-
 /** A pause lost nothing, so a worker that was down across one leaves only the time around it. */
 function withoutPaused(gap: AudioSpan, paused: { startNs: number; endNs: number }[]): AudioSpan[] {
   let pieces = [gap];
@@ -471,8 +621,8 @@ function readSealed(path: string): SealedTrack | null {
 }
 
 /**
- * All spans of a sealed meeting in timeline order, without touching its files. `chunks.json` holds
- * only track-level gaps, so paused spans come from the session log. Throws on a damaged file.
+ * All spans of a sealed meeting in timeline order. Track metadata comes from `chunks.json`,
+ * confirmed pauses from the session log, and sample-verified silence from the resumable sidecar.
  */
 export function readSealedGaps(audioDir: string, endNs: number): AudioSpan[] {
   const gaps: AudioSpan[] = pausedSpans(audioDir, endNs).map((span) => ({
@@ -485,6 +635,25 @@ export function readSealedGaps(audioDir: string, endNs: number): AudioSpan[] {
     if (!existsSync(path)) continue;
     gaps.push(...(JSON.parse(readFileSync(path, 'utf8')) as SealedTrack).gaps);
   }
+  const scan = readSilenceScan(audioDir);
+  if (scan) {
+    for (const track of TRACKS) {
+      for (const gap of scan.tracks[track]?.gaps ?? []) {
+        let pieces = [gap];
+        for (const existing of gaps.filter((candidate) => candidate.track === track)) {
+          pieces = pieces.flatMap((piece) =>
+            existing.endNs <= piece.startNs || existing.startNs >= piece.endNs
+              ? [piece]
+              : [
+                  { ...piece, endNs: existing.startNs },
+                  { ...piece, startNs: existing.endNs },
+                ],
+          );
+        }
+        gaps.push(...pieces.filter((piece) => piece.endNs - piece.startNs >= MIN_GAP_NS));
+      }
+    }
+  }
   return gaps.sort((a, b) => a.startNs - b.startNs);
 }
 
@@ -496,7 +665,6 @@ export async function sealAudio(
   audioDir: string,
   isWriterAlive: () => Promise<boolean>,
   lateStartNs: number = WINDOWS_LATE_START_NS,
-  decodeChunk?: DecodeRecoveryChunk,
 ): Promise<RecoveredAudio> {
   if (await isWriterAlive()) return { outcome: 'writerAlive', endNs: 0, tracks: {}, gaps: [] };
 
@@ -527,21 +695,18 @@ export async function sealAudio(
   );
   const tracks: RecoveredAudio['tracks'] = {};
   const gaps: AudioSpan[] = paused.map((span) => ({ kind: 'paused', track: 'both', ...span }));
-  const meetingSourceFailed = sessionEvents.some(({ event }) => event === 'meetingFailed');
+  const meetingFailures: { startNs: number; endNs: number }[] = [];
+  let meetingFailedAt: number | null = null;
+  for (const event of sessionEvents) {
+    if (event.event === 'meetingFailed') meetingFailedAt ??= event.atNs;
+    if (event.event === 'meetingOpened' && meetingFailedAt !== null) {
+      meetingFailures.push({ startNs: meetingFailedAt, endNs: event.atNs });
+      meetingFailedAt = null;
+    }
+  }
+  if (meetingFailedAt !== null) meetingFailures.push({ startNs: meetingFailedAt, endNs });
   for (const [track, value] of present) {
     const found = trackGaps(track, value.chunks, paused, restarts, lateStartNs);
-    if (decodeChunk) {
-      const silent = await digitalSilenceGaps(
-        track,
-        join(audioDir, track),
-        value.chunks,
-        decodeChunk,
-      );
-      for (const span of silent) {
-        if (!found.some((gap) => gap.startNs < span.endNs && span.startNs < gap.endNs))
-          found.push(span);
-      }
-    }
     const permissionLost = value.chunks.at(-1)?.closeReason === 'permission';
     if (
       value.chunks.length === 0 ||
@@ -558,12 +723,17 @@ export async function sealAudio(
         );
         const knownPermissionLoss =
           permissionLost && gap.startNs === value.endNs && gap.endNs === endNs;
+        const knownMeetingFailure =
+          track === 'meeting' &&
+          meetingFailures.some(
+            (failure) => gap.startNs < failure.endNs && failure.startNs < gap.endNs,
+          );
         if (
           gap.kind === 'audioMissing' &&
           !workerDown &&
           !streamFailed &&
           !knownPermissionLoss &&
-          !meetingSourceFailed
+          !knownMeetingFailure
         ) {
           gap.kind = 'possiblyMissing';
         }

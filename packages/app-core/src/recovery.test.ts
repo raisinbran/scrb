@@ -15,6 +15,7 @@ import {
   lateStartNsFor,
   readPages,
   readSealedGaps,
+  scanDigitalSilenceBatch,
   sealAudio,
   type TrackName,
 } from './recovery.ts';
@@ -53,22 +54,42 @@ describe('sealAudio', () => {
     samplesFor: (count: number) => Int16Array,
     track: TrackName = 'microphone',
   ) => {
+    rmSync(join(audio, 'digital-silence.json'), { force: true });
+    rmSync(join(audio, track), { recursive: true, force: true });
     const sampleRate = 16_000;
     let elapsed = 0;
     const sampleChunks = new Map<string, Int16Array>();
+    const chunkLogs: object[] = [];
     let sequence = 0;
     while (elapsed < durationSeconds) {
       const seconds = Math.min(5, durationSeconds - elapsed);
       const file = `${sequence.toString().padStart(6, '0')}.opus`;
       put(track, file, chunk(sequence, elapsed * SECOND, seconds, sequence ? 'rollover' : 'start'));
       sampleChunks.set(file, samplesFor(seconds * sampleRate));
+      chunkLogs.push({ file, closeReason: 'rollover' });
       elapsed += seconds;
       sequence += 1;
     }
-    const result = await sealAudio(audio, dead, undefined, async (path) =>
-      sampleChunks.get(basename(path))!,
+    if (chunkLogs.length > 0)
+      chunkLogs[chunkLogs.length - 1] = {
+        file: `${(sequence - 1).toString().padStart(6, '0')}.opus`,
+        closeReason: 'stop',
+      };
+    logLine(track, chunkLogs);
+    const result = await sealAudio(audio, dead);
+    const controller = new AbortController();
+    let status = await scanDigitalSilenceBatch(
+      audio,
+      async (path) => sampleChunks.get(basename(path))!,
+      controller.signal,
     );
-    return result.gaps.filter((gap) => gap.track === track);
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(
+        audio,
+        async (path) => sampleChunks.get(basename(path))!,
+        controller.signal,
+      );
+    return readSealedGaps(audio, result.endNs).filter((gap) => gap.track === track);
   };
 
   beforeEach(() => {
@@ -138,8 +159,19 @@ describe('sealAudio', () => {
     const samples = new Int16Array(15 * sampleRate);
     samples.fill(200, 0, 2 * sampleRate);
     samples.fill(200, 14 * sampleRate);
-    const result = await sealAudio(audio, dead, undefined, async () => samples);
-    expect(result.gaps).toContainEqual({
+    const result = await sealAudio(audio, dead);
+    let status = await scanDigitalSilenceBatch(
+      audio,
+      async () => samples,
+      new AbortController().signal,
+    );
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(
+        audio,
+        async () => samples,
+        new AbortController().signal,
+      );
+    expect(readSealedGaps(audio, result.endNs)).toContainEqual({
       kind: 'audioMissing',
       track: 'microphone',
       startNs: 2 * SECOND,
@@ -154,6 +186,155 @@ describe('sealAudio', () => {
       startNs: 0,
       endNs: 10 * SECOND,
     });
+  });
+
+  it('counts decoded samples across rollover timestamp jitter and enforces the exact threshold', async () => {
+    const addPair = (secondSamples: number) => {
+      put('microphone', '000000.opus', chunk(0, 0, 5, 'start'));
+      put('microphone', '000001.opus', chunk(1, 5 * SECOND + 30_000_000, 5, 'rollover'));
+      logLine('microphone', [
+        { file: '000000.opus', closeReason: 'rollover' },
+        { file: '000001.opus', closeReason: 'stop' },
+      ]);
+      return async (path: string) =>
+        basename(path) === '000000.opus'
+          ? new Int16Array(4.99 * 16_000)
+          : new Int16Array(secondSamples);
+    };
+
+    const below = addPair(4.99 * 16_000);
+    const belowSealed = await sealAudio(audio, dead);
+    let status = await scanDigitalSilenceBatch(audio, below, new AbortController().signal);
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(audio, below, new AbortController().signal);
+    expect(readSealedGaps(audio, belowSealed.endNs)).toEqual([]);
+
+    audio = mkdtempSync(join(tmpdir(), 'scrb-recovery-'));
+    const exact = addPair(5.01 * 16_000);
+    const exactSealed = await sealAudio(audio, dead);
+    status = await scanDigitalSilenceBatch(audio, exact, new AbortController().signal);
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(audio, exact, new AbortController().signal);
+    expect(readSealedGaps(audio, exactSealed.endNs)).toContainEqual(
+      expect.objectContaining({ kind: 'audioMissing', startNs: 0 }),
+    );
+  });
+
+  it('does not join silent samples across a confirmed pause', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 5, 'start'));
+    put('microphone', '000001.opus', chunk(1, 10 * SECOND, 5, 'rollover'));
+    logLine('microphone', [
+      { file: '000000.opus', closeReason: 'rollover' },
+      { file: '000001.opus', closeReason: 'stop' },
+    ]);
+    events([
+      { event: 'open', atNs: 0, seq: 1 },
+      { event: 'pause', atNs: 5 * SECOND, seq: 2 },
+      { event: 'resume', atNs: 10 * SECOND, seq: 3 },
+      stopEvent(15 * SECOND),
+    ]);
+    const sealed = await sealAudio(audio, dead);
+    let status = await scanDigitalSilenceBatch(
+      audio,
+      async () => new Int16Array(80_000),
+      new AbortController().signal,
+    );
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(
+        audio,
+        async () => new Int16Array(80_000),
+        new AbortController().signal,
+      );
+    expect(readSealedGaps(audio, sealed.endNs)).toEqual([
+      { kind: 'paused', track: 'both', startNs: 5 * SECOND, endNs: 10 * SECOND },
+    ]);
+  });
+
+  it('resumes after an interrupted chunk and leaves a timed-out chunk boundary unverified', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 5, 'start'));
+    put('microphone', '000001.opus', chunk(1, 5 * SECOND, 5, 'rollover'));
+    put('microphone', '000002.opus', chunk(2, 10 * SECOND, 5, 'rollover'));
+    logLine('microphone', [
+      { file: '000000.opus', closeReason: 'rollover' },
+      { file: '000001.opus', closeReason: 'rollover' },
+      { file: '000002.opus', closeReason: 'stop' },
+    ]);
+    const sealed = await sealAudio(audio, dead);
+    const abort = new AbortController();
+    const interrupted = scanDigitalSilenceBatch(
+      audio,
+      async (_path, signal) => {
+        if (_path.endsWith('000000.opus')) return new Int16Array(80_000);
+        return new Promise<Int16Array>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          setTimeout(() => abort.abort(), 1);
+        });
+      },
+      abort.signal,
+    );
+    expect(await interrupted).toBe('pending');
+
+    const decoded: string[] = [];
+    let status = await scanDigitalSilenceBatch(
+      audio,
+      async (path) => {
+        decoded.push(basename(path));
+        return new Int16Array(80_000);
+      },
+      new AbortController().signal,
+    );
+    while (status === 'pending')
+      status = await scanDigitalSilenceBatch(
+        audio,
+        async (path) => {
+          decoded.push(basename(path));
+          return new Int16Array(80_000);
+        },
+        new AbortController().signal,
+      );
+    expect(decoded).toEqual(['000001.opus', '000002.opus']);
+    expect(readSealedGaps(audio, sealed.endNs)).toContainEqual(
+      expect.objectContaining({ startNs: 0, endNs: 15 * SECOND }),
+    );
+  });
+
+  it('reports partial results as incomplete when a saved chunk cannot be decoded', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 5, 'start'));
+    put('microphone', '000001.opus', chunk(1, 5 * SECOND, 5, 'rollover'));
+    await sealAudio(audio, dead);
+    const status = await scanDigitalSilenceBatch(
+      audio,
+      async (path) => {
+        if (path.endsWith('000000.opus')) throw new Error('unreadable fixture');
+        return new Int16Array(80_000);
+      },
+      new AbortController().signal,
+    );
+    expect(status).toBe('incomplete');
+    expect(readFileSync(join(audio, 'digital-silence.json'), 'utf8')).toContain('incomplete');
+  });
+
+  it('bounds each unresponsive saved-chunk decode and records the scan as incomplete', async () => {
+    put('microphone', '000000.opus', chunk(0, 0, 5, 'start'));
+    await sealAudio(audio, dead);
+    let decoderAborted = false;
+    const status = await scanDigitalSilenceBatch(
+      audio,
+      async (_path, signal) =>
+        new Promise<Int16Array>((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              decoderAborted = true;
+              reject(new Error('decode canceled'));
+            },
+            { once: true },
+          );
+        }),
+      new AbortController().signal,
+    );
+    expect(status).toBe('incomplete');
+    expect(decoderAborted).toBe(true);
   });
 
   it('repairs a part cut mid-page, keeping the good pages', async () => {
@@ -572,8 +753,8 @@ describe('sealAudio', () => {
   });
 
   describe('a silent whole-computer meeting track', () => {
-    const open = { event: 'open', wholeComputer: true, seq: 1 };
-    const opened = { event: 'meetingOpened', seq: 2 };
+    const open = { event: 'open', wholeComputer: true, atNs: 0, seq: 1 };
+    const opened = { event: 'meetingOpened', atNs: 0, seq: 2 };
     const possibly = [{ kind: 'possiblyMissing', track: 'meeting', startNs: 0, endNs: 2 * SECOND }];
     const run = async (log: object[]) => {
       put('microphone', '000000.opus', chunk(0, 0, 2, 'start'));
@@ -598,17 +779,47 @@ describe('sealAudio', () => {
     });
 
     it('keeps a known source-open failure visible', async () => {
-      const failed = { event: 'meetingFailed', seq: 2 };
+      const failed = { event: 'meetingFailed', atNs: 0, seq: 2 };
       expect((await run([open, failed, stopEvent(2 * SECOND)])).gaps).toEqual([
         { ...possibly[0], kind: 'audioMissing' },
       ]);
     });
 
     it('keeps a known source failure after opening visible', async () => {
-      const died = { event: 'meetingFailed', seq: 3 };
+      const died = { event: 'meetingFailed', atNs: SECOND, seq: 3 };
       expect((await run([open, opened, died, stopEvent(2 * SECOND)])).gaps).toEqual([
         { ...possibly[0], kind: 'audioMissing' },
       ]);
+    });
+
+    it('keeps later loopback silence low confidence after a source recovers', async () => {
+      put('meeting', '000000.opus', chunk(0, 0, 15, 'start'));
+      events([
+        open,
+        { event: 'meetingFailed', atNs: 2 * SECOND, seq: 2 },
+        { event: 'meetingOpened', atNs: 4 * SECOND, seq: 3 },
+        stopEvent(15 * SECOND),
+      ]);
+      const sealed = await sealAudio(audio, dead);
+      const samples = new Int16Array(15 * 16_000);
+      samples.fill(200, 0, 4 * 16_000);
+      let status = await scanDigitalSilenceBatch(
+        audio,
+        async () => samples,
+        new AbortController().signal,
+      );
+      while (status === 'pending')
+        status = await scanDigitalSilenceBatch(
+          audio,
+          async () => samples,
+          new AbortController().signal,
+        );
+      expect(readSealedGaps(audio, sealed.endNs)).toContainEqual({
+        kind: 'possiblyMissing',
+        track: 'meeting',
+        startNs: 4 * SECOND,
+        endNs: 15 * SECOND,
+      });
     });
 
     it('keeps short crash silence in saved data for timeline filtering', async () => {

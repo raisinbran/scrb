@@ -6,6 +6,7 @@ import {
   RecordingSession,
   type DecodeRecoveryChunk,
   lateStartNsFor,
+  scanDigitalSilenceBatch,
   sealAudio,
   type FinalPassQueue,
   type SessionEnd,
@@ -46,9 +47,11 @@ const trackMissingMessage = (track: Track): string =>
 const streamDeadMessage = (track: Track): string =>
   `${track === 'microphone' ? 'Microphone' : 'Meeting'} audio stopped. Reconnecting.`;
 
-function recoveryDecoder(helper: string): DecodeRecoveryChunk | undefined {
+function recoveryDecoder(helper: string): DecodeRecoveryChunk | null {
   const ffmpeg = join(dirname(helper), process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-  return existsSync(ffmpeg) ? (path) => decodeChunk(toolsIn(dirname(helper)), path) : undefined;
+  return existsSync(ffmpeg)
+    ? (path, signal) => decodeChunk(toolsIn(dirname(helper)), path, signal)
+    : null;
 }
 
 function lockHeld(helper: string, lock: string): boolean {
@@ -70,7 +73,6 @@ export async function recoverInterrupted(
       audio,
       async () => lockHeld(helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
-      recoveryDecoder(helper),
     );
     if (sealed.outcome === 'writerAlive') continue;
     const transcribe = sealed.outcome === 'ready' && finalPasses !== null;
@@ -104,6 +106,11 @@ export class RecordingController {
   private deadStreams = new Set<Track>();
   private blockedTracks = new Set<Track>();
   private live: LiveCaptureSession | null = null;
+  private readonly silenceQueue: string[] = [];
+  private readonly silenceScheduled = new Set<string>();
+  private activeSilenceScan: AbortController | null = null;
+  private silenceScan: Promise<void> | null = null;
+  private shuttingDown = false;
 
   constructor(
     private readonly library: Library,
@@ -122,6 +129,51 @@ export class RecordingController {
       emit,
       () => this.session !== null || this.starting || this.finishing !== null,
     );
+    this.resumeSilenceScans();
+  }
+
+  /** Starts resumable saved-sample scans after quick metadata recovery has finished. */
+  private resumeSilenceScans(): void {
+    for (const meeting of this.library.listMeetings()) {
+      if (meeting.status !== 'recording')
+        this.queueSilenceScan(this.library.meetingPaths(meeting.id).audio);
+    }
+  }
+
+  private queueSilenceScan(audio: string): void {
+    if (this.shuttingDown || this.silenceScheduled.has(audio)) return;
+    this.silenceScheduled.add(audio);
+    this.silenceQueue.push(audio);
+    this.ensureSilenceScansRunning();
+  }
+
+  private ensureSilenceScansRunning(): void {
+    if (this.silenceScan !== null || this.shuttingDown) return;
+    this.silenceScan = this.runSilenceScans().finally(() => {
+      this.silenceScan = null;
+      if (this.silenceQueue.length > 0) this.ensureSilenceScansRunning();
+    });
+  }
+
+  private async runSilenceScans(): Promise<void> {
+    while (!this.shuttingDown && this.silenceQueue.length > 0) {
+      const audio = this.silenceQueue.shift();
+      if (!audio) continue;
+      const abort = new AbortController();
+      this.activeSilenceScan = abort;
+      let status: Awaited<ReturnType<typeof scanDigitalSilenceBatch>> = 'pending';
+      try {
+        while (status === 'pending' && !abort.signal.aborted) {
+          status = await scanDigitalSilenceBatch(audio, recoveryDecoder(this.helper), abort.signal);
+          if (status === 'pending') await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      } catch (error) {
+        this.library.logger.log('warn', 'digital-silence-scan-failed', errorFields(error));
+      } finally {
+        this.activeSilenceScan = null;
+        this.silenceScheduled.delete(audio);
+      }
+    }
   }
 
   private update(patch: Partial<RecordingState>, atNs: number | null = null): void {
@@ -227,7 +279,6 @@ export class RecordingController {
       audio,
       async () => lockHeld(this.helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
-      recoveryDecoder(this.helper),
     );
     const clean = end === 'stopped' && sealed.outcome === 'ready';
     const transcribe = clean && this.finalPasses !== null;
@@ -235,6 +286,7 @@ export class RecordingController {
       status: transcribe ? 'finalPassRunning' : clean ? 'ready' : 'recovered',
       durationMs: Math.round(sealed.endNs / 1e6),
     });
+    this.queueSilenceScan(audio);
     if (end === 'pauseFailed') {
       this.warn(
         {
@@ -399,7 +451,6 @@ export class RecordingController {
       audio,
       async () => lockHeld(this.helper, join(audio, 'writer.lock')),
       lateStartNsFor(process.platform),
-      recoveryDecoder(this.helper),
     );
     // A worker still holding the lock leaves this row for recovery at the next launch.
     if (sealed.outcome === 'writerAlive') return;
@@ -407,6 +458,7 @@ export class RecordingController {
       status: sealed.outcome,
       durationMs: Math.round(sealed.endNs / 1e6),
     });
+    this.queueSilenceScan(audio);
   }
 
   /**
@@ -505,9 +557,14 @@ export class RecordingController {
 
   /** Quitting mid-recording stops it cleanly rather than leaving it to recovery. */
   async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.silenceQueue.length = 0;
+    this.silenceScheduled.clear();
+    this.activeSilenceScan?.abort();
     this.micCheck.stop('stopped');
     await this.session?.stop();
     await this.finishing;
+    await this.silenceScan;
     await this.live?.stop();
     this.live = null;
   }
