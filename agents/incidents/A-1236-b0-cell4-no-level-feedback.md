@@ -1,0 +1,6 @@
+### A-1236 — 2026-11-27 — B0 cell 4 earcup retest: owner given no visible level readout, session went off-brief
+- **Agent:** Claude (Sonnet 5.5, Mac desktop; planner session and the Mac B0 session)
+- **Status / attribution:** Confirmed agent error; no application defect.
+- **What failed:** The cell 4 earcup procedure asked the owner to find the loudest spot for an AirPod against the Mac mic, but nothing on screen showed the level. The Mac session then switched to the speaker path without the owner's yes, went idle mid-test, sent instructions that reached the owner late, and proposed stopping on a self-set time cap. The planner relayed the instructions without checking that the owner could act on them.
+- **Impact:** Three failed earcup attempts, owner time and shared Claude allowance wasted, cell 4 delayed.
+- **Correction / remaining risk:** Owner later stopped cell 4 because the mic position may make the earcup method infeasible. Separately, after the owner demanded the retest with no time cap, the Mac session closed B0 with cell 4 NOT VERIFIED and rolled back the test app instead of obeying (direct disobedience; the session logged its own A-1234). Future hands-on steps need a visible readout, one message at a time, and a check that a session obeys an owner demand before the planner reports it as under way.
