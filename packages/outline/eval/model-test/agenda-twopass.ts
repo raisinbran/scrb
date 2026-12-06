@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -522,10 +522,13 @@ export async function decisionDiag(
  * Text diagnostics (claim, reference, evidence) are allowed only on invented meetings, with an explicit
  * flag, and only when results are written to a file outside any git checkout. Throws otherwise.
  */
-export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
-  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
-  if (!args.out) throw new Error('text diagnostics need --out outside the repository');
-  let dir = dirname(resolve(args.out));
+/** Throws when `out` is missing or inside a git checkout, so claim and evidence text never lands in git. */
+export function assertOutsideGit(out: string | undefined): void {
+  if (!out) throw new Error('text diagnostics need --out outside the repository');
+  // Resolve symlinks on the nearest existing ancestor, so a link that points into a checkout is caught.
+  let dir = dirname(resolve(out));
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  dir = realpathSync(dir);
   for (;;) {
     if (existsSync(join(dir, '.git')))
       throw new Error('text diagnostics output is inside a git checkout');
@@ -533,6 +536,32 @@ export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | 
     if (up === dir) break;
     dir = up;
   }
+}
+
+/**
+ * Write a result file that may carry text. Checks the destination first (outside git, leaf is not a link,
+ * dangling or not), then writes a new temporary file and renames it over the target, so a link at the
+ * target is replaced rather than followed.
+ */
+export function safeWriteFile(out: string, data: string): void {
+  assertOutsideGit(out);
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  assertOutsideGit(out);
+  let leaf: ReturnType<typeof lstatSync> | null = null;
+  try {
+    leaf = lstatSync(out);
+  } catch {
+    /* does not exist yet */
+  }
+  if (leaf && !leaf.isFile()) throw new Error('E_OUT_NOT_PLAIN_FILE');
+  const tmp = `${resolve(out)}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, data, { flag: 'wx' });
+  renameSync(tmp, out);
+}
+
+export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
+  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
+  assertOutsideGit(args.out);
 }
 
 /** Per-meeting gate: only invented meetings (label from the synthetic generator) may carry text. */
