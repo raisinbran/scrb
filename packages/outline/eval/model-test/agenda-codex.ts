@@ -12,14 +12,15 @@ import type { Backend } from './backend.js';
  * The prompt goes on stdin; Codex runs in an EMPTY temp directory, read-only sandbox, ephemeral session,
  * no user config or rules, web search off. Nothing is logged except counts: errors carry fixed codes,
  * never output text. Effort is capped at medium by code (High only on the one model the owner named) so a typo cannot burn the allowance.
- * The account is verified with `codex login status` before the first prompt: only a ChatGPT sign-in is accepted, and API-key
- * variables are removed from the child environment. The CLI cannot show whether a request could draw paid credits, so the
- * run is refused unless the operator passes --credits-off-confirmed (credit use for apps is off in the ChatGPT settings). The
- * account is checked before every prompt and again after it, and the reply is dropped if it changed. Read-only sandboxing and an empty working directory limit side effects but
+ * The auth mode is verified with `codex login status` before every prompt: only a ChatGPT sign-in is accepted, the status
+ * text is pinned from the first check and a different text before a later prompt or after a run discards the reply, and API-key
+ * variables are removed from the child environment. This checks mode and status text only; it does not identify the account or
+ * workspace. Native Codex can use available credits automatically, and no supported check of that exists yet, so live runs are
+ * refused (E_NO_CHARGE_UNVERIFIED) until a route-specific no-charge verifier is supplied; tests inject a fake. Read-only sandboxing and an empty working directory limit side effects but
  * are NOT tool isolation; keep this adapter on public AMI text only until tool and connector isolation is verified.
  *
  *   npx tsx eval/model-test/agenda-codex.ts --ami <dir> --ami-ids ES2006a,ES2002a --out <file outside git> \
- *     --model <name> --effort low [--prompt v2] [--codex <path to codex>] --credits-off-confirmed
+ *     --model <name> --effort low [--prompt v2] [--codex <path to codex>]
  */
 
 export const EFFORTS = ['low', 'medium', 'high'] as const;
@@ -90,10 +91,12 @@ export interface CodexOpts {
   /** Limit for the reply file, checked before it is read. Default 1 MiB. */
   maxReplyBytes?: number;
   /**
-   * The operator confirms that credit use for apps is off in the ChatGPT settings. The CLI cannot show whether a
-   * request could draw paid credits, so without this the backend refuses to send any prompt (fail closed).
+   * Route-specific no-charge check, run before every prompt. It must resolve only when a supported restriction or
+   * a verified no-charge account state applies to native Codex (including workspace billing) and reject otherwise.
+   * An operator attestation about the partner-app credit setting is not such a check, because native Codex can use
+   * available credits automatically. No verifier exists yet, so live runs are refused (fail closed); tests inject a fake.
    */
-  creditsOffConfirmed?: boolean;
+  verifyNoCharge?: () => Promise<void>;
 }
 
 /** Environment for the child: never pass an API key, so an API-key route cannot be used silently. */
@@ -181,10 +184,12 @@ function run(
 }
 
 /**
- * Supported account check before any prompt is sent: `codex login status` must report a ChatGPT sign-in.
- * API-key or unknown modes are refused, so a run cannot bill an API key.
+ * Auth-mode check before any prompt is sent: `codex login status` must report a ChatGPT sign-in, so an API-key
+ * route is refused. This checks the mode and the exact status text only. It does not identify the account or
+ * workspace, so two different ChatGPT accounts whose status text is identical both pass; stable identity binding
+ * belongs to the private-data service gate. Returns the normalized status text so callers can pin it.
  */
-export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<void> {
+export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<string> {
   const r = await run(
     opts.bin ?? 'codex',
     [...(opts.binArgs ?? []), 'login', 'status'],
@@ -196,6 +201,7 @@ export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<void> {
   );
   if (r.failed || r.code !== 0 || !/logged in using chatgpt/i.test(r.out) || /api key/i.test(r.out))
     throw new Error('E_AUTH_MODE');
+  return r.out.trim().replace(/\s+/g, ' ');
 }
 
 export function codexBackend(
@@ -204,14 +210,22 @@ export function codexBackend(
   opts: CodexOpts = {},
 ): Backend & { usage: CodexUsage } {
   const usage: CodexUsage = { input: 0, cached: 0, output: 0 };
+  let pinned: string | undefined;
   return {
     id: `codex-${model}-${effort}`,
     usage,
     async complete(req) {
       codexArgs(model, effort, '/x', '/y'); // validate model and effort before touching anything
-      if (!opts.creditsOffConfirmed) throw new Error('E_CREDITS_UNCONFIRMED');
-      // Verified immediately before every prompt (not cached), and again after the run.
-      await verifyChatGptAuth(opts);
+      if (!opts.verifyNoCharge) throw new Error('E_NO_CHARGE_UNVERIFIED');
+      try {
+        await opts.verifyNoCharge();
+      } catch (e) {
+        throw new Error('E_NO_CHARGE_UNVERIFIED', { cause: e });
+      }
+      // Verified immediately before every prompt (not cached); the status text is pinned and compared after the run.
+      const seen = await verifyChatGptAuth(opts);
+      pinned ??= seen;
+      if (seen !== pinned) throw new Error('E_AUTH_CHANGED');
       // Scratch layout: root/work is the empty working directory, root/last.txt is the reply file.
       const root = mkdtempSync(join(opts.tmpRoot ?? tmpdir(), 'codex-'));
       const work = join(root, 'work');
@@ -232,7 +246,7 @@ export function codexBackend(
         if (r.failed) throw new Error(r.failed);
         if (r.code !== 0) throw new Error('E_CODEX_EXIT');
         // The account must still be the verified one; otherwise the reply is discarded.
-        await verifyChatGptAuth(opts);
+        if ((await verifyChatGptAuth(opts)) !== pinned) throw new Error('E_AUTH_CHANGED');
         const u = parseUsage(r.out);
         usage.input += u.input;
         usage.cached += u.cached;
@@ -268,10 +282,13 @@ async function main(): Promise<void> {
   assertOutsideGit(out);
   const variant = arg('prompt') === 'v2' ? 'v2' : 'v1';
   const bin = arg('codex');
-  const creditsOffConfirmed = process.argv.includes('--credits-off-confirmed');
-  const backend = codexBackend(model, effort, { ...(bin ? { bin } : {}), creditsOffConfirmed });
-  // Refuse the whole run, before any transcript is sent, unless credits are confirmed off and the sign-in is ChatGPT.
-  if (!creditsOffConfirmed) throw new Error('E_CREDITS_UNCONFIRMED');
+  // No supported native-Codex no-charge verifier exists, so the command line always refuses before any transcript is sent.
+  const noCharge = (): Promise<void> => Promise.reject(new Error('E_NO_CHARGE_UNVERIFIED'));
+  const backend = codexBackend(model, effort, {
+    ...(bin ? { bin } : {}),
+    verifyNoCharge: noCharge,
+  });
+  await noCharge();
   await verifyChatGptAuth(bin ? { bin } : {});
   const files: unknown[] = [];
   const summary: object[] = [];

@@ -70,7 +70,7 @@ if (a[0] === 'login') {
   fs.writeFileSync(${JSON.stringify(counter)}, String(n));
   const flip = mode === 'flip' && n >= 3;
   // the real CLI writes its status to stderr
-  console.error(mode === 'apikey' || flip ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
+  console.error(mode === 'swap' && n >= 3 ? 'Logged in using ChatGPT as someone else' : mode === 'apikey' || flip ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
   process.exit(mode === 'signedout' ? 1 : 0);
 }
 fs.appendFileSync(${JSON.stringify(argsLog)}, a.join(' ') + '\\n');
@@ -99,7 +99,7 @@ const fake = (tmpRoot: string, extra: object = {}) => ({
   bin: process.execPath,
   binArgs: [script],
   tmpRoot,
-  creditsOffConfirmed: true,
+  verifyNoCharge: async () => undefined,
   ...extra,
 });
 const req = { system: 's', user: 'u' };
@@ -160,13 +160,33 @@ describe('agenda-codex hardening (fake executable)', () => {
   const execCalls = (): number =>
     existsSync(argsLog) ? readFileSync(argsLog, 'utf8').split('\n').filter(Boolean).length : 0;
 
-  it('refuses to send anything unless credit use is confirmed off', async () => {
+  it('refuses to send anything without a route-specific no-charge verifier, or when it rejects', async () => {
     reset();
     process.env.FAKE_MODE = 'ok';
     const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
-    const b = codexBackend('gpt-x', 'low', fake(root, { creditsOffConfirmed: false }));
-    await expect(b.complete(req)).rejects.toThrow('E_CREDITS_UNCONFIRMED');
+    const none = codexBackend('gpt-x', 'low', fake(root, { verifyNoCharge: undefined }));
+    await expect(none.complete(req)).rejects.toThrow('E_NO_CHARGE_UNVERIFIED');
+    const bad = codexBackend(
+      'gpt-x',
+      'low',
+      fake(root, {
+        verifyNoCharge: async () => {
+          throw new Error('x');
+        },
+      }),
+    );
+    await expect(bad.complete(req)).rejects.toThrow('E_NO_CHARGE_UNVERIFIED');
     expect(execCalls()).toBe(0);
+  });
+
+  it('pins the auth status text: a different status after the first call is refused without a second prompt', async () => {
+    reset();
+    process.env.FAKE_MODE = 'swap';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    const b = codexBackend('gpt-x', 'low', fake(root));
+    await b.complete(req);
+    await expect(b.complete(req)).rejects.toThrow('E_AUTH_CHANGED');
+    expect(execCalls()).toBe(1);
   });
 
   it('checks the account before every prompt: a change after the first call sends no second prompt', async () => {
