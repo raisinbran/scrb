@@ -1,6 +1,5 @@
-import { writeFileSync } from 'node:fs';
 import { loadAmiAgenda } from './agenda-ami.js';
-import { assertOutsideGit } from './agenda-twopass.js';
+import { assertOutsideGit, safeWriteFile } from './agenda-twopass.js';
 import { cleanClaim, usableClaim } from './agenda-hygiene.js';
 import { httpBackend, type Backend } from './backend.js';
 import { parseJson } from './run.js';
@@ -126,6 +125,11 @@ const arg = (name: string): string | undefined => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 
+/** Final result write: refuses live or dangling output links and replaces the file without following one. */
+export function writeWholeResult(out: string, files: unknown[]): void {
+  safeWriteFile(out, JSON.stringify(files));
+}
+
 async function main(): Promise<void> {
   const dir = arg('ami');
   const ids = (arg('ami-ids') ?? '').split(',').filter(Boolean);
@@ -160,7 +164,7 @@ async function main(): Promise<void> {
       seconds: Math.round((Date.now() - t) / 1000),
     });
   }
-  writeFileSync(out!, JSON.stringify(files));
+  writeWholeResult(out!, files);
   console.log(JSON.stringify({ model: backend.id, summary }, null, 2));
 }
 

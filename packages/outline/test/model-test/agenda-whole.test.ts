@@ -1,5 +1,13 @@
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseWhole, promptWhole, runWhole } from '../../eval/model-test/agenda-whole.js';
+import {
+  parseWhole,
+  promptWhole,
+  runWhole,
+  writeWholeResult,
+} from '../../eval/model-test/agenda-whole.js';
 import type { Backend } from '../../eval/model-test/backend.js';
 
 const good = {
@@ -82,5 +90,24 @@ describe('runWhole', () => {
     const ok = await runWhole(backend(JSON.stringify({ claims: [good] })), lines);
     expect(ok.claims.length).toBe(1);
     expect(ok.error).toBeUndefined();
+  });
+});
+
+describe('writeWholeResult', () => {
+  it('writes a plain file, and refuses a live or dangling output link without following it', () => {
+    const d = mkdtempSync(join(tmpdir(), 'whole-out-'));
+    const plain = join(d, 'out.json');
+    writeWholeResult(plain, [{ meeting: 'm' }]);
+    expect(JSON.parse(readFileSync(plain, 'utf8'))).toEqual([{ meeting: 'm' }]);
+    const target = join(d, 'target.json');
+    writeFileSync(target, 'keep');
+    const live = join(d, 'live.json');
+    symlinkSync(target, live);
+    expect(() => writeWholeResult(live, [])).toThrow('E_OUT_NOT_PLAIN_FILE');
+    expect(readFileSync(target, 'utf8')).toBe('keep');
+    const dangling = join(d, 'dangling.json');
+    symlinkSync(join(d, 'missing.json'), dangling);
+    expect(() => writeWholeResult(dangling, [])).toThrow('E_OUT_NOT_PLAIN_FILE');
+    expect(existsSync(join(d, 'missing.json'))).toBe(false);
   });
 });
