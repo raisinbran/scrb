@@ -1,33 +1,30 @@
-# Sign in with ChatGPT can be blocked by a workspace admin (2026-12-06)
+# Sign in with ChatGPT was refused for one workspace (2026-12-06)
 
-Status: observed failure and standing constraint. Owner decision (2026-12-06): plan on the admin setting staying off; no plan may expect it to change. Applies to any feature that signs in with ChatGPT from an open-source app.
+Status: one observed, workspace-specific denial and an owner decision. Not a general finding about which plans or workspaces are eligible.
 
 ## What happened
 
-During the first sign-in proof (PR 683), the owner's browser sign-in ended with this error screen:
+During the first sign-in proof (PR 683), the owner's browser sign-in, using their Business-type workspace account, ended with this error screen:
 
 - Error code: `3p_delegated_access_policy_denied`
 - Message: "Your organization restricts access to this open-source app. Ask your admin to review Global Admin Console → External access → All Open Source Software (OSS) → Use ChatGPT plan. Plan, workspace, and individual app restrictions also apply."
-- Example request id (for OpenAI support, if ever needed): `6a6610f1-ea11-4814-8bd3-01937abc4665`
 
-## What it means
+The request identifier shown on the screen is kept in local support records, not here.
 
-- The account belongs to a Business-type workspace. Workspace admins control whether members may use their ChatGPT plan in third-party apps.
-- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything. It is off for the owner's workspace and is treated as permanently off: the repo owner is not the workspace admin, and the admin is not expected to approve third-party access to the business account.
-- The message also says plan, workspace and individual app restrictions apply. Turning on the OSS toggle may therefore not be enough: the plan must be eligible, and an admin can restrict a single app.
-- Only the workspace owner or an admin can change this, in their own admin console. Agents must not try to change it.
+## What is and is not established
 
-## Decision on the route
+- Established: this workspace denied authorization for this app, and the message names an admin setting to review. The setting was reported by the error message; nobody has inspected the admin console to verify it.
+- Not established: that the OSS toggle is the only cause (the message says plan, workspace and per-app restrictions also apply), what the app or OpenAI received during the attempt, or which plans or workspace types (Business, Team, Enterprise, personal) are eligible. One refusal does not decide eligibility for any of them, and one future success would not decide it for all three business types.
+- Native Codex use is separate and remains disabled pending its own gates in the agenda notes plan. This note does not change that.
 
-Personal accounts (OpenAI or other providers) may not hit this block, but this is not measured, and an app aimed at work use will often meet workspace accounts. Sign in with ChatGPT is therefore a low-value route and is not kept as a planned feature.
+## Owner decision
 
-## Rules for the app
+The repo owner is not the workspace admin, and the admin is not expected to approve third-party access to the business account. Only a workspace owner or admin can change the setting, in their own admin console; agents must not try. Plans must not expect it to change. Whether to keep a Sign in with ChatGPT route at all is decided in the agenda notes plan (PR 686), not here.
 
-1. Any feature that depends on Sign in with ChatGPT needs an approved alternative or stays off. In Scribe that is the opt-in Codex CLI route under the agenda notes plan's consent and containment rules, or the local pipeline.
-2. On this error the app must say so plainly: authorization was denied by the workspace, the admin setting to review, and not claim that nothing was sent unless that has been verified. It must not retry in a loop or fall back to another cloud service automatically.
-3. Log the error code and request id locally (never transcript text) so support can trace it.
-4. Do not claim in the UI or docs that Sign in with ChatGPT works for Business, Team or Enterprise workspaces until it has been proven on one with the setting on.
+## Rules for any feature that depends on this sign-in
 
-## Consequence for agenda notes
-
-The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is dropped as a planned route and is not scheduled. The Codex CLI route is unaffected.
+1. It needs an approved alternative or stays off; any external alternative needs its own approval under the plan's consent and containment rules.
+2. On this error, show that authorization was denied by the workspace and which admin setting the message names. Make no "nothing was sent" claim unless verified.
+3. No retry loop and no automatic fallback to another cloud service.
+4. Do not claim any workspace type is supported until it has been proven on that type.
+5. Log the error code locally, never transcript text.
