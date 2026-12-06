@@ -249,6 +249,22 @@ describe.runIf(posix)('credential store (POSIX)', () => {
     expect(() => loadOrCreateHostId(path, root)).toThrow('E_HOST_ID');
   });
 
+  it('never replaces an unreadable host id and refuses a token path that collides with it', () => {
+    const { root, path } = store();
+    const a = loadOrCreateHostId(path, root);
+    const hostFile = join(root, 'creds', 'host-id.txt');
+    expect(() => loadOrCreateHostId(join(root, 'creds', 'host-id.txt'), root)).toThrow(
+      'E_STORE_COLLISION',
+    );
+    expect(readFileSync(hostFile, 'utf8')).toBe(a);
+    if (process.getuid?.() !== 0) {
+      chmodSync(hostFile, 0o200);
+      expect(() => loadOrCreateHostId(path, root)).toThrow('E_HOST_ID_READ');
+      chmodSync(hostFile, 0o600);
+      expect(readFileSync(hostFile, 'utf8')).toBe(a);
+    }
+  });
+
   it('refuses a linked ancestor that points to an outside private directory, creating nothing there', () => {
     const { root } = store();
     const outside = mkdtempSync(join(tmpdir(), 'siwc-out-'));

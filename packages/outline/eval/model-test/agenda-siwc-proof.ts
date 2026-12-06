@@ -442,13 +442,22 @@ export async function completeRegistration(a: RegisterArgs): Promise<TokenRecord
 
 /** Opaque per-host id (UUIDv4 URI), persisted in the private store before the first sign-in and reused after. */
 export function loadOrCreateHostId(tokenPath: string, root = homedir()): string {
-  const target = assertPrivateStore(join(dirname(resolve(tokenPath)), 'host-id.txt'), root);
+  const hostPath = join(dirname(resolve(tokenPath)), 'host-id.txt');
+  // The token record and the host id must never share a file, or registration would overwrite the id.
+  if (resolve(tokenPath) === hostPath) throw new Error('E_STORE_COLLISION');
+  const target = assertPrivateStore(hostPath, root);
+  if (resolve(assertPrivateStore(tokenPath, root)) === target) throw new Error('E_STORE_COLLISION');
+  let existing: string | undefined;
   try {
-    const v = readFileSync(target, 'utf8').trim();
-    if (!HOST_ID_PATTERN.test(v)) throw new Error('E_HOST_ID');
-    return v;
+    existing = readFileSync(target, 'utf8').trim();
   } catch (e) {
-    if (e instanceof Error && e.message === 'E_HOST_ID') throw e;
+    // Only a missing file means "no id yet"; any other failure must not mint a replacement id.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+      throw new Error('E_HOST_ID_READ', { cause: e });
+  }
+  if (existing !== undefined) {
+    if (!HOST_ID_PATTERN.test(existing)) throw new Error('E_HOST_ID');
+    return existing;
   }
   const id = `urn:uuid:${randomUUID()}`;
   const tmp = `${target}.tmp-${process.pid}`;
