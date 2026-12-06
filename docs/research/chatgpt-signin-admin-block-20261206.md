@@ -13,9 +13,13 @@ During the first sign-in proof (PR 683), the owner's browser sign-in ended with 
 ## What it means
 
 - The account belongs to a Business-type workspace. Workspace admins control whether members may use their ChatGPT plan in third-party apps.
-- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything. It is off for the owner's workspace and is treated as permanently off.
+- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything. It is off for the owner's workspace and is treated as permanently off: the repo owner is not the workspace admin, and the admin is not expected to approve third-party access to the business account.
 - The message also says plan, workspace and individual app restrictions apply. Turning on the OSS toggle may therefore not be enough: the plan must be eligible, and an admin can restrict a single app.
 - Only the workspace owner or an admin can change this, in their own admin console. Agents must not try to change it.
+
+## Decision on the route
+
+Personal accounts (OpenAI or other providers) may not hit this block, but few users are expected to have one, and an app aimed at work use will mostly meet workspace accounts. Sign in with ChatGPT is therefore a low-value route and is not kept as a planned feature.
 
 ## Rules for the app
 
@@ -26,4 +30,4 @@ During the first sign-in proof (PR 683), the owner's browser sign-in ended with 
 
 ## Consequence for agenda notes
 
-The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is blocked as a standing constraint and is not scheduled. The Codex CLI route is unaffected.
+The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is dropped as a planned route and is not scheduled. The Codex CLI route is unaffected.
