@@ -61,7 +61,8 @@ const fs = require('fs');
 const a = process.argv.slice(2);
 const mode = process.env.FAKE_MODE || 'ok';
 if (a[0] === 'login') {
-  console.log(mode === 'apikey' ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
+  // the real CLI writes its status to stderr
+  console.error(mode === 'apikey' ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
   process.exit(mode === 'signedout' ? 1 : 0);
 }
 fs.appendFileSync(${JSON.stringify(argsLog)}, a.join(' ') + '\\n');

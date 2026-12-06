@@ -101,11 +101,15 @@ function run(
   input: string,
   timeoutMs: number,
   maxOutBytes: number,
+  captureStderr = false,
 ): Promise<{ out: string; code: number | null; failed?: 'E_CODEX_TIMEOUT' | 'E_CODEX_OUTPUT' }> {
   return new Promise((resolve, reject) => {
     let p: ReturnType<typeof spawn>;
     try {
-      p = spawn(bin, args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv() });
+      p = spawn(bin, args, {
+        stdio: ['pipe', 'pipe', captureStderr ? 'pipe' : 'ignore'],
+        env: childEnv(),
+      });
     } catch {
       reject(new Error('E_CODEX_SPAWN'));
       return;
@@ -117,7 +121,7 @@ function run(
       failed = 'E_CODEX_TIMEOUT';
       p.kill('SIGKILL');
     }, timeoutMs);
-    p.stdout!.on('data', (d: Buffer) => {
+    const collect = (d: Buffer): void => {
       size += d.length;
       if (size > maxOutBytes) {
         failed = 'E_CODEX_OUTPUT';
@@ -125,7 +129,10 @@ function run(
         return;
       }
       chunks.push(d);
-    });
+    };
+    p.stdout!.on('data', collect);
+    // `codex login status` reports on stderr, so the account check reads both streams.
+    if (captureStderr) p.stderr!.on('data', collect);
     p.stdin!.on('error', () => {
       /* the child may exit before reading; the exit code decides */
     });
@@ -153,6 +160,7 @@ export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<void> {
     '',
     30_000,
     64 * 1024,
+    true,
   );
   if (r.failed || r.code !== 0 || !/logged in using chatgpt/i.test(r.out) || /api key/i.test(r.out))
     throw new Error('E_AUTH_MODE');
