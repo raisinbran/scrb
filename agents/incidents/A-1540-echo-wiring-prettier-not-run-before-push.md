@@ -1,4 +1,4 @@
-### A-1501 — 2026-12-04 — Claude — Pushed echo-removal wiring with unformatted TypeScript
+### A-1540 — 2026-12-04 — Claude — Pushed echo-removal wiring with unformatted TypeScript
 
 - **Agent:** Claude (Sonnet 5.5, W10 PC over Remote Control)
 - **What failed:** The first push of the echo-removal wiring branch had two files that Prettier would rewrite. `npm run check` does not run Prettier; CI's "Check Prettier on changed TypeScript" step does, and it failed on both the macOS and Windows jobs.

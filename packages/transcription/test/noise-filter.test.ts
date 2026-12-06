@@ -171,6 +171,22 @@ describe('filterMicCopy', () => {
     expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
   });
 
+  it('bypasses instead of throwing when the scratch output cannot be removed', async () => {
+    const denied = async (): Promise<void> => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    };
+    const before = await filterMicCopy(opts({ remove: denied }));
+    expect(before).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+    const after = await filterMicCopy(
+      opts({
+        remove: denied,
+        run: async (_f, a) =>
+          writeFileSync(a[a.indexOf('--out') + 1]!, wav(new Int16Array(3 * RATE))),
+      }),
+    );
+    expect(after).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+  });
+
   it('refuses to write over an original that has the output name', async () => {
     const clash = join(dir, FILTERED_MIC_NAME);
     writeFileSync(clash, wav(burstSignal(3, 5)));

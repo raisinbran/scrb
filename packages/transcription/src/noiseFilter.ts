@@ -19,6 +19,7 @@ export type BypassReason =
   | 'no-reference'
   | 'helper-failed'
   | 'invalid-output'
+  | 'cleanup-failed'
   | 'silent-output';
 
 export type NoiseFilterResult =
@@ -37,6 +38,8 @@ export interface NoiseFilterOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   /** Test seam: runs the helper. Defaults to execFile. */
+  /** Test seam for removing the scratch output; defaults to fs.rm. */
+  remove?: (path: string) => Promise<void>;
   run?: (
     file: string,
     args: string[],
@@ -168,11 +171,21 @@ export async function filterMicCopy(o: NoiseFilterOptions): Promise<NoiseFilterR
   if (out === mic || out === meeting || dirname(out) === out) {
     return { kind: 'bypassed', reason: 'invalid-output' };
   }
-  await rm(out, { force: true });
+  const remove = o.remove ?? ((p: string) => rm(p, { force: true, recursive: true }));
+  // A scratch file that cannot be removed (locked or denied on Windows) must not fail the final pass.
+  const removeOut = async (): Promise<boolean> => {
+    try {
+      await remove(out);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!(await removeOut())) return { kind: 'bypassed', reason: 'cleanup-failed' };
 
   const before = await Promise.all([sha256(mic), sha256(meeting)]);
   const failed = async (reason: BypassReason): Promise<NoiseFilterResult> => {
-    await rm(out, { force: true, recursive: true });
+    if (!(await removeOut())) return { kind: 'bypassed', reason: 'cleanup-failed' };
     return { kind: 'bypassed', reason };
   };
   try {
