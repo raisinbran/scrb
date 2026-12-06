@@ -720,6 +720,29 @@ describe('final pass after Stop', () => {
     expect((await library.getMeeting(id)).status).toBe('ready');
   });
 
+  it('removes leftover scratch of a finished meeting on relaunch, but not of a resumed pass', async () => {
+    const resumed = await sealedMeeting();
+    const finished = await sealedMeeting();
+    await library.updateMeeting(finished.id, { status: 'ready' });
+    const scratch = (id: string) => join(library.meetingCache(id), 'final-pass');
+    for (const id of [resumed.id, finished.id]) {
+      mkdirSync(scratch(id), { recursive: true });
+      writeFileSync(join(scratch(id), 'track-0.wav'), 'invented');
+    }
+    await library.close();
+    library = await Library.open({ root: join(root, 'library') });
+    expect(library.openReport.interruptedFinalPasses).toEqual([resumed.id]);
+    let resumedScratchAtStart = false;
+    const next = new FinalPassQueue(library, async ({ workDir }) => {
+      resumedScratchAtStart = existsSync(join(workDir, 'track-0.wav'));
+      return TRANSCRIPT;
+    });
+    await resumeFinalPasses(library, next);
+    await next.idle();
+    expect(existsSync(scratch(finished.id))).toBe(false);
+    expect(resumedScratchAtStart).toBe(true);
+  });
+
   it('ends an interrupted pass when transcription is not turned on', async () => {
     const { id } = await sealedMeeting();
     await library.close();
