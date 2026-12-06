@@ -14,6 +14,16 @@ On four public AMI meetings a strong model reading the whole meeting found 22 of
 3. **Preview before send.** The dialog shows the line count and a way to exclude lines or speakers.
 4. **Results are labelled.** Every note links to its source lines; cloud notes say "made with your account"; a note the user rejects is removed.
 
+## Which account and allowance the tests used (plain statement)
+
+All measured runs used the **Codex CLI** (`codex exec`) signed in with the owner's ChatGPT account, not the ChatGPT chat website and not an API key. The usage readings in this document are the owner's ChatGPT/Codex plan allowance as shown by the Codex status surface (5-hour and weekly windows).
+
+Is there a separate "ChatGPT chat" route with unlimited use? Not one we could establish, and none that an app may use:
+
+- OpenAI's supported ways for an app to use a user's ChatGPT plan are the Codex CLI and SDK (documented non-interactive mode) and Sign in with ChatGPT (SIWC), which sends requests to the public Responses API with the user's own OAuth token. The SIWC terms state that it grants no extra usage ("does not grant extra usage or access to other OpenAI services") and that plan eligibility and usage limits apply. They also forbid asking for passwords or session cookies and limit automation to the user's own activity or expressly authorized background use. Automating the ChatGPT website is not a supported route.
+- Press coverage reports that from December 2026 ChatGPT and Codex draw from one shared allowance on Plus, Pro and Business plans (Enterprise reported as unaffected), with lighter "Instant" chat outside the pool. We found no OpenAI statement that chat is unlimited on any plan, and OpenAI's own help pages could not be fetched in this check, so the shared-allowance details are unverified and must be confirmed against the current help pages before any user-facing claim.
+- Therefore both the Codex CLI route and a later SIWC route would count against the user's plan allowance. Chat-website usage is not a free alternative.
+
 ## Consent and containment (must be enforceable, not just displayed)
 
 **Exact outbound payload.** One request per meeting containing only: the system and user prompt text (fixed, versioned), the agenda if the user wrote one, the selected transcript lines with their line numbers and speaker labels as shown in the preview, and nothing else. No audio, no voice profiles, no file names or paths, no other meetings, no account identifiers beyond what the sign-in itself uses. The preview shows this payload verbatim (or the exact line selection plus the fixed prompt).
