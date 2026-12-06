@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react';
-import { useCallback } from 'react';
+import { useImperativeHandle } from 'react';
 import { DismissButton } from './DismissButton.tsx';
 import { useStackWidthLock } from './useStackWidthLock.ts';
 import styles from './PopupBanner.module.css';
@@ -18,17 +18,11 @@ export function PopupLayer({
   stackRef?: Ref<HTMLDivElement>;
 }) {
   const lockRef = useStackWidthLock();
-  const setRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      lockRef.current = el;
-      if (typeof stackRef === 'function') stackRef(el);
-      else if (stackRef) (stackRef as { current: HTMLDivElement | null }).current = el;
-    },
-    [lockRef, stackRef],
-  );
+  // Hand the same element to callers that add banners to this stack.
+  useImperativeHandle(stackRef, () => lockRef.current as HTMLDivElement, [lockRef]);
   return (
     <div className={styles.layer}>
-      <div ref={setRef} className={styles.stack}>
+      <div ref={lockRef} className={styles.stack}>
         {children}
       </div>
     </div>
