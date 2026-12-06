@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -525,7 +525,10 @@ export async function decisionDiag(
 /** Throws when `out` is missing or inside a git checkout, so claim and evidence text never lands in git. */
 export function assertOutsideGit(out: string | undefined): void {
   if (!out) throw new Error('text diagnostics need --out outside the repository');
+  // Resolve symlinks on the nearest existing ancestor, so a link that points into a checkout is caught.
   let dir = dirname(resolve(out));
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  dir = realpathSync(dir);
   for (;;) {
     if (existsSync(join(dir, '.git')))
       throw new Error('text diagnostics output is inside a git checkout');

@@ -138,6 +138,31 @@ function line(name: string, s: AgendaScore, extra: object): object {
   };
 }
 
+/** Stdout dump row. Text and cited span are included only for invented meetings; real or public ones carry counts only. */
+export function dumpEntry(
+  seed: string,
+  cause: unknown,
+  f: GenFact,
+  lines: readonly { text: string }[],
+): object {
+  const text = seed.startsWith('synth-');
+  return {
+    seed,
+    cause,
+    kind: f.kind,
+    topic: f.topic,
+    text: text ? f.text : null,
+    cite: f.cite,
+    span:
+      text && f.cite
+        ? lines
+            .slice(f.cite.from - 1, f.cite.to)
+            .map((l) => l.text)
+            .join(' | ')
+        : null,
+  };
+}
+
 async function main(): Promise<void> {
   const url = arg('url') ?? 'http://127.0.0.1:8089';
   const seeds = (arg('seeds') ?? '1,2,3').split(',').map(Number);
@@ -178,6 +203,8 @@ async function main(): Promise<void> {
   const amiIds = (arg('ami-ids') ?? '').split(',').filter(Boolean);
   const textFlag = process.argv.includes('--synthetic-text');
   if (textFlag) checkTextOptIn({ amiIds, out });
+  // Claim and evidence text is written to --out in two-pass mode, so validate the destination before any write.
+  if (out && mode === 'twopass') assertOutsideGit(out);
   const peak = { serverMiB: 0, gpuMiB: 0 };
   const timer = setInterval(() => {
     const s = sample();
@@ -188,8 +215,8 @@ async function main(): Promise<void> {
   const dump: object[] = [];
   /**
    * Kept facts with text, for independent review. Written to --out only, and only when --out is outside a
-   * git checkout; stdout drops every `texts` key. The older `dump` array (flagged claims with their cited
-   * span) still prints to stdout, so do not run this on private transcripts.
+   * git checkout; stdout drops every `texts` key. The older `dump` array prints to stdout but carries text only
+   * for invented meetings (see dumpEntry).
    */
   const texts: object[] = [];
   const t0 = Date.now();
@@ -236,20 +263,7 @@ async function main(): Promise<void> {
         : null;
     g.facts.forEach((f, i) => {
       if (g.why[i] === 'ok') return;
-      dump.push({
-        seed,
-        cause: g.why[i],
-        kind: f.kind,
-        topic: f.topic,
-        text: f.text,
-        cite: f.cite,
-        span: f.cite
-          ? m.lines
-              .slice(f.cite.from - 1, f.cite.to)
-              .map((l) => l.text)
-              .join(' | ')
-          : null,
-      });
+      dump.push(dumpEntry(seed, g.why[i], f, m.lines));
     });
     g.facts.forEach((f, i) => {
       if (tp && f.cite)

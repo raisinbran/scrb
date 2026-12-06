@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
+import { mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -64,6 +65,11 @@ describe('text output guard', () => {
     expect(() => assertOutsideGit(undefined)).toThrow();
     expect(() => assertOutsideGit(join(process.cwd(), 'out.json'))).toThrow(/git checkout/);
     expect(() => assertOutsideGit(join(tmpdir(), 'ami-out', 'x.json'))).not.toThrow();
+  });
+  it('follows a symlink: a path outside the checkout that links into it is refused', () => {
+    const link = join(mkdtempSync(join(tmpdir(), 'ami-link-')), 'into-repo');
+    symlinkSync(process.cwd(), link);
+    expect(() => assertOutsideGit(join(link, 'sub', 'out.json'))).toThrow(/git checkout/);
   });
 });
 
