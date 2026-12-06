@@ -172,7 +172,7 @@ export async function filterMicCopy(o: NoiseFilterOptions): Promise<NoiseFilterR
 
   const before = await Promise.all([sha256(mic), sha256(meeting)]);
   const failed = async (reason: BypassReason): Promise<NoiseFilterResult> => {
-    await rm(out, { force: true });
+    await rm(out, { force: true, recursive: true });
     return { kind: 'bypassed', reason };
   };
   try {
@@ -192,7 +192,10 @@ export async function filterMicCopy(o: NoiseFilterOptions): Promise<NoiseFilterR
   if (after[0] !== before[0]) throw new OriginalModifiedError(mic);
   if (after[1] !== before[1]) throw new OriginalModifiedError(meeting);
 
-  const [inStats, outStats] = await Promise.all([pcm16Stats(mic), pcm16Stats(out)]);
+  // A helper that exits 0 without writing a readable file is a bypass, not a failed pass.
+  const [inStats, outStats] = await Promise.all([pcm16Stats(mic), pcm16Stats(out)]).catch(
+    () => [undefined, undefined] as const,
+  );
   if (!inStats || !outStats || inStats.samples !== outStats.samples) {
     return failed('invalid-output');
   }

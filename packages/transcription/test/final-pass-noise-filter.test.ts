@@ -114,6 +114,16 @@ describe('runFinalPass noise filter', () => {
     expect(transcribed).toEqual([mic, meeting]);
   });
 
+  it('echo removal reports a missing meeting track as no reference', async () => {
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      tracks: [{ kind: 'mic', source: { wavPath: mic } }],
+      echoRemoval: { helperPath: process.execPath, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'no-reference' }]);
+  });
+
   it('echo removal falls back when the helper fails and never changes the originals', async () => {
     const before = [hash(mic), hash(meeting)];
     const results: { applied: boolean; bypassReason?: string }[] = [];

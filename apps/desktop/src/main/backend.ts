@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   createConfiguredImportRunner,
   createFinalPassRunner,
+  echoRemovalWanted,
   startProfileMatching,
   LargeModelGate,
   createSettingsHandlers,
@@ -375,15 +376,7 @@ export async function openBackend(
             createFinalPassRunner(
               finalPassConfig,
               () => plan().finalThreads,
-              // Off until the plan's evidence slice passes (docs/plans/windows-mic-echo-aec-detector-20261130.md).
-              () => {
-                const audio = settings.getSettings().audio;
-                return (
-                  process.env['SCRB_ECHO_REMOVAL'] === '1' &&
-                  audio.echoCancellation &&
-                  !audio.bypassSystemInputProcessing
-                );
-              },
+              () => echoRemovalWanted(settings.getSettings().audio),
               () => {
                 const { finalGpu, sherpaThreads } = plan();
                 return {
@@ -391,6 +384,7 @@ export async function openBackend(
                   ...(sherpaThreads === undefined ? {} : { sherpaThreads }),
                 };
               },
+              (r) => library.logger.log('info', 'echo-removal', r),
             ),
             modelGate,
             (store) =>
