@@ -1,5 +1,5 @@
 import { cleanClaim, containment, usableClaim } from './agenda-hygiene.js';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -416,7 +416,7 @@ export interface DecisionDiag {
   gold: number;
   /** Pass 1 span covers the evidence line. */
   candidate: number;
-  /** A fact of kind decision (any verdict) cites a span covering the line. */
+  /** A fact of kind decision (any verdict) cites a span covering the line. Greedy in gold order (diagnostic, not a matching). */
   keptAsDecision: number;
   /** ... and its verification verdict is ok. */
   keptOk: number;
@@ -490,9 +490,20 @@ export async function decisionDiag(
     const coversEvidence = (span: { from: number; to: number }): boolean =>
       evidenceLines.some((line) => span.from <= line && line <= span.to);
     if (r.candidates.some(coversEvidence)) out.candidate += 1;
-    const cover = dec.find(
-      (x) => !used.has(x.i) && !x.f.resolved && x.f.cite && coversEvidence(x.f.cite),
-    );
+    // Prefer the best eligible covering claim (ok, holds the value, contained) so an earlier weaker claim does
+    // not use up the one that qualifies. Still greedy in gold order, so counts are a diagnostic, not a matching.
+    const rank = (x: (typeof dec)[number]): number => {
+      if (verdicts[x.i] !== 'ok') return 0;
+      const valueOk =
+        !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(x.f.text).includes(n));
+      if (!valueOk) return 1;
+      return containment(x.f.text, g.f.text) >= 0.7 ? 3 : 2;
+    };
+    let cover: (typeof dec)[number] | undefined;
+    for (const x of dec) {
+      if (used.has(x.i) || x.f.resolved || !x.f.cite || !coversEvidence(x.f.cite)) continue;
+      if (!cover || rank(x) > rank(cover)) cover = x;
+    }
     if (!cover) return;
     used.add(cover.i);
     out.keptAsDecision += 1;
@@ -542,7 +553,10 @@ export async function decisionDiag(
 /** Throws when `out` is missing or inside a git checkout, so claim and evidence text never lands in git. */
 export function assertOutsideGit(out: string | undefined): void {
   if (!out) throw new Error('text diagnostics need --out outside the repository');
+  // Resolve symlinks on the nearest existing ancestor, so a link that points into a checkout is caught.
   let dir = dirname(resolve(out));
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  dir = realpathSync(dir);
   for (;;) {
     if (existsSync(join(dir, '.git')))
       throw new Error('text diagnostics output is inside a git checkout');

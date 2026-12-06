@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
+import { mkdtempSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -64,6 +65,11 @@ describe('text output guard', () => {
     expect(() => assertOutsideGit(undefined)).toThrow();
     expect(() => assertOutsideGit(join(process.cwd(), 'out.json'))).toThrow(/git checkout/);
     expect(() => assertOutsideGit(join(tmpdir(), 'ami-out', 'x.json'))).not.toThrow();
+  });
+  it('follows a symlink: a path outside the checkout that links into it is refused', () => {
+    const link = join(mkdtempSync(join(tmpdir(), 'ami-link-')), 'into-repo');
+    symlinkSync(process.cwd(), link);
+    expect(() => assertOutsideGit(join(link, 'sub', 'out.json'))).toThrow(/git checkout/);
   });
 });
 
@@ -324,6 +330,29 @@ describe('two-pass pipeline', () => {
     expect(d.gold).toBe(2);
     expect(d.keptAsDecision).toBe(1);
     expect(d.spanCovered).toBe(1);
+  });
+
+  it('does not let an earlier weaker claim use up the one that holds the value', async () => {
+    const b = scripted(
+      ['L3'],
+      [{ id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' }],
+    );
+    const g = await generateTwoPass(M, b);
+    const strong = g.facts[0]!;
+    const weak = { ...strong, text: 'Marketing spend was reduced' };
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const r = { ...g, facts: [weak, strong] };
+    const d = await decisionDiag(M, r, ['ok', 'ok'], [-1, -1, -1], embed, 0.99);
+    expect(d.spanCovered).toBe(1);
+    const flipped = await decisionDiag(
+      M,
+      { ...g, facts: [strong, weak] },
+      ['ok', 'ok'],
+      [-1, -1, -1],
+      embed,
+      0.99,
+    );
+    expect(flipped.spanCovered).toBe(1);
   });
 
   it('explains uncredited decisions at the scorer, numbers only', async () => {
