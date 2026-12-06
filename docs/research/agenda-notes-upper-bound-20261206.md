@@ -31,12 +31,27 @@ The strong model clears both bars on this set: recall 79% strict (89% lenient) a
 - The bar is reachable and the annotations are usable when matching is done by meaning. The earlier low scores came partly from the trigram and lexical scorers.
 - The model and the pipeline both matter. A strong model reading the whole meeting beats the 4B model with windows. Pass 1 windowing caps the 4B recall.
 
+## Local 9B runs on the Mac (Qwen3.5-9B Q4_K_M, Apple M5, 16 GB, no download needed)
+
+Same four meetings, thinking off, `-c 8192` for two-pass and `-c 24576` for whole-meeting.
+
+| Run                                         | Claims kept       | Decisions matched (28 gold)                      | Notes                                                                                                                                       |
+| ------------------------------------------- | ----------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two-pass with hygiene (PR 679 pipeline)     | 17                | 0 original scorer, 2 span coverage               | 29% unsupported strict; pass 1 cited only 4 of 28 gold decisions; one meeting produced no candidates; 669 s total                           |
+| Whole-meeting single pass (agenda-whole.ts) | 12, all decisions | not judged; at most 12 of 28 even if all correct | ES2006a empty reply, ES2006c complete but unparseable reply (stop reason normal, 682 tokens, same at 3000 and 6000 caps); about 332 s total |
+
+Findings:
+
+- The 9B is no better than the 4B on the two-pass pipeline. The cap is pass 1, not model size.
+- Given the whole meeting, the 9B under-extracts (3 or 4 items per meeting) and is unreliable on JSON. The strong model produced 48 claims and 22 of 28 decisions.
+- Context was not a limit: the longest prompt was about 16.8k tokens and nothing was truncated.
+
 ## Next model step (proposal)
 
-1. Cheapest and most informative: run the same whole-transcript protocol with a mid-size local model. The 6 GB laptop GPU cannot hold a 14B at useful speed. Qwen3.5-9B Q4_K_M is roughly 6 GB, so it needs partial CPU offload (63 GB RAM is plenty) and will be slow, but a batch eval does not need speed. This needs a download of about 6 GB and the owner's approval.
+1. Done for the 9B (see above): it does not close the gap. A larger local model is not practical on a 6 GB laptop GPU.
 2. Judge with a meaning-level judge (independent Claude session) instead of the lexical scorer, so results are comparable to this note.
-3. In parallel, test long-context handling on the 4B: whole-meeting prompts (about 10k tokens needs `-c 16384`) to see whether windowing, not model size, is the main loss.
+3. Whole-meeting reading was tried on the 9B; it did not help (see above).
 4. Hybrid fallback that respects the owner's rule: the app runs the local model, and an optional "improve with my ChatGPT/Codex account" step sends the transcript only with explicit per-meeting consent through the owner's own account. Costs: no per-token fee to us, the owner's plan limits apply, and privacy needs a clear consent screen.
 5. Distillation: use strong-model extractions on invented or public meetings as training pairs for a small local model. Highest effort, so only if steps 1 to 3 fail.
 
-Recommendation: do 3 now (no download), then 1 on approval.
+Recommendation: stop local-model experiments on this hardware. Build the hybrid (item 4) with the owner's ChatGPT/Codex account as the strong model, opt-in per meeting, local by default; revisit local when a stronger small model appears.
