@@ -95,7 +95,8 @@ export function codexBackend(
           p.on('error', () => reject(new Error('E_CODEX_SPAWN')));
           p.on('close', (code) => {
             clearTimeout(timer);
-            code === 0 ? resolve(out) : reject(new Error('E_CODEX_EXIT'));
+            if (code === 0) resolve(out);
+            else reject(new Error('E_CODEX_EXIT'));
           });
           p.stdin.end(prompt);
         });
@@ -105,7 +106,10 @@ export function codexBackend(
         usage.output += u.output;
         return readFileSync(lastFile, 'utf8');
       } catch (e) {
-        throw new Error(e instanceof Error && /^E_[A-Z_]+$/.test(e.message) ? e.message : 'E_CODEX');
+        throw new Error(
+          e instanceof Error && /^E_[A-Z_]+$/.test(e.message) ? e.message : 'E_CODEX',
+          { cause: e },
+        );
       } finally {
         rmSync(dir, { recursive: true, force: true });
         rmSync(join(dir, '..', `${dir.split('/').pop()}.last`), { force: true });
@@ -125,7 +129,8 @@ async function main(): Promise<void> {
   const out = arg('out');
   const model = arg('model');
   const effort = (arg('effort') ?? 'low') as Effort;
-  if (!dir || ids.length === 0 || !model) throw new Error('--ami, --ami-ids and --model are required');
+  if (!dir || ids.length === 0 || !model)
+    throw new Error('--ami, --ami-ids and --model are required');
   assertOutsideGit(out);
   const bin = arg('codex');
   const backend = codexBackend(model, effort, bin ? { bin } : {});
