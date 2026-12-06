@@ -1,3 +1,4 @@
+import { cleanClaim, containment, usableClaim } from './agenda-hygiene.js';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -49,6 +50,10 @@ export interface TwoPassResult extends GenResult {
   unanswered: number;
   /** Classified facts rejected because the local entailment check did not confirm support. */
   groundingDropped: number;
+  /** Classified facts dropped because the cleaned claim was too short, stuttered or was a sign-off. */
+  hygieneDropped: number;
+  /** Claims whose text the clean-up changed (markers always; leading filler only with hygiene on). */
+  hygieneRewritten: number;
 }
 
 export async function groundFacts(
@@ -204,7 +209,7 @@ export function candidateWindows(
 export async function generateTwoPass(
   m: AgendaMeeting,
   backend: Backend,
-  opts: { noResolve?: boolean } = {},
+  opts: { noResolve?: boolean; hygiene?: boolean } = {},
 ): Promise<TwoPassResult> {
   const items = parseOutline(m.agenda).items;
   const p = prepare(m);
@@ -218,6 +223,8 @@ export async function generateTwoPass(
   let failedPass2 = 0;
   let resolvedCites = 0;
   let groundingDropped = 0;
+  let hygieneDropped = 0;
+  let rewritten = 0;
   const errors: string[] = [];
   const label = (sp: Span): string => (sp.from === sp.to ? `L${sp.from}` : `L${sp.from}-L${sp.to}`);
   for (const c of p.chunks) {
@@ -281,6 +288,13 @@ export async function generateTwoPass(
             m.lines.length,
           );
           if (!g) continue;
+          const before = g.text;
+          g.text = cleanClaim(g.text, { filler: opts.hygiene === true });
+          if (g.text !== before) rewritten += 1;
+          if (opts.hygiene && !usableClaim(g.text).ok) {
+            hygieneDropped += 1;
+            continue;
+          }
           delete g.owner;
           g.cite = { ...span };
           incoming.push(g);
@@ -335,6 +349,8 @@ export async function generateTwoPass(
     other: otherCount,
     unanswered,
     groundingDropped,
+    hygieneDropped,
+    hygieneRewritten: rewritten,
   };
 }
 
@@ -406,7 +422,7 @@ export interface DecisionDiag {
   gold: number;
   /** Pass 1 span covers the evidence line. */
   candidate: number;
-  /** A fact of kind decision (any verdict) cites a span covering the line. */
+  /** A fact of kind decision (any verdict) cites a span covering the line. Greedy in gold order (diagnostic, not a matching). */
   keptAsDecision: number;
   /** ... and its verification verdict is ok. */
   keptOk: number;
@@ -418,6 +434,11 @@ export interface DecisionDiag {
    * when the reference has no value). It cannot tell whether the claim means the right thing.
    */
   spanCovered: number;
+  /**
+   * As spanCovered, and at least 70% of the claim's content stems occur in the annotated reference text.
+   * Lexical containment, so a short correct claim is not penalised for the long reference. Still not semantic recall.
+   */
+  spanContained: number;
   /** Why kept, ok decisions were not credited by the original scorer. */
   notCredited: {
     claimTextBelowTau: number;
@@ -457,6 +478,7 @@ export async function decisionDiag(
     keptOk: 0,
     originalCredited: 0,
     spanCovered: 0,
+    spanContained: 0,
     notCredited: { claimTextBelowTau: 0, citationNotSupported: 0, otherFactCheckOrAssignment: 0 },
     topicRight: 0,
     rows: [],
@@ -474,9 +496,20 @@ export async function decisionDiag(
     const coversEvidence = (span: { from: number; to: number }): boolean =>
       evidenceLines.some((line) => span.from <= line && line <= span.to);
     if (r.candidates.some(coversEvidence)) out.candidate += 1;
-    const cover = dec.find(
-      (x) => !used.has(x.i) && !x.f.resolved && x.f.cite && coversEvidence(x.f.cite),
-    );
+    // Prefer the best eligible covering claim (ok, holds the value, contained) so an earlier weaker claim does
+    // not use up the one that qualifies. Still greedy in gold order, so counts are a diagnostic, not a matching.
+    const rank = (x: (typeof dec)[number]): number => {
+      if (verdicts[x.i] !== 'ok') return 0;
+      const valueOk =
+        !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(x.f.text).includes(n));
+      if (!valueOk) return 1;
+      return containment(x.f.text, g.f.text) >= 0.7 ? 3 : 2;
+    };
+    let cover: (typeof dec)[number] | undefined;
+    for (const x of dec) {
+      if (used.has(x.i) || x.f.resolved || !x.f.cite || !coversEvidence(x.f.cite)) continue;
+      if (!cover || rank(x) > rank(cover)) cover = x;
+    }
     if (!cover) return;
     used.add(cover.i);
     out.keptAsDecision += 1;
@@ -490,6 +523,7 @@ export async function decisionDiag(
     const valueOk =
       !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(cover.f.text).includes(n));
     if (valueOk) out.spanCovered += 1;
+    if (valueOk && containment(cover.f.text, g.f.text) >= 0.7) out.spanContained += 1;
     if (pair[g.i]! >= 0) out.originalCredited += 1;
     else if (s < tau) out.notCredited.claimTextBelowTau += 1;
     else if (!supp(cover)) out.notCredited.citationNotSupported += 1;
