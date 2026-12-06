@@ -1,3 +1,4 @@
+import { cleanClaim, containment, usableClaim } from './agenda-hygiene.js';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -49,6 +50,8 @@ export interface TwoPassResult extends GenResult {
   unanswered: number;
   /** Classified facts rejected because the local entailment check did not confirm support. */
   groundingDropped: number;
+  /** Classified facts dropped because the cleaned claim was too short, stuttered or was a sign-off. */
+  hygieneDropped: number;
 }
 
 export async function groundFacts(
@@ -204,7 +207,7 @@ export function candidateWindows(
 export async function generateTwoPass(
   m: AgendaMeeting,
   backend: Backend,
-  opts: { noResolve?: boolean } = {},
+  opts: { noResolve?: boolean; hygiene?: boolean } = {},
 ): Promise<TwoPassResult> {
   const items = parseOutline(m.agenda).items;
   const p = prepare(m);
@@ -218,6 +221,7 @@ export async function generateTwoPass(
   let failedPass2 = 0;
   let resolvedCites = 0;
   let groundingDropped = 0;
+  let hygieneDropped = 0;
   const errors: string[] = [];
   const label = (sp: Span): string => (sp.from === sp.to ? `L${sp.from}` : `L${sp.from}-L${sp.to}`);
   for (const c of p.chunks) {
@@ -281,6 +285,11 @@ export async function generateTwoPass(
             m.lines.length,
           );
           if (!g) continue;
+          g.text = cleanClaim(g.text);
+          if (opts.hygiene && !usableClaim(g.text).ok) {
+            hygieneDropped += 1;
+            continue;
+          }
           delete g.owner;
           g.cite = { ...span };
           incoming.push(g);
@@ -335,6 +344,7 @@ export async function generateTwoPass(
     other: otherCount,
     unanswered,
     groundingDropped,
+    hygieneDropped,
   };
 }
 
@@ -418,6 +428,11 @@ export interface DecisionDiag {
    * when the reference has no value). It cannot tell whether the claim means the right thing.
    */
   spanCovered: number;
+  /**
+   * As spanCovered, and at least 70% of the claim's content stems occur in the annotated reference text.
+   * Lexical containment, so a short correct claim is not penalised for the long reference. Still not semantic recall.
+   */
+  spanContained: number;
   /** Why kept, ok decisions were not credited by the original scorer. */
   notCredited: {
     claimTextBelowTau: number;
@@ -457,6 +472,7 @@ export async function decisionDiag(
     keptOk: 0,
     originalCredited: 0,
     spanCovered: 0,
+    spanContained: 0,
     notCredited: { claimTextBelowTau: 0, citationNotSupported: 0, otherFactCheckOrAssignment: 0 },
     topicRight: 0,
     rows: [],
@@ -490,6 +506,7 @@ export async function decisionDiag(
     const valueOk =
       !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(cover.f.text).includes(n));
     if (valueOk) out.spanCovered += 1;
+    if (valueOk && containment(cover.f.text, g.f.text) >= 0.7) out.spanContained += 1;
     if (pair[g.i]! >= 0) out.originalCredited += 1;
     else if (s < tau) out.notCredited.claimTextBelowTau += 1;
     else if (!supp(cover)) out.notCredited.citationNotSupported += 1;

@@ -151,6 +151,8 @@ export function promptClassify(
     '',
     'Answer EVERY candidate, one entry each. For each, give its label exactly as shown ("span"), its agenda topic id (or "new" with "newTopic":"title" for a topic the agenda lacks), a kind, and one claim of at most 40 words using only that candidate\'s own words; keep every number, date and name exactly as said.',
     'Kinds: decision (agreed, chosen, settled or decided, including a decision NOT to do something; a changed value is a decision), action (a task someone takes on: put their name in the claim), date (a date, weekday, deadline or amount of time), number (a figure or amount that is not a decision), caveat (a risk, condition or doubt), question (asked and not answered), other (not worth recording).',
+    'Write each claim as one complete sentence that names its subject. Never copy a label such as L12 or [L12] into the claim.',
+    'Use decision only when a choice was made in this passage. A proposal, suggestion, opinion, brainstorm, description of a prototype or product, recap of an earlier meeting, problem statement, or "we could" is NOT a decision: use caveat, number, or other.',
     'Reply as {"facts":[{"span":"L12","topic":"o1","kind":"decision","text":"..."}]}.',
   ].join('\n');
 }

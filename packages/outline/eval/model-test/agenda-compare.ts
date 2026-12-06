@@ -217,7 +217,9 @@ async function main(): Promise<void> {
     const secA = (Date.now() - t) / 1000;
     t = Date.now();
     const g =
-      mode === 'twopass' ? await generateTwoPass(m, backend) : await generateFacts(m, backend);
+      mode === 'twopass'
+        ? await generateTwoPass(m, backend, { hygiene: process.argv.includes('--hygiene') })
+        : await generateFacts(m, backend);
     const tp = mode === 'twopass' ? (g as TwoPassResult) : null;
     const hasEvidence = m.facts.some((fact) => fact.line || fact.evidenceLines?.length);
     const diag = tp && hasEvidence ? diagnose(m, tp) : null;
@@ -290,6 +292,7 @@ async function main(): Promise<void> {
         nCandidates: tp?.candidates.length,
         dropped: tp?.dropped,
         groundingDropped: tp?.groundingDropped,
+        hygieneDropped: tp?.hygieneDropped,
         other: tp?.other,
         unanswered: tp?.unanswered,
         errors: tp?.errors.length,
