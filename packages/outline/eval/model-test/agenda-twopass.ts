@@ -1,5 +1,5 @@
 import { cleanClaim, containment, usableClaim } from './agenda-hygiene.js';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -52,6 +52,8 @@ export interface TwoPassResult extends GenResult {
   groundingDropped: number;
   /** Classified facts dropped because the cleaned claim was too short, stuttered or was a sign-off. */
   hygieneDropped: number;
+  /** Claims whose text the clean-up changed (markers always; leading filler only with hygiene on). */
+  hygieneRewritten: number;
 }
 
 export async function groundFacts(
@@ -222,6 +224,7 @@ export async function generateTwoPass(
   let resolvedCites = 0;
   let groundingDropped = 0;
   let hygieneDropped = 0;
+  let rewritten = 0;
   const errors: string[] = [];
   const label = (sp: Span): string => (sp.from === sp.to ? `L${sp.from}` : `L${sp.from}-L${sp.to}`);
   for (const c of p.chunks) {
@@ -285,7 +288,9 @@ export async function generateTwoPass(
             m.lines.length,
           );
           if (!g) continue;
-          g.text = cleanClaim(g.text);
+          const before = g.text;
+          g.text = cleanClaim(g.text, { filler: opts.hygiene === true });
+          if (g.text !== before) rewritten += 1;
           if (opts.hygiene && !usableClaim(g.text).ok) {
             hygieneDropped += 1;
             continue;
@@ -345,6 +350,7 @@ export async function generateTwoPass(
     unanswered,
     groundingDropped,
     hygieneDropped,
+    hygieneRewritten: rewritten,
   };
 }
 
@@ -564,6 +570,27 @@ export function assertOutsideGit(out: string | undefined): void {
     if (up === dir) break;
     dir = up;
   }
+}
+
+/**
+ * Write a result file that may carry text. Checks the destination first (outside git, leaf is not a link,
+ * dangling or not), then writes a new temporary file and renames it over the target, so a link at the
+ * target is replaced rather than followed.
+ */
+export function safeWriteFile(out: string, data: string): void {
+  assertOutsideGit(out);
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  assertOutsideGit(out);
+  let leaf: ReturnType<typeof lstatSync> | null = null;
+  try {
+    leaf = lstatSync(out);
+  } catch {
+    /* does not exist yet */
+  }
+  if (leaf && !leaf.isFile()) throw new Error('E_OUT_NOT_PLAIN_FILE');
+  const tmp = `${resolve(out)}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, data, { flag: 'wx' });
+  renameSync(tmp, out);
 }
 
 export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
