@@ -17,7 +17,7 @@ import type { Backend } from './backend.js';
  * are NOT tool isolation; keep this adapter on public AMI text only until tool and connector isolation is verified.
  *
  *   npx tsx eval/model-test/agenda-codex.ts --ami <dir> --ami-ids ES2006a,ES2002a --out <file outside git> \
- *     --model <name> --effort low [--codex <path to codex>]
+ *     --model <name> --effort low [--prompt v2] [--codex <path to codex>]
  */
 
 export const EFFORTS = ['low', 'medium', 'high'] as const;
@@ -222,6 +222,7 @@ async function main(): Promise<void> {
   if (!dir || ids.length === 0 || !model)
     throw new Error('--ami, --ami-ids and --model are required');
   assertOutsideGit(out);
+  const variant = arg('prompt') === 'v2' ? 'v2' : 'v1';
   const bin = arg('codex');
   const backend = codexBackend(model, effort, bin ? { bin } : {});
   // Refuse the whole run, before any transcript is sent, unless the sign-in is a ChatGPT account.
@@ -233,7 +234,7 @@ async function main(): Promise<void> {
     if (!m) throw new Error(`meeting ${id} not found`);
     const before = { ...backend.usage };
     const t = Date.now();
-    const r = await runWhole(backend, m.lines);
+    const r = await runWhole(backend, m.lines, variant);
     const chars = m.lines.reduce((n, l) => n + l.text.length + l.speaker.length + 8, 0);
     files.push({ meeting: id, extractor: backend.id, claims: r.claims });
     summary.push({

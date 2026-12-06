@@ -59,6 +59,12 @@ describe('parseWhole', () => {
     expect(parseWhole({ claims: [] }, 5)).toEqual({ claims: [], dropped: 0 });
   });
 
+  it('has a second prompt variant that asks for outcomes and whole-discussion ranges', () => {
+    expect(promptWhole('L1 A: hi', 'v2')).toContain('L1 A: hi');
+    expect(promptWhole('L1 A: hi', 'v2')).toContain('OUTCOME');
+    expect(promptWhole('L1 A: hi')).not.toContain('OUTCOME');
+  });
+
   it('puts the transcript in the prompt', () => {
     expect(promptWhole('L1 A: hi')).toContain('L1 A: hi');
   });
