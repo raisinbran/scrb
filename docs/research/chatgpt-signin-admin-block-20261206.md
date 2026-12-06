@@ -19,12 +19,12 @@ During the first sign-in proof (PR 683), the owner's browser sign-in ended with 
 
 ## Decision on the route
 
-Personal accounts (OpenAI or other providers) may not hit this block, but few users are expected to have one, and an app aimed at work use will mostly meet workspace accounts. Sign in with ChatGPT is therefore a low-value route and is not kept as a planned feature.
+Personal accounts (OpenAI or other providers) may not hit this block, but this is not measured, and an app aimed at work use will often meet workspace accounts. Sign in with ChatGPT is therefore a low-value route and is not kept as a planned feature.
 
 ## Rules for the app
 
-1. Any feature that depends on Sign in with ChatGPT must have a fallback: the local Codex CLI route, or a local model.
-2. On this error the app must say so plainly: sign-in was refused by the workspace, the admin setting to review, and that nothing was sent. It must not retry in a loop or fall back to another cloud service automatically.
+1. Any feature that depends on Sign in with ChatGPT needs an approved alternative or stays off. In Scribe that is the opt-in Codex CLI route under the agenda notes plan's consent and containment rules, or the local pipeline.
+2. On this error the app must say so plainly: authorization was denied by the workspace, the admin setting to review, and not claim that nothing was sent unless that has been verified. It must not retry in a loop or fall back to another cloud service automatically.
 3. Log the error code and request id locally (never transcript text) so support can trace it.
 4. Do not claim in the UI or docs that Sign in with ChatGPT works for Business, Team or Enterprise workspaces until it has been proven on one with the setting on.
 
