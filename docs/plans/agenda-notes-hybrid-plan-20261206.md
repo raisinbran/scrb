@@ -42,9 +42,46 @@ If neither is available the cloud action is hidden or shows how to set it up. No
 | Offline                                        | Local path only                                              |
 | Model returns a claim with no supporting lines | Dropped by the local citation check before display           |
 
+## Measured on the account route (slice 1, 2026-12-06, public AMI meetings only)
+
+Setup: the Codex build bundled in the ChatGPT app on the owner's Mac, signed in with a ChatGPT account (plan reported as team), run by `codex exec` (adapter in PR 682). Four meetings of 400 to 1,601 lines (about 4.2k to 12.9k prompt tokens). One independent judge session read every cited line range of all 241 claims and matched them one-to-one to the 28 annotated decisions.
+
+| Setting                    | Strict /28 | Lenient /28 | Claims | Invented | Partial | Time per meeting |
+| -------------------------- | ---------- | ----------- | ------ | -------- | ------- | ---------------- |
+| gpt-6.2-sol, low effort    | 14         | 23          | 79     | 0        | 2       | 13 to 26 s       |
+| gpt-6.2-sol, medium effort | 15         | 23          | 84     | 0        | 3       | 20 to 42 s       |
+| gpt-6.2-astra, low effort  | 13         | 21          | 78     | 0        | 4       | 14 to 28 s       |
+
+High effort was not run on any model.
+
+Reading: no invented claims in any setting (the under-5% bar is met). About 80% recall is met only on the lenient reading (same topic, close enough) by the two sol settings; the strict reading (22 of 28) is met by none. Caveats: the annotated decisions are long multi-speaker spans (up to about 120 lines), so a sentence-level claim cannot match one strictly; the earlier Claude result (22 strict, 25 lenient) was judged by a different judge session, so the two are not directly comparable. A like-for-like judging of both on one rubric is still owed. Four meetings and one judge.
+
+### Usage cost (percent of the user's allowance)
+
+Whole-percent readings before and after each setting, four meetings each, on a shared allowance, so rough:
+
+- sol low: about 4 points of the 5-hour window for four meetings, weekly unchanged.
+- sol medium: about 3 points, weekly +1.
+- astra low: 14 points (unexplained, possibly other use during the run); do not rely on it.
+
+Rule of thumb: about 1 point of the 5-hour window and well under 1 point of the weekly allowance per meeting on sol. Each call also carries about 15k tokens of fixed Codex overhead, so short and long meetings cost about the same. The app should show "typically about 1% of your 5-hour allowance" and read the real figure from the account where the supported surface allows. This is one account on one plan; other plans differ. Re-measure when the model list or plan limits change.
+
+### Model and effort
+
+Offer the model list the account exposes and default to gpt-6.2-sol at low effort. Evidence: sol low and sol medium tie on lenient recall (23 of 28) and invented (0); medium gains one strict match and costs about 1.5 times the time, which is within noise on four meetings. astra was no better and was the most expensive reading. Effort above medium is not offered by default; a "more thorough" choice may be offered up to medium. High is untested and stays off until measured.
+
+### Account type in the consent dialog
+
+What the sign-in exposes (supported app-server account read): signed in with ChatGPT, and the plan name (here "team"). It does not expose retention, training or data-sharing settings, and no supported field does. Therefore the dialog:
+
+1. Shows "Signed in with ChatGPT, <plan> plan" from the account read.
+2. For Business, Team or Enterprise or Edu plans, adds: "OpenAI states that content from these plans is not used for training by default. Scribe cannot verify your workspace settings; your administrator controls them." Labelled as OpenAI's published default, with a link to OpenAI's page.
+3. For personal plans or an unknown plan, adds: "Personal accounts may use content to improve models depending on your ChatGPT data controls. Check your settings before sending." Offers no cloud send until the user acknowledges.
+4. Never says "no training" as a fact, and never claims zero retention.
+
 ## Slices (small PRs, each independently reviewed)
 
-1. **Measure the account route (dev-only, public data).** Run the whole-meeting prompt through `codex exec` on the four AMI meetings and score by meaning with an independent judge. This is the gate: the strong-model result above came from a Claude model, so the Codex-routed model must be shown to clear the same bars (under 5% invented, about 80% recall) before anything else is built. If it does not, stop and report.
+1. **Measure the account route (dev-only, public data). Done**, see above; adapter in PR 682. Result: 0 invented, lenient recall 82%, strict 54%. The owner decides whether that is good enough to proceed or whether a better prompt or a like-for-like judging comes first.
 2. **Contract proposal.** A handoff note in `docs/handoffs/` and, with owner approval and a row in `packages/contracts/APPROVALS.md`, the smallest contract: availability check, start summary for a meeting with an explicit consent token, result and error shapes. Mock backend matches exactly.
 3. **Backend service.** Main-process module: Codex detection and login check, isolated scratch run, output schema validation, local citation and number check, consent record. Tests with a fake `codex` executable covering every failure row above.
 4. **UI.** Consent dialog, preview, action and results panel on the Recordings or meeting page, following `docs/design/scribe-design-guide.md`; owner approves screenshots before merge.
@@ -54,7 +91,8 @@ If neither is available the cloud action is hidden or shows how to set it up. No
 
 - Approve this plan and the privacy wording.
 - Approve slice 2's contract shape when it is drafted.
-- Whether the first cloud test may sign in with the owner's Codex account on W10 or the Mac (no Scribe install is involved; this uses the existing Codex CLI only if already installed).
+- Whether lenient recall of 82% with 0 invented is acceptable for a first release, given the strict bar was missed.
+- Whether to spend one more round on a prompt that asks for explicit decisions with the deciding lines, judged like-for-like against the Claude run.
 - Screenshot approval for slice 4.
 
 ## Out of scope
