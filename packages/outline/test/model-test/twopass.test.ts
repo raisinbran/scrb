@@ -3,6 +3,7 @@ import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  assertOutsideGit,
   candidateWindows,
   checkTextOptIn,
   decisionDiag,
@@ -56,6 +57,14 @@ const scripted = (spans: string[], facts: unknown[]): Backend => ({
               })),
             },
     ),
+});
+
+describe('text output guard', () => {
+  it('refuses a missing path and a path inside a git checkout, and allows a temporary folder', () => {
+    expect(() => assertOutsideGit(undefined)).toThrow();
+    expect(() => assertOutsideGit(join(process.cwd(), 'out.json'))).toThrow(/git checkout/);
+    expect(() => assertOutsideGit(join(tmpdir(), 'ami-out', 'x.json'))).not.toThrow();
+  });
 });
 
 describe('candidate windowing', () => {

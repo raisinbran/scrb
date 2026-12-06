@@ -522,10 +522,10 @@ export async function decisionDiag(
  * Text diagnostics (claim, reference, evidence) are allowed only on invented meetings, with an explicit
  * flag, and only when results are written to a file outside any git checkout. Throws otherwise.
  */
-export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
-  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
-  if (!args.out) throw new Error('text diagnostics need --out outside the repository');
-  let dir = dirname(resolve(args.out));
+/** Throws when `out` is missing or inside a git checkout, so claim and evidence text never lands in git. */
+export function assertOutsideGit(out: string | undefined): void {
+  if (!out) throw new Error('text diagnostics need --out outside the repository');
+  let dir = dirname(resolve(out));
   for (;;) {
     if (existsSync(join(dir, '.git')))
       throw new Error('text diagnostics output is inside a git checkout');
@@ -533,6 +533,11 @@ export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | 
     if (up === dir) break;
     dir = up;
   }
+}
+
+export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
+  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
+  assertOutsideGit(args.out);
 }
 
 /** Per-meeting gate: only invented meetings (label from the synthetic generator) may carry text. */

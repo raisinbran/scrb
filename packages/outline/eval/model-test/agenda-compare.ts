@@ -14,6 +14,7 @@ import {
 } from './agenda.js';
 import { loadAmiAgenda } from './agenda-ami.js';
 import {
+  assertOutsideGit,
   checkTextOptIn,
   decisionDiag,
   diagnose,
@@ -185,7 +186,11 @@ async function main(): Promise<void> {
   }, 5000);
   const rows: object[] = [];
   const dump: object[] = [];
-  /** Kept facts with text, for independent review. Written to --out only; stdout drops every `texts` key. */
+  /**
+   * Kept facts with text, for independent review. Written to --out only, and only when --out is outside a
+   * git checkout; stdout drops every `texts` key. The older `dump` array (flagged claims with their cited
+   * span) still prints to stdout, so do not run this on private transcripts.
+   */
   const texts: object[] = [];
   const t0 = Date.now();
   const todo: { label: string; m: AgendaMeeting }[] = [
@@ -350,10 +355,11 @@ async function main(): Promise<void> {
     citeStats,
     rejected,
     dump,
-    texts,
+    texts: out ? texts : [],
     rows,
   };
-  // Text diagnostics go to the --out file only, never to stdout.
+  // Claim and evidence text goes to the --out file only, never to stdout, and only outside a git checkout.
+  if (texts.length > 0 && out) assertOutsideGit(out);
   console.log(JSON.stringify(result, (k, v: unknown) => (k === 'texts' ? undefined : v), 2));
   if (out) {
     mkdirSync(dirname(resolve(out)), { recursive: true });
