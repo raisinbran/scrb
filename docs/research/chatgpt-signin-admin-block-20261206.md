@@ -1,0 +1,29 @@
+# Sign in with ChatGPT can be blocked by a workspace admin (2026-12-06)
+
+Status: observed failure, owner-confirmed. Applies to any feature that signs in with ChatGPT from an open-source app.
+
+## What happened
+
+During the first sign-in proof (PR 683), the owner's browser sign-in ended with this error screen:
+
+- Error code: `3p_delegated_access_policy_denied`
+- Message: "Your organization restricts access to this open-source app. Ask your admin to review Global Admin Console → External access → All Open Source Software (OSS) → Use ChatGPT plan. Plan, workspace, and individual app restrictions also apply."
+- Example request id (for OpenAI support, if ever needed): `6a6610f1-ea11-4814-8bd3-01937abc4665`
+
+## What it means
+
+- The account belongs to a Business-type workspace. Workspace admins control whether members may use their ChatGPT plan in third-party apps.
+- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything.
+- The message also says plan, workspace and individual app restrictions apply. Turning on the OSS toggle may therefore not be enough: the plan must be eligible, and an admin can restrict a single app.
+- Only the workspace owner or an admin can change this, in their own admin console. Agents must not try to change it. The owner decides whether to.
+
+## Rules for the app
+
+1. Any feature that depends on Sign in with ChatGPT must have a fallback: the local Codex CLI route, or a local model.
+2. On this error the app must say so plainly: sign-in was refused by the workspace, the admin setting to review, and that nothing was sent. It must not retry in a loop or fall back to another cloud service automatically.
+3. Log the error code and request id locally (never transcript text) so support can trace it.
+4. Do not claim in the UI or docs that Sign in with ChatGPT works for Business, Team or Enterprise workspaces until it has been proven on one with the setting on.
+
+## Consequence for agenda notes
+
+The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is blocked until the admin setting is on and the proof is rerun. The Codex CLI route is unaffected.
