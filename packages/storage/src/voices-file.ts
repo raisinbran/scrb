@@ -13,18 +13,23 @@ export interface VoiceEntry {
 export interface VoicesFile {
   modelId: string;
   speakers: VoiceEntry[];
+  rebuildNoSpansRevision?: number;
 }
 
 interface StoredVoices {
   schemaVersion: 1;
   modelId: string;
   speakers: { speakerId: string; embedding: string; segments: number }[];
+  rebuildNoSpansRevision?: number;
 }
 
 export function encodeVoices(voices: VoicesFile): string {
   const stored: StoredVoices = {
     schemaVersion: 1,
     modelId: voices.modelId,
+    ...(voices.rebuildNoSpansRevision === undefined
+      ? {}
+      : { rebuildNoSpansRevision: voices.rebuildNoSpansRevision }),
     speakers: voices.speakers.map((entry) => ({
       speakerId: entry.speakerId,
       embedding: Buffer.from(
@@ -72,7 +77,18 @@ export function decodeVoices(text: string): VoicesFile {
     if (embedding.some((value) => !Number.isFinite(value))) throw corrupt();
     return { speakerId: raw.speakerId, embedding, segments: raw.segments };
   });
-  return { modelId: parsed.modelId, speakers };
+  const revision = parsed.rebuildNoSpansRevision;
+  if (
+    revision !== undefined &&
+    (!Number.isSafeInteger(revision) || revision < 0 || speakers.length !== 0)
+  ) {
+    throw corrupt();
+  }
+  return {
+    modelId: parsed.modelId,
+    speakers,
+    ...(revision === undefined ? {} : { rebuildNoSpansRevision: revision }),
+  };
 }
 
 /** Null when the file does not exist; throws `VOICES_CORRUPT` when it exists but is unusable. */
@@ -89,4 +105,41 @@ export async function readVoicesFile(file: string): Promise<VoicesFile | null> {
 
 export function writeVoicesFile(file: string, voices: VoicesFile): Promise<void> {
   return atomicWriteFile(file, encodeVoices(voices));
+}
+
+/** Extra facts stored beside a staged copy of the voices; `decodeVoices` ignores them. */
+export interface StagedVoicesNote {
+  /** An update not yet committed: the meeting's opt-in before it began. */
+  wasEnabled?: boolean;
+  /** Evidence taken out of service before a transcript replacement: the revision it matched. */
+  invalidatedRevision?: number;
+}
+
+export function writeStagedVoices(
+  file: string,
+  voices: VoicesFile,
+  note: StagedVoicesNote,
+): Promise<void> {
+  return atomicWriteFile(file, JSON.stringify({ ...JSON.parse(encodeVoices(voices)), ...note }));
+}
+
+/** Null when absent or unreadable: a staged copy that cannot be read is never trusted. */
+export async function readStagedVoices(
+  file: string,
+): Promise<{ voices: VoicesFile; note: StagedVoicesNote } | null> {
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const raw = JSON.parse(text) as StagedVoicesNote;
+    return {
+      voices: decodeVoices(text),
+      note: {
+        ...(typeof raw.wasEnabled === 'boolean' ? { wasEnabled: raw.wasEnabled } : {}),
+        ...(Number.isSafeInteger(raw.invalidatedRevision)
+          ? { invalidatedRevision: raw.invalidatedRevision as number }
+          : {}),
+      },
+    };
+  } catch {
+    return null;
+  }
 }

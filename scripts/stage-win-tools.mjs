@@ -25,6 +25,7 @@ export const REQUIRED_TOOLS = [
   'ffprobe.exe',
 ];
 export const CAPTURE_TOOL = 'scrb-capture.exe';
+export const APM_FILTER_TOOL = 'scrb-apm-filter.exe';
 
 export const PINNED_INPUT_HASHES = {
   'ffmpeg.exe': 'e41cab268e561618eacd9b9190134464f87eded52327bdb0d2a4576b220ec030',
@@ -43,8 +44,10 @@ export const PINNED_MSVC_RUNTIME_HASHES = {
   'vcruntime140_1.dll': '1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f',
 };
 
-export const PUBLIC_FFMPEG_ARCHIVE_SHA256 = '7f607a00dd0d28a729d5a4811205812eef01cf6ef6155025febb6f36a9062d52';
-export const PUBLIC_OPUS_ARCHIVE_SHA256 = '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1';
+export const PUBLIC_FFMPEG_ARCHIVE_SHA256 =
+  '7f607a00dd0d28a729d5a4811205812eef01cf6ef6155025febb6f36a9062d52';
+export const PUBLIC_OPUS_ARCHIVE_SHA256 =
+  '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1';
 export const SHERPA_RELEASE_SHA256 =
   '11fd6a50b97eed38b54fb16d8219f49b16aa7f6a8e43a042316469ef47652e82';
 export const WHISPER_COMMIT = '284029c07012d2000941a08d38a31ffb71f4734e';
@@ -125,6 +128,8 @@ export function stageWindowsTools({
   toolSources,
   includeCapture = false,
   captureProvenance,
+  includeApmFilter = false,
+  apmFilterProvenance,
   sourceDirectories,
   system32Path,
   inspectDependencies,
@@ -135,9 +140,19 @@ export function stageWindowsTools({
   noticesPath,
   licensesDirectory,
 }) {
-  const requiredTools = includeCapture ? [...REQUIRED_TOOLS, CAPTURE_TOOL] : REQUIRED_TOOLS;
+  if (includeApmFilter && !includeCapture) {
+    throw new Error('scrb-apm-filter.exe requires the complete slice-3 capture tool set');
+  }
+  const requiredTools = [
+    ...REQUIRED_TOOLS,
+    ...(includeCapture ? [CAPTURE_TOOL] : []),
+    ...(includeApmFilter ? [APM_FILTER_TOOL] : []),
+  ];
   if (includeCapture && !captureProvenance) {
     throw new Error('capture source provenance is required when staging scrb-capture.exe');
+  }
+  if (includeApmFilter && !apmFilterProvenance) {
+    throw new Error('echo helper source provenance is required when staging scrb-apm-filter.exe');
   }
   for (const name of requiredTools) {
     const source = toolSources[name];
@@ -290,6 +305,7 @@ export function stageWindowsTools({
     systemDependencies: audit.systemDependencies,
   };
   if (includeCapture) manifest.sources.capture = captureProvenance;
+  if (includeApmFilter) manifest.sources.apmFilter = apmFilterProvenance;
   writeFileSync(path.join(out, 'PROVENANCE.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   verifyTools(out, system32Path);
   return audit;
@@ -375,6 +391,9 @@ function sha256Matches(file, expected, label) {
   return actual;
 }
 
+const APM_FILTER_TOOLCHAIN =
+  'meson + MSVC x64 via native/apm-filter/build.cmd; static WebRTC/Abseil; /MD';
+
 export function gitHead(directory) {
   return execFileSync('git', ['-C', directory, 'rev-parse', '--verify', 'HEAD'], {
     encoding: 'utf8',
@@ -428,6 +447,58 @@ export function validateCaptureBuildManifest(
   return manifest;
 }
 
+export function createApmFilterBuildManifest({
+  repositoryHead,
+  sourceFileCommit,
+  helperBinary,
+  helperSource,
+  mesonBuild,
+  buildScript,
+  webrtcSourceCommit,
+}) {
+  return {
+    schemaVersion: 1,
+    generatedAtUtc: new Date().toISOString(),
+    repositoryHeadAtBuild: repositoryHead,
+    sourceFileCommit,
+    sourceSha256: digest(helperSource),
+    mesonBuildSha256: digest(mesonBuild),
+    buildScriptSha256: digest(buildScript),
+    binarySha256: digest(helperBinary),
+    webrtcSourceCommit,
+    toolchain: APM_FILTER_TOOLCHAIN,
+  };
+}
+
+export function validateApmFilterBuildManifest(
+  manifest,
+  { helperBinary, helperSource, mesonBuild, buildScript, sourceFileCommit, webrtcSourceCommit },
+) {
+  if (!manifest || manifest.schemaVersion !== 1) {
+    throw new Error('echo helper build manifest is missing or has an unsupported schema');
+  }
+  const expected = {
+    sourceFileCommit,
+    sourceSha256: digest(helperSource),
+    mesonBuildSha256: digest(mesonBuild),
+    buildScriptSha256: digest(buildScript),
+    binarySha256: digest(helperBinary),
+    webrtcSourceCommit,
+    toolchain: APM_FILTER_TOOLCHAIN,
+  };
+  for (const [field, value] of Object.entries(expected)) {
+    if (manifest[field] !== value) {
+      throw new Error(
+        `echo helper build manifest ${field} does not match the current build inputs`,
+      );
+    }
+  }
+  if (!/^[a-f0-9]{40}$/i.test(manifest.repositoryHeadAtBuild ?? '')) {
+    throw new Error('echo helper build manifest has no valid repositoryHeadAtBuild');
+  }
+  return manifest;
+}
+
 function sourceFileCommit(repo) {
   return execFileSync(
     'git',
@@ -458,23 +529,28 @@ function main() {
   const hostedEvidencePath = options['hosted-source-evidence'];
   let hosted = null;
   if (hostedEvidencePath) {
-    if (process.env.GITHUB_ACTIONS !== 'true' ||
-        process.env.GITHUB_JOB !== 'verified-installer-producer' ||
-        process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
-        process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-        process.env.GITHUB_REPOSITORY !== 'raisinbran/scrb' ||
-        !/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? '') ||
-        gitHead(repo) !== process.env.GITHUB_SHA) {
+    if (
+      process.env.GITHUB_ACTIONS !== 'true' ||
+      process.env.GITHUB_JOB !== 'verified-installer-producer' ||
+      process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+      process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+      process.env.GITHUB_REPOSITORY !== 'raisinbran/scrb' ||
+      !/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? '') ||
+      gitHead(repo) !== process.env.GITHUB_SHA
+    ) {
       throw new Error('Hosted-source staging requires an exact trusted producer dispatch');
     }
     hosted = JSON.parse(readFileSync(requiredPath(options, 'hosted-source-evidence'), 'utf8'));
-    if (hosted.schemaVersion !== 1 || hosted.sourceCommit !== process.env.GITHUB_SHA ||
-        hosted.ffmpegArchiveSha256 !== PUBLIC_FFMPEG_ARCHIVE_SHA256 ||
-        hosted.opusArchiveSha256 !== PUBLIC_OPUS_ARCHIVE_SHA256 ||
-        !hosted.runtimeHashes || Object.keys(hosted.runtimeHashes).length !==
-            Object.keys(PINNED_MSVC_RUNTIME_HASHES).length ||
-        !/^[0-9]+$/.test(hosted.runId ?? '') ||
-        hosted.runId !== process.env.GITHUB_RUN_ID) {
+    if (
+      hosted.schemaVersion !== 1 ||
+      hosted.sourceCommit !== process.env.GITHUB_SHA ||
+      hosted.ffmpegArchiveSha256 !== PUBLIC_FFMPEG_ARCHIVE_SHA256 ||
+      hosted.opusArchiveSha256 !== PUBLIC_OPUS_ARCHIVE_SHA256 ||
+      !hosted.runtimeHashes ||
+      Object.keys(hosted.runtimeHashes).length !== Object.keys(PINNED_MSVC_RUNTIME_HASHES).length ||
+      !/^[0-9]+$/.test(hosted.runId ?? '') ||
+      hosted.runId !== process.env.GITHUB_RUN_ID
+    ) {
       throw new Error('Hosted-source build evidence is missing or from another source/run');
     }
     for (const [name, hash] of Object.entries(hosted.runtimeHashes)) {
@@ -492,10 +568,22 @@ function main() {
   const dumpbin = requiredPath(options, 'dumpbin');
   const captureBin = options['capture-bin'] ? requiredPath(options, 'capture-bin') : undefined;
   const includeCapture = Boolean(captureBin);
+  const apmFilterBin = options['apm-filter-bin']
+    ? requiredPath(options, 'apm-filter-bin')
+    : undefined;
+  const includeApmFilter = Boolean(apmFilterBin);
+  if (includeApmFilter && !includeCapture) {
+    throw new Error('--apm-filter-bin requires --capture-bin for the complete slice-3 tool set');
+  }
   const captureSource = path.join(repo, 'native', 'windows-capture');
   const expectedCaptureBin = path.join(captureSource, 'build', 'bin', CAPTURE_TOOL);
   if (includeCapture && path.resolve(captureBin) !== path.resolve(expectedCaptureBin)) {
     throw new Error(`capture helper must be built by this checkout at ${expectedCaptureBin}`);
+  }
+  const apmFilterSource = path.join(repo, 'native', 'apm-filter');
+  const expectedApmFilterBin = path.join(apmFilterSource, 'build', APM_FILTER_TOOL);
+  if (includeApmFilter && path.resolve(apmFilterBin) !== path.resolve(expectedApmFilterBin)) {
+    throw new Error(`echo helper must be built by this checkout at ${expectedApmFilterBin}`);
   }
   const runtimeDirs = options.runtimeDirs ?? [];
   if (runtimeDirs.length === 0 || runtimeDirs.some((directory) => !existsSync(directory))) {
@@ -536,6 +624,7 @@ function main() {
     ]),
   );
   if (includeCapture) toolSources[CAPTURE_TOOL] = captureBin;
+  if (includeApmFilter) toolSources[APM_FILTER_TOOL] = apmFilterBin;
   const sherpaSource = path.join(repo, 'packages', 'transcription', 'native', 'scrb-sherpa.cpp');
   const provenance = {
     operatingSystemBuild: os.release(),
@@ -568,12 +657,16 @@ function main() {
       dllSha256: hosted ? hosted.runtimeHashes : PINNED_MSVC_RUNTIME_HASHES,
       license: 'Microsoft Visual C++ Redistributable',
     },
-    ...(hosted ? { hostedSourceBuild: {
-      sourceCommit: hosted.sourceCommit,
-      runId: hosted.runId,
-      ffmpegArchiveSha256: PUBLIC_FFMPEG_ARCHIVE_SHA256,
-      opusArchiveSha256: PUBLIC_OPUS_ARCHIVE_SHA256,
-    } } : {}),
+    ...(hosted
+      ? {
+          hostedSourceBuild: {
+            sourceCommit: hosted.sourceCommit,
+            runId: hosted.runId,
+            ffmpegArchiveSha256: PUBLIC_FFMPEG_ARCHIVE_SHA256,
+            opusArchiveSha256: PUBLIC_OPUS_ARCHIVE_SHA256,
+          },
+        }
+      : {}),
   };
   let captureProvenance;
   if (includeCapture) {
@@ -627,12 +720,66 @@ function main() {
       runtimePolicy: 'MSVC /MD; required runtime DLLs are staged only by pinned SHA-256',
     };
   }
+  let apmFilterProvenance;
+  if (includeApmFilter) {
+    const helperHeaders = execFileSync(dumpbin, ['/nologo', '/headers', apmFilterBin], {
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const architecture = parseDumpbinArchitecture(helperHeaders);
+    const webrtcSource = path.join(apmFilterSource, 'subprojects', 'webrtc-audio-processing');
+    const webrtcCommit = gitHead(webrtcSource);
+    const wrap = readFileSync(
+      path.join(apmFilterSource, 'subprojects', 'webrtc-audio-processing.wrap'),
+      'utf8',
+    );
+    const pinnedWebrtcCommit = wrap.match(/^revision\s*=\s*([a-f0-9]{40})$/im)?.[1];
+    if (architecture !== 'x64' || !pinnedWebrtcCommit || webrtcCommit !== pinnedWebrtcCommit) {
+      throw new Error('echo helper must be x64 and built from the pinned WebRTC source revision');
+    }
+    const apmManifestPath = path.join(apmFilterSource, 'build', 'apm-filter-build-manifest.json');
+    if (!existsSync(apmManifestPath)) {
+      throw new Error(`echo helper build manifest is missing: ${apmManifestPath}`);
+    }
+    const apmManifest = validateApmFilterBuildManifest(
+      JSON.parse(readFileSync(apmManifestPath, 'utf8')),
+      {
+        helperBinary: apmFilterBin,
+        helperSource: path.join(apmFilterSource, 'apm_filter.cpp'),
+        mesonBuild: path.join(apmFilterSource, 'meson.build'),
+        buildScript: path.join(apmFilterSource, 'build.cmd'),
+        sourceFileCommit: execFileSync(
+          'git',
+          ['-C', repo, 'log', '-1', '--format=%H', '--', 'native/apm-filter/apm_filter.cpp'],
+          { encoding: 'utf8' },
+        ).trim(),
+        webrtcSourceCommit: webrtcCommit,
+      },
+    );
+    apmFilterProvenance = {
+      architecture,
+      repositoryHeadAtBuild: apmManifest.repositoryHeadAtBuild,
+      sourceFileCommit: apmManifest.sourceFileCommit,
+      sourceSha256: apmManifest.sourceSha256,
+      mesonBuildSha256: apmManifest.mesonBuildSha256,
+      buildScriptSha256: apmManifest.buildScriptSha256,
+      binarySha256: apmManifest.binarySha256,
+      webrtcSourceCommit: apmManifest.webrtcSourceCommit,
+      buildManifestSha256: digest(apmManifestPath),
+      toolchain: apmManifest.toolchain,
+      runtimePolicy: 'Static WebRTC and Abseil; MSVC /MD runtime DLLs staged by pinned SHA-256',
+      license: 'BSD-3-Clause',
+    };
+  }
 
   const audit = stageWindowsTools({
     outputDir: out,
     toolSources,
     includeCapture,
     captureProvenance,
+    includeApmFilter,
+    apmFilterProvenance,
     sourceDirectories: [
       ...runtimeDirs,
       sherpaLib,
@@ -640,6 +787,7 @@ function main() {
       ffmpegBin,
       sherpaBin,
       ...(includeCapture ? [path.dirname(captureBin)] : []),
+      ...(includeApmFilter ? [path.dirname(apmFilterBin)] : []),
     ],
     system32Path,
     inspectDependencies: dumpbinInspector(dumpbin),
@@ -651,7 +799,7 @@ function main() {
     licensesDirectory: path.join(repo, 'packages', 'transcription', 'licenses', 'windows'),
   });
   process.stdout.write(
-    `Staged ${REQUIRED_TOOLS.length + Number(includeCapture)} tools and ${audit.files.length - REQUIRED_TOOLS.length - Number(includeCapture)} DLLs in ${out}; six known-tool smoke checks passed with PATH limited to ${system32Path}${includeCapture ? '; capture helper dependencies were audited without executing the helper' : ''}.\n`,
+    `Staged ${REQUIRED_TOOLS.length + Number(includeCapture) + Number(includeApmFilter)} tools and ${audit.files.length - REQUIRED_TOOLS.length - Number(includeCapture) - Number(includeApmFilter)} DLLs in ${out}; six known-tool smoke checks passed with PATH limited to ${system32Path}${includeCapture ? '; capture helper dependencies were audited without executing the helper' : ''}${includeApmFilter ? ' and echo helper dependencies were audited without executing the helper' : ''}.\n`,
   );
 }
 

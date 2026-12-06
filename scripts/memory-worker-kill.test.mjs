@@ -132,19 +132,36 @@ describe.skipIf(process.platform !== 'win32')('watch and verify (invented app)',
   });
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  // Windows process listings can take seconds on a loaded runner, so wait for the watcher's own log line
-  // instead of a fixed delay.
-  const waitForLog = async (out, text, ms = 25000) => {
+  // Windows process listings can take seconds on a loaded runner, so every step waits for the
+  // watcher's own evidence instead of a fixed delay, and a step that never happens fails there with
+  // the log, not later as a null summary field.
+  const waitUntil = async (out, what, ready, ms = 40000) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       try {
-        if (readFileSync(join(out, 'events.log'), 'utf8').includes(text)) return;
+        if (ready()) return;
       } catch {
-        // log not created yet
+        // file not created yet
       }
       await sleep(250);
     }
+    let log = '';
+    try {
+      log = readFileSync(join(out, 'events.log'), 'utf8');
+    } catch {
+      // no log
+    }
+    throw new Error(`Timed out waiting for ${what}. events.log:\n${log}`);
   };
+  const waitForLog = (out, text, ms) =>
+    waitUntil(out, `"${text}"`, () => readFileSync(join(out, 'events.log'), 'utf8').includes(text), ms);
+  // The watcher has listed processes and found the live worker (last samples.csv row names its pid).
+  // A KILL file written before this is refused, and a refused KILL is not retried.
+  const waitForWorkerSeen = (out) =>
+    waitUntil(out, 'a watcher sample that names the live worker', () => {
+      const rows = readFileSync(join(out, 'samples.csv'), 'utf8').trim().split('\n');
+      return rows.length > 1 && (rows.at(-1).split(',')[4] ?? '') !== '';
+    });
   const track = (folder, t, n, bytes) => {
     mkdirSync(join(folder, 'audio', t), { recursive: true });
     for (let i = 0; i < n; i += 1)
@@ -193,9 +210,10 @@ describe.skipIf(process.platform !== 'win32')('watch and verify (invented app)',
     );
     let stdout = '';
     watcher.stdout.on('data', (d) => (stdout += d));
-    await waitForLog(out, 'watch start', 10000);
-    await sleep(3000);
+    await waitForLog(out, 'watch start');
+    await waitForWorkerSeen(out);
     writeFileSync(join(out, 'KILL'), '');
+    await waitForLog(out, 'KILLED live worker');
     await waitForLog(out, 'live worker running again');
     writeFileSync(join(out, 'STOP'), '');
     await new Promise((r) => watcher.on('exit', r));
@@ -278,9 +296,10 @@ describe.skipIf(process.platform !== 'win32')('watch and verify (invented app)',
     );
     let stdout = '';
     watcher.stdout.on('data', (d) => (stdout += d));
-    await sleep(3000);
+    await waitForLog(out, 'watch start');
+    await waitForWorkerSeen(out);
     writeFileSync(join(out, 'KILL'), '');
-    await sleep(3000);
+    await waitForLog(out, 'KILL refused');
     writeFileSync(join(out, 'STOP'), '');
     await new Promise((r) => watcher.on('exit', r));
     const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));

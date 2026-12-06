@@ -349,6 +349,12 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     run: (b) => b.arm('modelsMissing'),
   },
   {
+    id: 'library-recovery',
+    group: 'Setup',
+    label: 'Moved library not found (then reload)',
+    run: (b) => b.arm('libraryRecovery'),
+  },
+  {
     id: 'download-offline',
     group: 'Setup',
     label: 'Next model download: offline',

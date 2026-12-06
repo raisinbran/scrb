@@ -225,6 +225,7 @@ export class ImportCoordinator {
       const from = join(staging, 'audio', 'meeting');
       await cp(from, target, { recursive: true });
       if (abort.signal.aborted) throw new Error('cancelled');
+      await library.applyFinalPass(meetingId, toModelReplacement(result.transcript));
       await saveFinalVoices(
         library,
         meetingId,
@@ -232,7 +233,6 @@ export class ImportCoordinator {
         modelPath,
         this.deps.fingerprint,
       );
-      await library.applyFinalPass(meetingId, toModelReplacement(result.transcript));
       if (abort.signal.aborted) throw new Error('cancelled');
       await library.updateMeeting(meetingId, { status: 'ready' });
       coreCommitted = true;

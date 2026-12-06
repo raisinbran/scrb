@@ -138,7 +138,30 @@ export interface CorrectionInput {
   wordIds: string[];
   replacement: string;
   remember?: boolean;
+  /** Also corrects every other identical run of words on the same track, in the same undo step. */
+  applyToAll?: boolean;
   now?: string;
+}
+
+/** Runs of words spelled exactly like the selection, outside it and outside every correction. */
+function identicalRuns(transcript: TranscriptFile, wordIds: string[]): string[][] {
+  const owner = transcript.segments.find((s) => s.words.some((w) => w.id === wordIds[0]));
+  if (owner === undefined) return [];
+  const words = trackWords(transcript.segments, owner.track);
+  const start = words.findIndex((placed) => placed.word.id === wordIds[0]);
+  const target = words.slice(start, start + wordIds.length).map((placed) => placed.word.text);
+  const blocked = frozenWordIds(transcript);
+  for (const id of wordIds) blocked.add(id);
+  const runs: string[][] = [];
+  for (let i = 0; i + target.length <= words.length; i++) {
+    const run = words.slice(i, i + target.length);
+    if (run.some((placed, k) => placed.word.text !== target[k] || blocked.has(placed.word.id))) {
+      continue;
+    }
+    runs.push(run.map((placed) => placed.word.id));
+    i += target.length - 1;
+  }
+  return runs;
 }
 
 /**
@@ -147,6 +170,30 @@ export interface CorrectionInput {
  * two texts could not both win.
  */
 export function applyCorrection(
+  transcript: TranscriptFile,
+  input: CorrectionInput,
+): { transcript: TranscriptFile; correction: Correction } {
+  const primary = applyOneCorrection(transcript, input);
+  if (input.applyToAll !== true) return primary;
+  const runs = identicalRuns(transcript, input.wordIds);
+  if (runs.length === 0) return primary;
+  const first = primary.transcript.undoStack.at(-1) as HistoryEntry;
+  const merged: HistoryEntry = { ...first, corrections: [...first.corrections] };
+  let current = primary.transcript;
+  for (const wordIds of runs) {
+    current = applyOneCorrection(current, { ...input, wordIds, applyToAll: false }).transcript;
+    const entry = current.undoStack.at(-1) as HistoryEntry;
+    merged.corrections.push(...entry.corrections);
+    current = { ...current, undoStack: current.undoStack.slice(0, -1) };
+  }
+  const base = current.undoStack.slice(0, -1);
+  return {
+    transcript: { ...current, undoStack: [...base, merged] },
+    correction: primary.correction,
+  };
+}
+
+function applyOneCorrection(
   transcript: TranscriptFile,
   input: CorrectionInput,
 ): { transcript: TranscriptFile; correction: Correction } {

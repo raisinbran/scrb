@@ -152,6 +152,30 @@ describe('PlaybackEngine', () => {
     expect(meeting.currentTime).toBe(1);
   });
 
+  it('leaves a track that lags a little at double speed alone, so no seek clicks', async () => {
+    const t = setup();
+    await t.engine.seek(0);
+    await t.settle();
+    t.engine.setRate(2);
+    const [microphone] = t.audios as [FakeAudio];
+    await t.advance(1000);
+    microphone.currentTime = 1.95;
+    await t.advance(50);
+    expect(microphone.currentTime).toBe(1.95);
+  });
+
+  it('keeps the base tolerance below normal speed', async () => {
+    const t = setup();
+    await t.engine.seek(0);
+    await t.settle();
+    t.engine.setRate(0.5);
+    const [microphone] = t.audios as [FakeAudio];
+    await t.advance(1000);
+    microphone.currentTime = 0.43;
+    await t.advance(50);
+    expect(microphone.currentTime).toBe(0.43);
+  });
+
   it('waits out no gap: a backend jump starts the next audio at original time', async () => {
     const t = setup();
     await t.engine.seek(4000);

@@ -16,6 +16,11 @@ const SETTINGS_CALLS: ReadonlySet<CallName> = new Set(['getSettings', 'updateSet
 const REAL_CALLS: ReadonlySet<CallName> = new Set([
   ...SETTINGS_CALLS,
   'getSetupStatus',
+  // The blocked start's recovery is the real app's state; the mock only stands in for tests.
+  'getLibraryRecovery',
+  // The real picker copies, verifies and repoints the library; the mock would only rename a path.
+  'pickStorageLocation',
+  'resolveLibraryRecovery',
   // The packaged app downloads its models for real; the mock would only pretend.
   'startModelDownload',
   'cancelModelDownload',
@@ -225,7 +230,12 @@ export function createHybridBackend(
         return await callReal(name, request);
       } catch (error) {
         // The library did not open; the main process has told the user.
-        if (error instanceof ContractError && error.code === 'notImplemented') {
+        // A library move must never pretend to succeed on the mock: surface the real refusal.
+        if (
+          error instanceof ContractError &&
+          error.code === 'notImplemented' &&
+          name !== 'pickStorageLocation'
+        ) {
           return callMock(name, request);
         }
         // Blocked: the idle snapshot comes from the mock; recording itself stays refused.

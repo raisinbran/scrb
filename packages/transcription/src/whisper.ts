@@ -99,7 +99,86 @@ export function parseWords(json: string): WhisperWord[] {
   return words;
 }
 
+/**
+ * Without text context the model sometimes writes a whole track in one flat style: no sentence
+ * endings and almost no capitals (measured: 0 to 6 sentence ends per 1000 words, against 21 to
+ * 130 in every normal track).  The same audio can come out either way when only the device
+ * (graphics card or processor) differs.
+ */
+const FLAT_MIN_WORDS = 200;
+const FLAT_MAX_ENDS_PER_WORD = 0.01;
+const SENTENCE_END = /[.?!]["')\]]*$/;
+
+/**
+ * A neutral punctuated line used only to re-decode a flat track.  It names no vocabulary and is
+ * not used for tracks that came out normally, because carrying text context cost accuracy in
+ * a measured sample (AMI, 10 minutes: word error 24.4% to 27.8%).
+ */
+export const STYLE_PROMPT = "Hello, everyone. Thanks for joining the meeting. Let's get started.";
+
+const sentenceEnds = (words: WhisperWord[]): number =>
+  words.reduce((n, w) => n + (SENTENCE_END.test(w.text) ? 1 : 0), 0);
+
+/** Whisper's default is English, so an unset language counts. */
+export const isEnglish = (language: string | undefined): boolean =>
+  language === undefined || /^en([-_]|$)/i.test(language);
+
+export function isFlat(words: WhisperWord[]): boolean {
+  return (
+    words.length >= FLAT_MIN_WORDS && sentenceEnds(words) / words.length < FLAT_MAX_ENDS_PER_WORD
+  );
+}
+
+/**
+ * Runs `decode`, and when a decode comes out flat, runs it once more with the style prompt and
+ * keeps whichever result has more sentence endings.  `mayRetry` is false when the caller already
+ * passes a hint, or the language is not English (the prompt is English).  A failed retry keeps the
+ * first result; a caller abort still stops everything.
+ */
+export async function decodeWithoutFlatStyle(
+  decode: (prompt?: string) => Promise<WhisperWord[]>,
+  mayRetry: boolean,
+  signal?: AbortSignal,
+): Promise<WhisperWord[]> {
+  const first = await decode();
+  if (!mayRetry || !isFlat(first)) return first;
+  let second: WhisperWord[];
+  try {
+    second = await decode(STYLE_PROMPT);
+  } catch (failure) {
+    if (signal?.aborted) throw failure;
+    return first;
+  }
+  return sentenceEnds(second) > sentenceEnds(first) ? second : first;
+}
+
 export async function transcribeWholeFile(
+  tools: ToolPaths,
+  wavPath: string,
+  workDir: string,
+  options: WholeFileOptions,
+): Promise<WhisperWord[]> {
+  let top = 0;
+  // A second decode restarts at zero; the caller only ever sees progress move forward.
+  const onFraction = (f: number): void => {
+    if (f > top) {
+      top = f;
+      options.onFraction?.(f);
+    }
+  };
+  return decodeWithoutFlatStyle(
+    (prompt) =>
+      decodeOnce(tools, wavPath, workDir, {
+        ...options,
+        onFraction,
+        ...(prompt ? { prompt } : {}),
+      }),
+    !options.prompt && isEnglish(options.language),
+    options.signal,
+  );
+}
+
+async function decodeOnce(
   tools: ToolPaths,
   wavPath: string,
   workDir: string,

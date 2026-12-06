@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   generateFacts,
@@ -14,6 +13,8 @@ import {
 } from './agenda.js';
 import { loadAmiAgenda } from './agenda-ami.js';
 import {
+  assertOutsideGit,
+  safeWriteFile,
   checkTextOptIn,
   decisionDiag,
   diagnose,
@@ -137,12 +138,58 @@ function line(name: string, s: AgendaScore, extra: object): object {
   };
 }
 
+/**
+ * Safe bucket for a model-provided citation: never the content, because a malformed citation can hold
+ * copied speech. Well-formed line references keep their shape with digits masked.
+ */
+export function citeShape(c: unknown): string {
+  if (typeof c === 'string') {
+    const masked = c.replace(/\d+/g, 'N');
+    return /^L?N(?:-L?N)?$/.test(masked) ? `"${masked}"` : 'string-other';
+  }
+  if (c === undefined) return 'missing';
+  if (c === null) return 'null';
+  return Array.isArray(c) ? 'array' : typeof c;
+}
+
+/** Stdout dump row. Text and cited span are included only for invented meetings; real or public ones carry counts only. */
+export function dumpEntry(
+  seed: string,
+  cause: unknown,
+  f: GenFact,
+  lines: readonly { text: string }[],
+): object {
+  const text = seed.startsWith('synth-');
+  return {
+    seed,
+    cause,
+    kind: f.kind,
+    topic: f.topic,
+    text: text ? f.text : null,
+    cite: f.cite,
+    span:
+      text && f.cite
+        ? lines
+            .slice(f.cite.from - 1, f.cite.to)
+            .map((l) => l.text)
+            .join(' | ')
+        : null,
+  };
+}
+
 async function main(): Promise<void> {
   const url = arg('url') ?? 'http://127.0.0.1:8089';
   const seeds = (arg('seeds') ?? '1,2,3').split(',').map(Number);
   const out = arg('out');
   const mode = arg('mode') ?? 'single';
-  const inner = httpBackend(url, arg('model-label') ?? 'qwen2.5-7b-instruct-q4_k_m');
+  const maxTokens = arg('max-tokens') ? Number(arg('max-tokens')) : undefined;
+  const inner = httpBackend(url, arg('model-label') ?? 'qwen2.5-7b-instruct-q4_k_m', {
+    ...(maxTokens ? { maxTokens } : {}),
+    // A thinking model (Qwen3.5) otherwise spends its whole reply budget reasoning (incident A-1530).
+    ...(process.argv.includes('--no-think')
+      ? { extraBody: { chat_template_kwargs: { enable_thinking: false } } }
+      : {}),
+  });
   const raws: { agenda: boolean; text: string; total: number }[] = [];
   let totalLines = 0;
   const backend: Backend = {
@@ -170,6 +217,8 @@ async function main(): Promise<void> {
   const amiIds = (arg('ami-ids') ?? '').split(',').filter(Boolean);
   const textFlag = process.argv.includes('--synthetic-text');
   if (textFlag) checkTextOptIn({ amiIds, out });
+  // Any result file can carry claim text (two-pass texts, invented-meeting dumps), so validate the destination before any write.
+  if (out) assertOutsideGit(out);
   const peak = { serverMiB: 0, gpuMiB: 0 };
   const timer = setInterval(() => {
     const s = sample();
@@ -178,6 +227,12 @@ async function main(): Promise<void> {
   }, 5000);
   const rows: object[] = [];
   const dump: object[] = [];
+  /**
+   * Kept facts with text, for independent review. Written to --out only, and only when --out is outside a
+   * git checkout; stdout drops every `texts` key. The older `dump` array prints to stdout but carries text only
+   * for invented meetings (see dumpEntry).
+   */
+  const texts: object[] = [];
   const t0 = Date.now();
   const todo: { label: string; m: AgendaMeeting }[] = [
     ...(arg('seeds') === 'none' ? [] : seeds).map((seed) => ({
@@ -203,9 +258,12 @@ async function main(): Promise<void> {
     const secA = (Date.now() - t) / 1000;
     t = Date.now();
     const g =
-      mode === 'twopass' ? await generateTwoPass(m, backend) : await generateFacts(m, backend);
+      mode === 'twopass'
+        ? await generateTwoPass(m, backend, { hygiene: process.argv.includes('--hygiene') })
+        : await generateFacts(m, backend);
     const tp = mode === 'twopass' ? (g as TwoPassResult) : null;
-    const diag = tp && m.facts[0]?.line ? diagnose(m, tp) : null;
+    const hasEvidence = m.facts.some((fact) => fact.line || fact.evidenceLines?.length);
+    const diag = tp && hasEvidence ? diagnose(m, tp) : null;
     const secG = (Date.now() - t) / 1000;
     const aVerdicts = a.facts.map((f) => verify(f, items, m.lines));
     const meta = { seed, lines: m.lines.length, words, refFacts: m.facts.length };
@@ -214,27 +272,25 @@ async function main(): Promise<void> {
     const gStrict = await scoreAgenda(m, g.facts, g.verdicts, embed, opt);
     const gLoose = await scoreAgenda(m, g.facts, g.verdicts, embed, { ...opt, kindStrict: false });
     const decDiag =
-      tp && m.facts[0]?.line
+      tp && hasEvidence
         ? await decisionDiag(m, tp, g.verdicts, gStrict.pair, embed, tau, {
             withText: textAllowedFor(textFlag, seed),
           })
         : null;
     g.facts.forEach((f, i) => {
       if (g.why[i] === 'ok') return;
-      dump.push({
-        seed,
-        cause: g.why[i],
-        kind: f.kind,
-        topic: f.topic,
-        text: f.text,
-        cite: f.cite,
-        span: f.cite
-          ? m.lines
-              .slice(f.cite.from - 1, f.cite.to)
-              .map((l) => l.text)
-              .join(' | ')
-          : null,
-      });
+      dump.push(dumpEntry(seed, g.why[i], f, m.lines));
+    });
+    g.facts.forEach((f, i) => {
+      if (tp && f.cite)
+        texts.push({
+          seed,
+          kind: f.kind,
+          verdict: g.verdicts[i],
+          cite: f.cite,
+          claim: f.text,
+          evidence: m.lines.slice(f.cite.from - 1, f.cite.to).map((l) => l.text),
+        });
     });
     const modelOnly = g.verdicts.map((v, i) => (g.facts[i]!.resolved ? ('badCite' as const) : v));
     const gModel = await scoreAgenda(m, g.facts, modelOnly, embed, opt);
@@ -263,6 +319,9 @@ async function main(): Promise<void> {
         decDiag,
         nCandidates: tp?.candidates.length,
         dropped: tp?.dropped,
+        groundingDropped: tp?.groundingDropped,
+        hygieneDropped: tp?.hygieneDropped,
+        hygieneRewritten: tp?.hygieneRewritten,
         other: tp?.other,
         unanswered: tp?.unanswered,
         errors: tp?.errors.length,
@@ -277,8 +336,7 @@ async function main(): Promise<void> {
       }),
     );
     if (out) {
-      mkdirSync(dirname(resolve(out)), { recursive: true });
-      writeFileSync(out, JSON.stringify({ partial: true, rows }, null, 2));
+      safeWriteFile(out, JSON.stringify({ partial: true, rows }, null, 2));
     }
   }
   clearInterval(timer);
@@ -300,20 +358,13 @@ async function main(): Promise<void> {
     }
     for (const f of facts) {
       const c = f.cite;
-      const shape =
-        typeof c === 'string'
-          ? `"${c.replace(/\d+/g, 'N')}"`
-          : c === undefined
-            ? 'missing'
-            : Array.isArray(c)
-              ? 'array'
-              : typeof c;
+      const shape = citeShape(c);
       const bucket = (citeStats[r.agenda ? 'agenda' : 'taskA'] ??= {});
       const e = (bucket[shape] ??= { count: 0, parsed: 0 });
       e.count += 1;
       if (parseLines(c, r.total)) e.parsed += 1;
       else if (rejected.length < 40)
-        rejected.push(`${r.agenda ? 'agenda' : 'taskA'} ${JSON.stringify(c)} of ${r.total}`);
+        rejected.push(`${r.agenda ? 'agenda' : 'taskA'} ${shape} of ${r.total}`);
     }
   }
   const result = {
@@ -328,13 +379,14 @@ async function main(): Promise<void> {
     citeStats,
     rejected,
     dump,
+    texts: out ? texts : [],
     rows,
   };
-  // Text diagnostics go to the --out file only, never to stdout.
+  // Claim and evidence text goes to the --out file only, never to stdout, and only outside a git checkout.
+  if (texts.length > 0 && out) assertOutsideGit(out);
   console.log(JSON.stringify(result, (k, v: unknown) => (k === 'texts' ? undefined : v), 2));
   if (out) {
-    mkdirSync(dirname(resolve(out)), { recursive: true });
-    writeFileSync(out, JSON.stringify(result, null, 2));
+    safeWriteFile(out, JSON.stringify(result, null, 2));
   }
 }
 

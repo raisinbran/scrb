@@ -40,6 +40,14 @@ jobs:
           & .\native\windows-capture\build\bin\LivePcmTests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Live PCM feed tests failed' }
 
+  strip-attribution-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the attribution cleanup script
+        run: python3 -I -W error::ResourceWarning -m unittest discover -s tools -p 'test_strip_attribution.py' -v
+
   check:
     strategy:
       fail-fast: false
@@ -54,6 +62,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Put temporary files on the runner's fast disk (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        # The default temp folder is on the slow C: disk: measured here, a SQLite commit takes 17-32 ms
+        # there against 1.4 ms on D:. Tests that open libraries then took 8-60 s per file and timed
+        # out at 30 s. RUNNER_TEMP is on D:.
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: npm ci
       - name: Cache the import decoder
         id: decoder-cache

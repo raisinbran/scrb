@@ -28,7 +28,8 @@ function fixture(slice = 2) {
   mkdirSync(licensesDir, { recursive: true });
   mkdirSync(packagedDir, { recursive: true });
 
-  const packageTools = slice === 3 ? [...tools, 'scrb-capture.exe'] : tools;
+  const packageTools = slice >= 3 ? [...tools, 'scrb-capture.exe'] : tools;
+  if (slice === 4) packageTools.push('scrb-apm-filter.exe');
   const entries = [...packageTools, 'msvcp140.dll'].map((name) => {
     const bytes = `fixture:${name}`;
     writeFileSync(path.join(stagingDir, name), bytes);
@@ -43,7 +44,7 @@ function fixture(slice = 2) {
       stagedFiles: entries,
       licenseFiles,
       sources:
-        slice === 3
+        slice >= 3
           ? {
               capture: {
                 architecture: 'x64',
@@ -59,6 +60,23 @@ function fixture(slice = 2) {
     }),
   );
   writeFileSync(path.join(stagingDir, 'DEPENDENCY-AUDIT.json'), JSON.stringify({ files: entries }));
+  if (slice === 4) {
+    const provenancePath = path.join(stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(provenancePath, 'utf8'));
+    const helperHash = entries.find((entry) => entry.name === 'scrb-apm-filter.exe').sha256;
+    provenance.sources.apmFilter = {
+      architecture: 'x64',
+      repositoryHeadAtBuild: '1'.repeat(40),
+      sourceFileCommit: '2'.repeat(40),
+      sourceSha256: '3'.repeat(64),
+      mesonBuildSha256: '4'.repeat(64),
+      buildScriptSha256: '5'.repeat(64),
+      binarySha256: helperHash,
+      webrtcSourceCommit: '6'.repeat(40),
+      runtimePolicy: 'MSVC /MD',
+    };
+    writeFileSync(provenancePath, JSON.stringify(provenance));
+  }
   cpSync(stagingDir, packagedDir, { recursive: true });
   return { stagingDir, packagedDir };
 }
@@ -118,6 +136,54 @@ describe('verify-win-package', () => {
       dllCount: 1,
       licenseFileCount: 2,
     });
+  });
+
+  it('accepts an eight-tool echo package with source and binary provenance', () => {
+    const config = fixture(4);
+    expect(verifyWindowsPackage({ ...config, slice: 4 })).toEqual({
+      executableCount: 8,
+      dllCount: 1,
+      licenseFileCount: 2,
+    });
+  });
+
+  it('rejects an echo helper whose staged binary hash differs from source provenance', () => {
+    const config = fixture(4);
+    const provenancePath = path.join(config.stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(provenancePath, 'utf8'));
+    provenance.sources.apmFilter.binarySha256 = 'f'.repeat(64);
+    const changed = JSON.stringify(provenance);
+    writeFileSync(provenancePath, changed);
+    writeFileSync(path.join(config.packagedDir, 'PROVENANCE.json'), changed);
+    expect(() => verifyWindowsPackage({ ...config, slice: 4 })).toThrow(
+      /echo helper binary hash does not match/,
+    );
+  });
+
+  it('rejects a slice-4 package without capture helper provenance', () => {
+    const config = fixture(4);
+    const stagedPath = path.join(config.stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(stagedPath, 'utf8'));
+    delete provenance.sources.capture;
+    const changed = JSON.stringify(provenance);
+    writeFileSync(stagedPath, changed);
+    writeFileSync(path.join(config.packagedDir, 'PROVENANCE.json'), changed);
+    expect(() => verifyWindowsPackage({ ...config, slice: 4 })).toThrow(
+      /capture helper provenance is missing/,
+    );
+  });
+
+  it('rejects a slice-4 package with invalid capture helper provenance', () => {
+    const config = fixture(4);
+    const stagedPath = path.join(config.stagingDir, 'PROVENANCE.json');
+    const provenance = JSON.parse(readFileSync(stagedPath, 'utf8'));
+    provenance.sources.capture.opusLibrarySha256 = 'not-a-hash';
+    const changed = JSON.stringify(provenance);
+    writeFileSync(stagedPath, changed);
+    writeFileSync(path.join(config.packagedDir, 'PROVENANCE.json'), changed);
+    expect(() => verifyWindowsPackage({ ...config, slice: 4 })).toThrow(
+      /capture helper provenance is missing/,
+    );
   });
 
   it('rejects a slice-3 package without source-compatible helper provenance', () => {

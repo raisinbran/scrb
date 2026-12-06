@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   RecordingSession,
+  type DecodeRecoveryChunk,
   lateStartNsFor,
+  scanDigitalSilenceBatch,
   sealAudio,
   type FinalPassQueue,
   type SessionEnd,
 } from '@scrb/app-core';
 import { ProcessAdapter, type Track } from '@scrb/capture';
+import { decodeChunk, toolsIn } from '@scrb/transcription';
 import {
   ContractError,
   type BackendEvents,
@@ -36,8 +40,19 @@ const IDLE: RecordingState = {
   privacyBannerRequired: false,
 };
 
-const trackMissingMessage = (track: Track): string => `The ${track} track is not recording.`;
-const streamDeadMessage = (track: Track): string => `The ${track} track stopped. Reconnecting.`;
+const trackMissingMessage = (track: Track): string =>
+  track === 'microphone'
+    ? 'No microphone audio is being captured.'
+    : 'No meeting audio is being captured.';
+const streamDeadMessage = (track: Track): string =>
+  `${track === 'microphone' ? 'Microphone' : 'Meeting'} audio stopped. Reconnecting.`;
+
+function recoveryDecoder(helper: string): DecodeRecoveryChunk | null {
+  const ffmpeg = join(dirname(helper), process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  return existsSync(ffmpeg)
+    ? (path, signal) => decodeChunk(toolsIn(dirname(helper)), path, signal)
+    : null;
+}
 
 function lockHeld(helper: string, lock: string): boolean {
   return spawnSync(helper, ['check-lock', lock]).status === 3;
@@ -91,6 +106,11 @@ export class RecordingController {
   private deadStreams = new Set<Track>();
   private blockedTracks = new Set<Track>();
   private live: LiveCaptureSession | null = null;
+  private readonly silenceQueue: string[] = [];
+  private readonly silenceScheduled = new Set<string>();
+  private activeSilenceScan: AbortController | null = null;
+  private silenceScan: Promise<void> | null = null;
+  private shuttingDown = false;
 
   constructor(
     private readonly library: Library,
@@ -103,12 +123,58 @@ export class RecordingController {
     private readonly liveSetup: LiveSetup | null | (() => LiveSetup | null) = null,
     private readonly beforeCaptureStart: () => Promise<void> = async () => undefined,
     private readonly echoCancellation: () => boolean = () => false,
+    private readonly buildVoiceProfiles: () => boolean = () => true,
   ) {
     this.micCheck = new MicCheckController(
       helper,
       emit,
       () => this.session !== null || this.starting || this.finishing !== null,
     );
+    this.resumeSilenceScans();
+  }
+
+  /** Starts resumable saved-sample scans after quick metadata recovery has finished. */
+  private resumeSilenceScans(): void {
+    for (const meeting of this.library.listMeetings()) {
+      if (meeting.status !== 'recording')
+        this.queueSilenceScan(this.library.meetingPaths(meeting.id).audio);
+    }
+  }
+
+  private queueSilenceScan(audio: string): void {
+    if (this.shuttingDown || this.silenceScheduled.has(audio)) return;
+    this.silenceScheduled.add(audio);
+    this.silenceQueue.push(audio);
+    this.ensureSilenceScansRunning();
+  }
+
+  private ensureSilenceScansRunning(): void {
+    if (this.silenceScan !== null || this.shuttingDown) return;
+    this.silenceScan = this.runSilenceScans().finally(() => {
+      this.silenceScan = null;
+      if (this.silenceQueue.length > 0) this.ensureSilenceScansRunning();
+    });
+  }
+
+  private async runSilenceScans(): Promise<void> {
+    while (!this.shuttingDown && this.silenceQueue.length > 0) {
+      const audio = this.silenceQueue.shift();
+      if (!audio) continue;
+      const abort = new AbortController();
+      this.activeSilenceScan = abort;
+      let status: Awaited<ReturnType<typeof scanDigitalSilenceBatch>> = 'pending';
+      try {
+        while (status === 'pending' && !abort.signal.aborted) {
+          status = await scanDigitalSilenceBatch(audio, recoveryDecoder(this.helper), abort.signal);
+          if (status === 'pending') await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      } catch (error) {
+        this.library.logger.log('warn', 'digital-silence-scan-failed', errorFields(error));
+      } finally {
+        this.activeSilenceScan = null;
+        this.silenceScheduled.delete(audio);
+      }
+    }
   }
 
   private update(patch: Partial<RecordingState>, atNs: number | null = null): void {
@@ -181,8 +247,8 @@ export class RecordingController {
         track,
         message:
           track === 'microphone'
-            ? 'The microphone is sending no sound. Check that it is not muted and that microphone access is on in System Settings.'
-            : 'Meeting audio access is off. Turn it back on in System Settings.',
+            ? "Microphone access was lost. Check your operating system's microphone privacy settings."
+            : "Meeting audio access was lost. Check your operating system's audio capture permissions.",
       },
       'warning',
     );
@@ -221,6 +287,7 @@ export class RecordingController {
       status: transcribe ? 'finalPassRunning' : clean ? 'ready' : 'recovered',
       durationMs: Math.round(sealed.endNs / 1e6),
     });
+    this.queueSilenceScan(audio);
     if (end === 'pauseFailed') {
       this.warn(
         {
@@ -266,6 +333,7 @@ export class RecordingController {
       title: title ?? 'Meeting',
       source: 'recorded',
       status: 'recording',
+      buildVoiceProfiles: this.buildVoiceProfiles(),
     });
     this.health = { level: 'ok', warnings: [], diskFreeBytes: 0 };
     this.writeErrors.clear();
@@ -312,18 +380,9 @@ export class RecordingController {
           });
         }
         adapter.onEvent((event) => {
+          // The activity-only meetingSilent event has no samples to verify digital silence.
           if (event.type === 'meter') {
             this.emit('levelMeter', { micDb: event.micDb, meetingDb: event.meetingDb });
-          } else if (event.type === 'meetingSilent') {
-            this.warn(
-              {
-                kind: 'audioMissing',
-                track: 'meeting',
-                message:
-                  'The meeting app is playing sound but the meeting track is silent. Stop, then pick Whole computer audio.',
-              },
-              'warning',
-            );
           } else if (event.type === 'writeError') {
             this.writeError(event.track);
           } else if (event.type === 'streamDead' || event.type === 'serviceRestarted') {
@@ -401,6 +460,7 @@ export class RecordingController {
       status: sealed.outcome,
       durationMs: Math.round(sealed.endNs / 1e6),
     });
+    this.queueSilenceScan(audio);
   }
 
   /**
@@ -455,7 +515,7 @@ export class RecordingController {
         {
           kind: 'deviceChanged',
           track: micChanged ? 'microphone' : 'meeting',
-          message: `Switched the ${what}. About a second of audio may be missing.`,
+          message: `Switched the ${what}. Up to a second of audio may be missing.`,
         },
         this.health?.level ?? 'ok',
       );
@@ -499,9 +559,14 @@ export class RecordingController {
 
   /** Quitting mid-recording stops it cleanly rather than leaving it to recovery. */
   async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.silenceQueue.length = 0;
+    this.silenceScheduled.clear();
+    this.activeSilenceScan?.abort();
     this.micCheck.stop('stopped');
     await this.session?.stop();
     await this.finishing;
+    await this.silenceScan;
     await this.live?.stop();
     this.live = null;
   }

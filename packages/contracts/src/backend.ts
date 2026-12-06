@@ -53,6 +53,8 @@ import type {
   RecordingState,
   SearchResult,
   SettingsPatch,
+  LibraryRecovery,
+  LibraryRecoveryAction,
   SetupStatus,
   SourceSelection,
   SpeakerId,
@@ -124,7 +126,14 @@ export interface BackendCalls {
   };
   getUndoState: { request: { meetingId: MeetingId }; response: UndoState };
   applyCorrection: {
-    request: { meetingId: MeetingId; range: WordRange; text: string; remember: boolean };
+    request: {
+      meetingId: MeetingId;
+      range: WordRange;
+      text: string;
+      remember: boolean;
+      /** Also corrects every other identical wording in this transcript, as one undo step. */
+      applyToAll?: boolean;
+    };
     response: UndoState;
   };
   reassignSpeaker: {
@@ -264,6 +273,10 @@ export interface BackendCalls {
   revertModel: { request: { role: ModelRole }; response: void };
 
   // Setup
+  /** @addition The blocked-start recovery, or null in a normal run. */
+  getLibraryRecovery: { request: void; response: LibraryRecovery | null };
+  /** @addition `switchToEarlier` verifies the earlier library, points the app at it and restarts; `tryAgain` restarts; `openEarlierFolder` shows it in the file manager. Nothing is deleted. Refused with `conflict` when there is no recovery or the earlier library does not verify. */
+  resolveLibraryRecovery: { request: { action: LibraryRecoveryAction }; response: void };
   /** @addition */
   getSetupStatus: { request: void; response: SetupStatus };
   /** @addition */
@@ -460,6 +473,8 @@ const CALL_TABLE: Record<CallName, true> = {
   checkModelUpdates: true,
   installModelUpdate: true,
   revertModel: true,
+  getLibraryRecovery: true,
+  resolveLibraryRecovery: true,
   getSetupStatus: true,
   startModelDownload: true,
   cancelModelDownload: true,

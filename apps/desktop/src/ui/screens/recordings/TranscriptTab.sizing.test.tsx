@@ -169,6 +169,16 @@ describe('TranscriptTab sizing', () => {
     expect(current).toBeGreaterThan(css.indexOf('.wordCorrected {'));
   });
 
+  it('marks the current word by colour alone, so no word moves', () => {
+    const css = readFileSync(join(import.meta.dirname, 'recordings.module.css'), 'utf8');
+    const rule = css.slice(css.indexOf('.wordCurrent {'));
+    const body = rule.slice(0, rule.indexOf('}'));
+    expect(body).toMatch(/color: var\(--color-text\)/);
+    expect(body).not.toMatch(
+      /background|padding|font-weight|margin|letter-spacing|text-stroke|font-size/,
+    );
+  });
+
   it('measures the viewport when the first text arrives after an empty start', () => {
     const { container, rerender } = render(<TranscriptTab transcript={data(0)} {...props} />);
     rerender(<TranscriptTab transcript={data(3)} {...props} />);

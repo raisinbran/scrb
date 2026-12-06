@@ -73,6 +73,13 @@ processes. Models: `ggml-large-v3-turbo-q5_0`, `ggml-small.en-q5_1` and
 project's own Phase 0 probe. Models: pyannote segmentation 3.0 int8 (MIT) and
 3D-Speaker ERes2Net (Apache-2.0; check the model card before shipping).
 
+## WebRTC Audio Processing 2.1 and Abseil 20240722.0
+
+The optional Windows `scrb-apm-filter` helper statically links the Audio
+Processing module from `webrtc-audio-processing` at commit
+`846fe90a289f58b7c9303a635142aa2c7caa93e5` and Abseil 20240722.0. The bundle
+includes the upstream BSD-style WebRTC terms and Abseil's Apache-2.0 license.
+
 ## Test fixtures
 
 `test/fixtures/` is derived from the 11-second `jfk.wav` / `jfk.mp3` samples in

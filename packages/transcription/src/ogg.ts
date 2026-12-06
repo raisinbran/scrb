@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -68,4 +68,48 @@ export async function clearPreSkip(path: string): Promise<void> {
   } finally {
     await file.close();
   }
+}
+
+/** Samples at 48 kHz that one Opus packet decodes to, from its table-of-contents byte. */
+function packetSamples(toc: number, next: number | undefined): number {
+  const config = toc >> 3;
+  const frameUs =
+    config < 12
+      ? [10_000, 20_000, 40_000, 60_000][config % 4]!
+      : config < 16
+        ? [10_000, 20_000][config % 2]!
+        : [2_500, 5_000, 10_000, 20_000][config % 4]!;
+  const code = toc & 3;
+  const frames = code === 0 ? 1 : code === 3 ? (next ?? 1) & 0x3f : 2;
+  return (frames * frameUs * 48) / 1000;
+}
+
+/**
+ * Samples a decoder plays from a finished Ogg Opus file: every audio packet's length, less the
+ * pre-skip in the header. Page granule positions are not usable for this, because the segment
+ * muxer starts them at an offset that differs between chunks.
+ */
+export async function readOpusPlayedSamples(path: string): Promise<number> {
+  const data = await readFile(path);
+  let samples = 0;
+  let packets = 0;
+  let starts = true;
+  let preSkip = 0;
+  for (let at = 0; at + 27 <= data.length && data.toString('latin1', at, at + 4) === 'OggS';) {
+    const count = data[at + 26]!;
+    let body = at + 27 + count;
+    for (let i = 0; i < count; i++) {
+      const lace = data[at + 27 + i]!;
+      if (starts) {
+        if (packets === 0) preSkip = data.readUInt16LE(body + 10);
+        else if (packets >= 2) samples += packetSamples(data[body]!, data[body + 1]);
+        packets += 1;
+      }
+      starts = lace < 255;
+      body += lace;
+    }
+    at = body;
+  }
+  if (packets < 3) throw new Error('not an Ogg Opus file');
+  return Math.max(0, samples - preSkip);
 }

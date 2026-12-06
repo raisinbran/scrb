@@ -215,6 +215,23 @@
 }
 
 /* A short bar on the status line, outside the button so it keeps its progress role. */
+.speakerCount {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.speakerIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .rowProgress {
   position: absolute;
   inset-block-end: var(--space-2);
@@ -222,9 +239,16 @@
   max-width: 56px;
 }
 
+.emptyPanelWrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .emptyPanel {
   display: grid;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   place-items: center;
   background: var(--color-card);
   border-radius: var(--radius);
@@ -414,6 +438,7 @@
 
 .detail {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   height: 100%;
   min-height: 0;
@@ -523,10 +548,11 @@
 }
 
 .actions {
+  align-self: stretch;
+  max-width: 100%;
   margin-top: var(--space-1);
 }
 
-.bannerInfo,
 .bannerWarning,
 .bannerDanger {
   display: flex;
@@ -552,7 +578,7 @@
 .tabs {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-1);
   align-items: center;
   padding-inline: var(--space-6);
@@ -561,6 +587,8 @@
 
 .tab,
 .tabOn {
+  flex: none;
+  white-space: nowrap;
   padding: var(--space-2) var(--space-3);
   color: var(--color-text-muted);
   background: none;
@@ -580,7 +608,8 @@
 
 .fontControls {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
   gap: var(--space-1);
   margin-inline-start: auto;
 }
@@ -742,11 +771,6 @@
   color: var(--color-word-idle);
 }
 
-/* The line being followed reads at full contrast; tint and bar mark it without changing any width. */
-.segmentActive .words {
-  color: var(--color-text);
-}
-
 .wordProvisional {
   font-style: italic;
   color: var(--color-text-muted);
@@ -757,9 +781,9 @@
   text-underline-offset: 3px;
 }
 
-/* After the state classes, so the current word wins for every state. */
+/* While following, every word is gray and the current one is full contrast. Colour never changes a width. */
 .wordCurrent {
-  color: var(--color-word-current);
+  color: var(--color-text);
 }
 
 .gapRow {
@@ -926,6 +950,9 @@
 }
 
 .playerRow {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex: none;
   gap: var(--space-2);
@@ -945,7 +972,7 @@
 
 .slider {
   flex: 1;
-  min-width: 120px;
+  min-width: 48px;
   accent-color: var(--color-accent);
 }
 
@@ -976,51 +1003,52 @@
 }
 
 /*
- * The player's room depends on the panel, not the window (sidebar and list column take their share),
- * so it narrows by its own width. The seek track keeps at least 120px: first the volume track goes,
- * then Mute goes, and last the seek track drops to its own row.
+ * The player is always one row, like any media player. The seek track takes whatever room is left and
+ * shrinks (never below 48px); when the player is compact (one threshold, in MeetingDetailView) the
+ * transport buttons and gaps tighten and volume moves into a popover, so nothing wraps or disappears.
  */
-.playerRow {
-  container-type: inline-size;
+.player[data-compact] {
+  --transport-size: 28px;
+
+  gap: var(--space-1);
 }
 
-@container (max-width: 700px) {
-  .volume {
-    display: none;
-  }
+.player[data-compact] .playerTime {
+  min-width: 0;
 }
 
-@container (max-width: 500px) {
-  .muteButton,
-  .player > :has(> .muteButton) {
-    display: none;
-  }
+.volumeWrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
 }
 
-@container (max-width: 440px) {
-  .player {
-    flex-wrap: wrap;
-  }
+/* Opens above the button, right edges level, so it never covers the row's own controls. */
+.volumePanel {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 15;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+}
 
-  .player .slider {
-    flex: 1 0 100%;
-    order: 10;
-  }
-
-  .player .playerTime {
-    flex: 1;
-  }
-
-  .showButton {
-    align-self: flex-start;
-  }
+.volumePanelSlider {
+  width: 120px;
+  accent-color: var(--color-accent);
 }
 
 /* Media transport (play, skip) is bare icons: a rounded-rectangle fill appears only on hover, focus or press. */
 .player .transport,
 :global([data-design='tonal']) .player .transport {
-  width: 34px;
-  height: 34px;
+  width: var(--transport-size, 34px);
+  height: var(--transport-size, 34px);
   background: transparent;
   border-color: transparent;
   border-radius: var(--radius-control);
@@ -1037,11 +1065,14 @@
 }
 
 .rateButton {
+  /* The menu below it is exactly this wide, so the button's inline padding also covers the menu's own edge and item padding. */
+  --rate-pad: calc(var(--menu-edge-inset) + var(--menu-item-inset));
   flex: none;
-  /* Fixed: "0.25x" and "2x" take the same room, so the player never reflows. */
+  /* Sized to its widest label ("0.25x"), so "1x" and "2x" take the same room and nothing reflows. */
   box-sizing: border-box;
-  width: 72px;
-  padding-inline: var(--space-2);
+  width: calc(4.6ch + 2 * var(--rate-pad) + 2px);
+  padding-inline: var(--rate-pad);
+  font-size: var(--text-sm);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1049,6 +1080,7 @@
 .playerTime {
   flex: none;
   min-width: 11ch;
+  white-space: nowrap;
   text-align: end;
 }
 
@@ -1119,7 +1151,7 @@ div.editHint button {
   background: var(--btn-fill);
 }
 
-:global([data-design='tonal']) .panel[aria-labelledby='meeting-tab-Transcript'] {
+:global([data-design='tonal']) .panel[data-tab='Transcript'] {
   display: flex;
   flex-direction: column;
 }
@@ -1220,9 +1252,41 @@ div.editHint button {
   stroke-linecap: round;
 }
 
-/* The X's box pulls into the banner's padding so its insets equal it. */
-.bannerDismissSlot {
-  display: flex;
-  flex: none;
-  margin-inline-end: calc(-1 * var(--space-1));
+/* Delete sits at the far right end of the action row, apart from the safe actions. */
+.actionEnd {
+  margin-inline-start: auto;
+}
+
+/* Narrow panels: the tabs become one dropdown button, level with the Transcript tools. */
+/* The same caret as every dropdown, from the shared tokens. */
+.tabMenu,
+:global([data-design='tonal']) .tabMenu {
+  min-height: var(--control-height);
+  padding-right: calc(var(--space-2) * 2 + 12px);
+  text-align: start;
+  background-repeat: no-repeat;
+  background-size: var(--caret-size) var(--caret-size);
+  background-position: var(--caret-position);
+  background-image: var(--caret-image);
+}
+
+/* Hover and press restyle the button's background with the shorthand; the caret must survive them. */
+:global([data-design='tonal']) .tabMenu.tabMenu:hover:enabled:not([aria-disabled='true']),
+:global([data-design='tonal']) .tabMenu.tabMenu:active:enabled,
+:global([data-design='tonal']) .tabMenu.tabMenu:focus-visible,
+:global([data-design='tonal']) .tabMenu.tabMenu[aria-expanded='true'] {
+  background-repeat: no-repeat;
+  background-size: var(--caret-size) var(--caret-size);
+  background-position: var(--caret-position);
+  background-image: var(--caret-image);
+}
+
+/* The speaker count: icon and number share one centre line, whatever the text size. */
+.speakerCount {
+  line-height: 1;
+}
+
+.speakerCount > [aria-hidden='true'] {
+  display: inline-block;
+  line-height: 1;
 }

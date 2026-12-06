@@ -410,6 +410,24 @@ export class VoiceProfileStore {
       .run(c.profileId, c.meetingId, toBlob(c.embedding), c.sampleCount, c.modelId);
   }
 
+  /** Savepoints allow a whole reconciliation to roll back if any contribution write fails. */
+  withContributionTransaction<T>(work: () => T): T {
+    const undo = [...this.undoStack];
+    const redo = [...this.redoStack];
+    this.db.exec('SAVEPOINT voice_contributions');
+    try {
+      const result = work();
+      this.db.exec('RELEASE voice_contributions');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK TO voice_contributions');
+      this.db.exec('RELEASE voice_contributions');
+      this.undoStack = undo;
+      this.redoStack = redo;
+      throw error;
+    }
+  }
+
   /** Adds or replaces what a meeting contributed, links it, and recomputes the profile. */
   setContribution(c: VoiceContribution): void {
     const profile = this.get(c.profileId);
@@ -420,15 +438,10 @@ export class VoiceProfileStore {
     if (!Number.isInteger(c.sampleCount) || c.sampleCount < 1) {
       throw new StorageError('EMBEDDING_SIZE', 'Contribution needs a positive segment count');
     }
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
+    this.withContributionTransaction(() => {
       this.writeContribution(c);
       this.recompute(c.profileId);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 
   /**
@@ -437,23 +450,17 @@ export class VoiceProfileStore {
    * renamed on the Speakers screen. Returns true if the profile was deleted.
    */
   removeContribution(profileId: string, meetingId: string): boolean {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
+    return this.withContributionTransaction(() => {
       this.db
         .prepare(
           'DELETE FROM voice_profile_meetings WHERE profile_id = ? AND meeting_id = ? AND embedding IS NOT NULL',
         )
         .run(profileId, meetingId);
       const gone = this.settle(profileId);
-      this.db.exec('COMMIT');
-      // Snapshots hold contribution rows; undo must not bring a removed voice back.
       this.undoStack = [];
       this.redoStack = [];
       return gone;
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 
   /**
