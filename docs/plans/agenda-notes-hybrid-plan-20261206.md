@@ -124,6 +124,17 @@ What the sign-in exposes (supported app-server account read): signed in with Cha
 3. For personal plans or an unknown plan, adds: "Personal accounts may use content to improve models depending on your ChatGPT data controls. Check your settings before sending." Offers no cloud send until the user acknowledges.
 4. Never says "no training" as a fact, and never claims zero retention.
 
+## Local model memory: is it only VRAM, or does RAM matter?
+
+Short answer: memory is the limit, but which memory depends on the machine. Anything not marked "measured" here is a general rule of thumb and unverified for these exact machines.
+
+- **Discrete GPU (Windows with an NVIDIA card, for example the W10 laptop and Regiurn).** Fast inference needs the model weights and the context cache in the card's VRAM. System RAM does matter in one way: the runtime can keep some layers in RAM and run them on the CPU (partial offload), so a model larger than VRAM can still run, but much more slowly because those layers run at CPU and memory-bus speed. VRAM sets the fast ceiling, and RAM sets the slow ceiling.
+- **Apple Silicon (the Mac, an M5 Air).** Memory is unified: the CPU and GPU share the same RAM, there is no separate VRAM, and the budget is total RAM minus what the operating system, the app and other programs hold (macOS also caps how much of it the GPU may use by default, unverified for this Mac). The Mac's total RAM was not read in this work, so which models fit it is unverified. It also throttles when hot, which slows long runs.
+- **Rule of thumb for weights (unverified):** a model at 4-bit quantization (the Q4_K_M files used here) needs roughly 0.55 to 0.6 bytes per parameter, so a 4B model is about 2.5 GB and a 9B about 5.5 GB, before the context cache. Larger quantizations cost more per parameter and lose less accuracy.
+- **Context cache grows with the transcript.** Reading a whole meeting in one prompt needs a long context, and the cache memory grows with its length (the amount depends on the model's design, unverified here). A model that fits for a short prompt can fail on a long meeting.
+- **Mixture-of-experts models** run fast for their size but still need every weight in memory, so memory use follows the total parameter count, not the active count (general rule, unverified here).
+- **Measured in this work:** Qwen3.5-4B Q4_K_M ran on the W10 laptop (RTX A3000 Laptop, 6 GB VRAM, 63 GB RAM), and Qwen3.5-9B Q4_K_M ran on the Mac. Neither reached the accuracy bars on the four public AMI meetings. Regiurn's GPU model and VRAM were not recorded, so which larger models fit it is unverified. A larger model is worth testing only where its weights plus a meeting-length cache fit in fast memory; the first step is to read each machine's real VRAM or total RAM.
+
 ## Slices (small PRs, each independently reviewed)
 
 1. **Measure the account route (dev-only, public data). Done**, adapter in PR 682. Completed work: a first round (three settings) and a second round (luna High and a second prompt), all judged on one rubric; 0 invented in every run; best was gpt-6.2-sol low with the first prompt (14 strict, 23 lenient of 28). The owner (2026-12-06) accepts lenient recall of about 82% with no invented claims as good enough to build on and expects refinement. This is a provisional owner acceptance, not a release gate result.
