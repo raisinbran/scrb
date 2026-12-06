@@ -8,6 +8,7 @@ import type {
   TranscriptionLag,
 } from '@scrb/contracts';
 import { useEffect, useRef } from 'react';
+import { useStackWidthLock } from './useStackWidthLock.ts';
 import { formatElapsed } from '../../lib/format.ts';
 import { TRANSIENT_NOTICE_MS } from '../../lib/transient.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';
@@ -99,8 +100,9 @@ export function LiveAlerts(props: LiveAlertsProps) {
       ? `${props.meetingId ?? ''}-${firstSwitch.atMs}-${lastSwitch.atMs}-${groupWarnings.length}`
       : null;
   const switchMessage = formatSwitchGroup(groupWarnings);
+  const stackRef = useStackWidthLock();
   return (
-    <div className={styles.alerts}>
+    <div className={styles.alerts} ref={stackRef}>
       {props.children}
       {error && (
         <div className={styles.banner} data-level="failed" role="alert">
