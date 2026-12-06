@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dumpEntry } from '../../eval/model-test/agenda-compare.js';
+import { citeShape, dumpEntry } from '../../eval/model-test/agenda-compare.js';
 import type { GenFact } from '../../eval/model-test/agenda.js';
 
 const f = {
@@ -19,5 +19,17 @@ describe('stdout dump rows', () => {
     expect(ami.text).toBeNull();
     expect(ami.span).toBeNull();
     expect(ami.cite).toEqual({ from: 1, to: 2 });
+  });
+});
+
+describe('citation shapes in stdout', () => {
+  it('never echo the content of a malformed citation', () => {
+    expect(citeShape('L12-L40')).toBe('"LN-LN"');
+    expect(citeShape('12')).toBe('"N"');
+    expect(citeShape('they said we should buy the thing')).toBe('string-other');
+    expect(citeShape(null)).toBe('null');
+    expect(citeShape(undefined)).toBe('missing');
+    expect(citeShape([1, 2])).toBe('array');
+    expect(citeShape({ a: 1 })).toBe('object');
   });
 });

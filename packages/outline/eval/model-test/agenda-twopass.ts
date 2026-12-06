@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -536,6 +536,27 @@ export function assertOutsideGit(out: string | undefined): void {
     if (up === dir) break;
     dir = up;
   }
+}
+
+/**
+ * Write a result file that may carry text. Checks the destination first (outside git, leaf is not a link,
+ * dangling or not), then writes a new temporary file and renames it over the target, so a link at the
+ * target is replaced rather than followed.
+ */
+export function safeWriteFile(out: string, data: string): void {
+  assertOutsideGit(out);
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  assertOutsideGit(out);
+  let leaf: ReturnType<typeof lstatSync> | null = null;
+  try {
+    leaf = lstatSync(out);
+  } catch {
+    /* does not exist yet */
+  }
+  if (leaf && !leaf.isFile()) throw new Error('E_OUT_NOT_PLAIN_FILE');
+  const tmp = `${resolve(out)}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, data, { flag: 'wx' });
+  renameSync(tmp, out);
 }
 
 export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {

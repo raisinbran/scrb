@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   generateFacts,
@@ -15,6 +14,7 @@ import {
 import { loadAmiAgenda } from './agenda-ami.js';
 import {
   assertOutsideGit,
+  safeWriteFile,
   checkTextOptIn,
   decisionDiag,
   diagnose,
@@ -138,6 +138,20 @@ function line(name: string, s: AgendaScore, extra: object): object {
   };
 }
 
+/**
+ * Safe bucket for a model-provided citation: never the content, because a malformed citation can hold
+ * copied speech. Well-formed line references keep their shape with digits masked.
+ */
+export function citeShape(c: unknown): string {
+  if (typeof c === 'string') {
+    const masked = c.replace(/\d+/g, 'N');
+    return /^L?N(?:-L?N)?$/.test(masked) ? `"${masked}"` : 'string-other';
+  }
+  if (c === undefined) return 'missing';
+  if (c === null) return 'null';
+  return Array.isArray(c) ? 'array' : typeof c;
+}
+
 /** Stdout dump row. Text and cited span are included only for invented meetings; real or public ones carry counts only. */
 export function dumpEntry(
   seed: string,
@@ -203,8 +217,8 @@ async function main(): Promise<void> {
   const amiIds = (arg('ami-ids') ?? '').split(',').filter(Boolean);
   const textFlag = process.argv.includes('--synthetic-text');
   if (textFlag) checkTextOptIn({ amiIds, out });
-  // Claim and evidence text is written to --out in two-pass mode, so validate the destination before any write.
-  if (out && mode === 'twopass') assertOutsideGit(out);
+  // Any result file can carry claim text (two-pass texts, invented-meeting dumps), so validate the destination before any write.
+  if (out) assertOutsideGit(out);
   const peak = { serverMiB: 0, gpuMiB: 0 };
   const timer = setInterval(() => {
     const s = sample();
@@ -318,8 +332,7 @@ async function main(): Promise<void> {
       }),
     );
     if (out) {
-      mkdirSync(dirname(resolve(out)), { recursive: true });
-      writeFileSync(out, JSON.stringify({ partial: true, rows }, null, 2));
+      safeWriteFile(out, JSON.stringify({ partial: true, rows }, null, 2));
     }
   }
   clearInterval(timer);
@@ -341,20 +354,13 @@ async function main(): Promise<void> {
     }
     for (const f of facts) {
       const c = f.cite;
-      const shape =
-        typeof c === 'string'
-          ? `"${c.replace(/\d+/g, 'N')}"`
-          : c === undefined
-            ? 'missing'
-            : Array.isArray(c)
-              ? 'array'
-              : typeof c;
+      const shape = citeShape(c);
       const bucket = (citeStats[r.agenda ? 'agenda' : 'taskA'] ??= {});
       const e = (bucket[shape] ??= { count: 0, parsed: 0 });
       e.count += 1;
       if (parseLines(c, r.total)) e.parsed += 1;
       else if (rejected.length < 40)
-        rejected.push(`${r.agenda ? 'agenda' : 'taskA'} ${JSON.stringify(c)} of ${r.total}`);
+        rejected.push(`${r.agenda ? 'agenda' : 'taskA'} ${shape} of ${r.total}`);
     }
   }
   const result = {
@@ -376,8 +382,7 @@ async function main(): Promise<void> {
   if (texts.length > 0 && out) assertOutsideGit(out);
   console.log(JSON.stringify(result, (k, v: unknown) => (k === 'texts' ? undefined : v), 2));
   if (out) {
-    mkdirSync(dirname(resolve(out)), { recursive: true });
-    writeFileSync(out, JSON.stringify(result, null, 2));
+    safeWriteFile(out, JSON.stringify(result, null, 2));
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
-import { mkdtempSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -12,6 +12,7 @@ import {
   groundFacts,
   generateTwoPass,
   parseSpans,
+  safeWriteFile,
   textAllowedFor,
 } from '../../eval/model-test/agenda-twopass.js';
 import { synthMeeting } from '../../eval/model-test/agenda-synth.js';
@@ -70,6 +71,29 @@ describe('text output guard', () => {
     const link = join(mkdtempSync(join(tmpdir(), 'ami-link-')), 'into-repo');
     symlinkSync(process.cwd(), link);
     expect(() => assertOutsideGit(join(link, 'sub', 'out.json'))).toThrow(/git checkout/);
+  });
+  it('safeWriteFile refuses a link at the output file, dangling or not, and never writes through it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ami-leaf-'));
+    const target = join(process.cwd(), 'leaf-target-should-not-exist.json');
+    const dangling = join(dir, 'dangling.json');
+    symlinkSync(target, dangling);
+    expect(() => safeWriteFile(dangling, 'x')).toThrow(/E_OUT_NOT_PLAIN_FILE/);
+    expect(existsSync(target)).toBe(false);
+    const real = join(process.cwd(), 'package.json');
+    const live = join(dir, 'live.json');
+    symlinkSync(real, live);
+    const before = readFileSync(real, 'utf8');
+    expect(() => safeWriteFile(live, 'x')).toThrow(/E_OUT_NOT_PLAIN_FILE/);
+    expect(readFileSync(real, 'utf8')).toBe(before);
+  });
+  it('safeWriteFile writes a plain file outside git and replaces an existing plain file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ami-plain-'));
+    const f = join(dir, 'sub', 'out.json');
+    safeWriteFile(f, 'one');
+    writeFileSync(join(dir, 'sub', 'other.json'), 'keep');
+    safeWriteFile(f, 'two');
+    expect(readFileSync(f, 'utf8')).toBe('two');
+    expect(() => safeWriteFile(join(process.cwd(), 'nope.json'), 'x')).toThrow(/git checkout/);
   });
 });
 
