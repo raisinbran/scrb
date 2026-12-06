@@ -356,6 +356,29 @@ describe('two-pass pipeline', () => {
     expect(d.spanCovered).toBe(1);
   });
 
+  it('does not let an earlier weaker claim use up the one that holds the value', async () => {
+    const b = scripted(
+      ['L3'],
+      [{ id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' }],
+    );
+    const g = await generateTwoPass(M, b);
+    const strong = g.facts[0]!;
+    const weak = { ...strong, text: 'Marketing spend was reduced' };
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const r = { ...g, facts: [weak, strong] };
+    const d = await decisionDiag(M, r, ['ok', 'ok'], [-1, -1, -1], embed, 0.99);
+    expect(d.spanCovered).toBe(1);
+    const flipped = await decisionDiag(
+      M,
+      { ...g, facts: [strong, weak] },
+      ['ok', 'ok'],
+      [-1, -1, -1],
+      embed,
+      0.99,
+    );
+    expect(flipped.spanCovered).toBe(1);
+  });
+
   it('explains uncredited decisions at the scorer, numbers only', async () => {
     const b = scripted(
       ['L3', 'L4'],
