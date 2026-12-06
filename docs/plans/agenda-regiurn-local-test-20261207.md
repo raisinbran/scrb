@@ -15,7 +15,7 @@ Qwen3.5 has no 14B. Its sizes are 4B, 9B, 27B and larger (checked on Hugging Fac
 
 Not recommended for this test: 30B-class mixture-of-experts models (every weight must still be in memory, so they behave like the 27B or worse here).
 
-## Before the run (about 10 minutes, owner or a Claude Code session on Regiurn)
+## Before the run (about 10 minutes, run by a Claude or Codex session on Regiurn; the owner only confirms the start and reads the result)
 
 1. Read the real GPU: `nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv`. Record the VRAM (10 GB or 12 GB). If it is 10 GB, use more offload or go to candidate 2.
 2. Check free disk for 25 GB (both files). Do not search whole drives: look only in the repo folder `C:\Users\brand\Documents\GitHub\scrb`, the portable Node at `C:\Users\brand\tools\node22`, and wherever the owner says the existing llama.cpp CUDA build and AMI annotations are (the repo's notes say Regiurn has them, but their paths are not recorded here, so unverified).
