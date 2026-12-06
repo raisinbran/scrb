@@ -628,6 +628,29 @@ describe('final pass after Stop', () => {
     expect((await library.getMeeting(id)).status).toBe('ready');
   });
 
+  it('starts no worker when shutdown lands during the last read before dispatch', async () => {
+    const { id } = await sealedMeeting();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let reading = false;
+    const realRead = library.readTranscript.bind(library);
+    vi.spyOn(library, 'readTranscript').mockImplementation(async (meetingId) => {
+      reading = true;
+      await gate;
+      return realRead(meetingId);
+    });
+    const run = vi.fn<RunFinalPass>(async () => TRANSCRIPT);
+    const queue = new FinalPassQueue(library, run);
+    queue.enqueue(id);
+    await vi.waitFor(() => expect(reading).toBe(true));
+    const closing = queue.shutdown();
+    release();
+    await closing;
+    expect(run).not.toHaveBeenCalled();
+    expect(queue.hasWork()).toBe(false);
+    expect((await library.getMeeting(id)).status).toBe('finalPassRunning');
+  });
+
   it('keeps the meeting running on shutdown, so the next launch resumes it', async () => {
     const { id } = await sealedMeeting();
     let started = false;

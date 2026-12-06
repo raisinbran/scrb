@@ -407,13 +407,13 @@ export class FinalPassQueue {
         throw new Error('No readable sealed tracks');
       }
       if (tracks.length > 0) {
-        // Shutdown during the awaits above must not start a worker that nothing will ever stop.
-        this.abort.signal.throwIfAborted();
         const micEdited = hasMicEdits(
           await this.library.readTranscript(meetingId).catch(() => null),
         );
-        const job = () =>
-          this.run({
+        const job = () => {
+          // Shutdown during any await before this point must not start a worker that nothing will stop.
+          this.abort.signal.throwIfAborted();
+          return this.run({
             tracks,
             workDir,
             signal: this.abort.signal,
@@ -429,6 +429,7 @@ export class FinalPassQueue {
               report(next.stage, next.fraction);
             },
           });
+        };
         transcript = this.modelGate
           ? await this.modelGate.run(job, this.abort.signal)
           : await job();
