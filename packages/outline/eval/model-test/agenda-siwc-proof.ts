@@ -253,6 +253,11 @@ export function assertPrivateStore(path: string, root = homedir()): string {
   const uid = process.getuid?.();
   const parts = rel.split(sep);
   const leafName = parts.pop()!;
+  // A private final directory is required, so the file may not sit directly under the root.
+  if (parts.length === 0) throw new Error('E_STORE_LOCATION');
+  const rs = lstatSync(base);
+  if (!rs.isDirectory() || rs.uid !== uid || (rs.mode & 0o022) !== 0)
+    throw new Error('E_STORE_DIR');
   let cur = base;
   for (const [i, name] of parts.entries()) {
     cur = join(cur, name);

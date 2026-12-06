@@ -210,6 +210,18 @@ describe.runIf(posix)('credential store (POSIX)', () => {
     expect(existsSync(`${path}.tmp-${process.pid}`)).toBe(false);
   });
 
+  it('validates the root itself and requires a private child directory', () => {
+    const { root } = store();
+    expect(() => saveTokens(join(root, 'tokens.json'), rec, root)).toThrow('E_STORE_LOCATION');
+    chmodSync(root, 0o777);
+    expect(() => saveTokens(join(root, 'creds', 'tokens.json'), rec, root)).toThrow('E_STORE_DIR');
+    expect(existsSync(join(root, 'creds'))).toBe(false);
+    chmodSync(root, 0o775);
+    expect(() => saveTokens(join(root, 'creds', 'tokens.json'), rec, root)).toThrow('E_STORE_DIR');
+    chmodSync(root, 0o755);
+    saveTokens(join(root, 'creds', 'tokens.json'), rec, root);
+  });
+
   it('refuses a linked ancestor that points to an outside private directory, creating nothing there', () => {
     const { root } = store();
     const outside = mkdtempSync(join(tmpdir(), 'siwc-out-'));
