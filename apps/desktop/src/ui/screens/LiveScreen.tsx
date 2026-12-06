@@ -17,6 +17,12 @@ import { RecordingControls } from './live/RecordingControls.tsx';
 import { SourcePickers } from './live/SourcePickers.tsx';
 import { TranscriptView, type TranscriptViewHandle } from './live/TranscriptView.tsx';
 import { useLiveShortcuts } from './live/use-live-shortcuts.ts';
+import {
+  getSwitchWarnings,
+  inlineHealthMessage,
+  isInlineHealthWarning,
+  latestSwitchGroup,
+} from './live/switch-notices.ts';
 import styles from './LiveScreen.module.css';
 
 function messageOf(failure: unknown): string {
@@ -37,6 +43,10 @@ export function LiveScreen() {
   const [error, setError] = useState<string | null>(null);
   const [device, setDevice] = useState<DeviceChange | null>(null);
   const [lastMeetingId, setLastMeetingId] = useState<string | null>(null);
+  const [dismissedSwitches, setDismissedSwitches] = useState<{
+    meetingId: string;
+    count: number;
+  } | null>(null);
   const transcriptRef = useRef<TranscriptViewHandle>(null);
 
   const refreshSources = useCallback(() => {
@@ -68,6 +78,8 @@ export function LiveScreen() {
     setLastMeetingId(recording.meetingId);
   }
 
+  const meetingId = recording.meetingId ?? lastMeetingId;
+
   const dismissDevice = useCallback(() => setDevice(null), []);
 
   const run = useCallback((action: () => Promise<unknown>) => {
@@ -82,6 +94,31 @@ export function LiveScreen() {
   const active = status === 'recording' || status === 'paused';
   const lagNotice = useLagNotice(lag, active);
   const lagging = lag?.status !== 'failed' && lag?.status !== 'restarting' && lagNotice.visible;
+  const switchWarnings = getSwitchWarnings(health?.warnings ?? []);
+  const dismissedSwitchCount =
+    dismissedSwitches?.meetingId === meetingId ? dismissedSwitches.count : 0;
+  const switchGroup = latestSwitchGroup(switchWarnings.slice(dismissedSwitchCount));
+  const inlineWarnings = (health?.warnings ?? []).filter((warning) =>
+    health ? isInlineHealthWarning(warning, health.level) : false,
+  );
+  const dismissSwitchGroup = () => {
+    if (meetingId) {
+      setDismissedSwitches({ meetingId, count: switchWarnings.length });
+    }
+  };
+  const statusNotes = [
+    ...(switchGroup.length > 0
+      ? [`Sources switched ${switchGroup.length} ${switchGroup.length === 1 ? 'time' : 'times'}.`]
+      : []),
+    ...new Set(
+      inlineWarnings
+        .map(inlineHealthMessage)
+        .filter((message): message is string => message !== null),
+    ),
+    ...(lag?.status === 'restarting'
+      ? ['Live transcription is restarting. New text may be delayed.']
+      : []),
+  ];
   const start = useCallback(() => {
     run(() => backend.call('startRecording', {}));
   }, [backend, run]);
@@ -130,7 +167,6 @@ export function LiveScreen() {
     onRedo: () => transcriptRef.current?.redo(),
   });
 
-  const meetingId = recording.meetingId ?? lastMeetingId;
   const setupBlocked = useSetupBlocked();
   const openModels = useOpenModels();
 
@@ -146,6 +182,7 @@ export function LiveScreen() {
             busy={busy}
             transcribing={isTranscribing(lag)}
             catchingUpSeconds={lagging ? lagNotice.seconds : null}
+            statusNotes={statusNotes}
             startBlocked={startBlocked}
             startBlockedReason={models.startBlockedReason ?? undefined}
             onStart={start}
@@ -174,8 +211,11 @@ export function LiveScreen() {
             health={health}
             lag={lag}
             active={active}
+            meetingId={recording.meetingId}
             device={device}
             error={error}
+            switchGroup={switchGroup}
+            onDismissSwitchGroup={dismissSwitchGroup}
             onUseDevice={(chosen) => {
               if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
               setDevice(null);

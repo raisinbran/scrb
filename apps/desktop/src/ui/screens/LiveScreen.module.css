@@ -20,6 +20,13 @@
   white-space: nowrap;
 }
 
+.inlineStatus {
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--color-warning);
+  white-space: nowrap;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
