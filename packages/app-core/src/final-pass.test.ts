@@ -19,7 +19,9 @@ import {
   FinalPassQueue,
   MISSING_TOOLS_MESSAGE,
   NOT_ENABLED_MESSAGE,
+  removeScratchDir,
   resumeFinalPasses,
+  sweepFinalPassScratch,
   sealedTracks,
   toModelReplacement,
   WORKER_FAILED_MESSAGE,
@@ -613,6 +615,49 @@ describe('final pass after Stop', () => {
     expect(existsSync(scratch)).toBe(false);
   });
 
+  it('retries a locked scratch removal, then logs only the code and leaves a sweepable leftover', async () => {
+    const { id } = await sealedMeeting();
+    const scratch = join(library.meetingCache(id), 'final-pass');
+    let calls = 0;
+    const flaky = async () => {
+      calls += 1;
+      if (calls < 2) throw Object.assign(new Error(`EBUSY ${scratch}`), { code: 'EBUSY' });
+    };
+    expect(await removeScratchDir(library, id, scratch, flaky, 1)).toBe(true);
+    expect(calls).toBe(2);
+
+    const stuck = async () => {
+      throw Object.assign(new Error(`EPERM ${scratch}`), { code: 'EPERM' });
+    };
+    expect(await removeScratchDir(library, id, scratch, stuck, 1)).toBe(false);
+    await library.logger.flush();
+    const dir = join(root, 'library', 'logs');
+    const body = readdirSync(dir)
+      .map((f) => readFileSync(join(dir, f), 'utf8'))
+      .join('');
+    const lines = body
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Record<string, unknown>)
+      .filter((l) => l['event'] === 'final-pass-scratch-left');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ meetingId: id, code: 'EPERM', attempts: 3 });
+    expect(JSON.stringify(lines[0])).not.toContain(scratch);
+  });
+
+  it('sweeps leftover scratch at start but not for a pass that is being resumed', async () => {
+    const a = await sealedMeeting();
+    const b = await sealedMeeting();
+    const dirs = [a.id, b.id].map((id) => join(library.meetingCache(id), 'final-pass'));
+    for (const d of dirs) {
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'track-0.wav'), 'invented');
+    }
+    await sweepFinalPassScratch(library, new Set([b.id]));
+    expect(existsSync(dirs[0]!)).toBe(false);
+    expect(existsSync(dirs[1]!)).toBe(true);
+  });
+
   it('marks a damaged chunk list failed rather than leaving it running', async () => {
     const { id, audio } = await sealedMeeting();
     writeFileSync(join(audio, 'meeting', 'chunks.json'), '{');
@@ -673,6 +718,29 @@ describe('final pass after Stop', () => {
     await resumeFinalPasses(library, next);
     await next.idle();
     expect((await library.getMeeting(id)).status).toBe('ready');
+  });
+
+  it('removes leftover scratch of a finished meeting on relaunch, but not of a resumed pass', async () => {
+    const resumed = await sealedMeeting();
+    const finished = await sealedMeeting();
+    await library.updateMeeting(finished.id, { status: 'ready' });
+    const scratch = (id: string) => join(library.meetingCache(id), 'final-pass');
+    for (const id of [resumed.id, finished.id]) {
+      mkdirSync(scratch(id), { recursive: true });
+      writeFileSync(join(scratch(id), 'track-0.wav'), 'invented');
+    }
+    await library.close();
+    library = await Library.open({ root: join(root, 'library') });
+    expect(library.openReport.interruptedFinalPasses).toEqual([resumed.id]);
+    let resumedScratchAtStart = false;
+    const next = new FinalPassQueue(library, async ({ workDir }) => {
+      resumedScratchAtStart = existsSync(join(workDir, 'track-0.wav'));
+      return TRANSCRIPT;
+    });
+    await resumeFinalPasses(library, next);
+    await next.idle();
+    expect(existsSync(scratch(finished.id))).toBe(false);
+    expect(resumedScratchAtStart).toBe(true);
   });
 
   it('ends an interrupted pass when transcription is not turned on', async () => {

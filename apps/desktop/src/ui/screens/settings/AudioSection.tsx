@@ -27,7 +27,7 @@ const TOGGLES: { key: ToggleKey; label: string; description: string }[] = [
     key: 'echoCancellation',
     label: 'Echo cancellation',
     description:
-      'Experimental macOS opt-in only; may duck other audio. No effect on normal capture.',
+      'Experimental, off unless switched on for testing. Windows: removes speaker echo from your words in the transcript. macOS: voice processing during capture that may duck other audio. No effect on normal capture.',
   },
   {
     key: 'automaticGainControl',
@@ -38,7 +38,7 @@ const TOGGLES: { key: ToggleKey; label: string; description: string }[] = [
     key: 'bypassSystemInputProcessing',
     label: 'Bypass system audio input processing',
     description:
-      'Experimental macOS opt-in only; prevents gated AEC. Does not bypass normal mic enhancements.',
+      'Experimental; also turns off the echo paths above. Does not bypass normal mic enhancements.',
   },
   {
     key: 'advancedVoiceActivity',
@@ -118,8 +118,9 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       />
       <p id="audio-processing-unavailable" className={styles.help}>
         Noise suppression, gain, sensitivity and the profiles below are coming in a later version.
-        They do not change your recordings yet. Echo cancellation and Bypass only affect an
-        experimental macOS path that is off by default.
+        They do not change your recordings yet. Echo cancellation and Bypass only affect
+        experimental echo paths (Windows transcript echo removal, macOS capture) that are off by
+        default.
       </p>
       <fieldset className={styles.group}>
         <legend className={`${styles.groupLabel} ${styles.legendRow}`}>

@@ -90,6 +90,51 @@ describe('runFinalPass noise filter', () => {
     expect(existsSync(join(dir, 'work'))).toBe(false);
   });
 
+  it('a persistently unremovable scratch output and directory do not fail the pass', async () => {
+    const before = [hash(mic), hash(meeting)];
+    const removed: string[] = [];
+    const results: { filtered: boolean; bypassReason?: string }[] = [];
+    const transcript = await runFinalPass({
+      ...base(),
+      removeScratch: async (p) => {
+        removed.push(p);
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      },
+      noiseFilter: {
+        helperPath: process.execPath,
+        settings: { noiseSuppression: 'moderate', echoCancellation: true, autoGain: false },
+        onResult: (r) => results.push(r),
+      },
+    });
+    expect(transcript).toBeDefined();
+    expect(results).toEqual([{ filtered: false, bypassReason: 'cleanup-failed' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+    expect(removed).toContain(join(dir, 'work'));
+    expect([hash(mic), hash(meeting)]).toEqual(before);
+  });
+
+  it('a scratch directory that cannot be removed after a normal pass keeps the transcript', async () => {
+    const transcript = await runFinalPass({
+      ...base(),
+      removeScratch: async () => {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      },
+    });
+    expect(transcript).toBeDefined();
+  });
+
+  it('reports a scratch directory it could not remove by error code only', async () => {
+    const codes: string[] = [];
+    await runFinalPass({
+      ...base(),
+      removeScratch: async () => {
+        throw Object.assign(new Error(`EBUSY ${dir}`), { code: 'EBUSY' });
+      },
+      onScratchLeft: (code) => codes.push(code),
+    });
+    expect(codes).toEqual(['EBUSY']);
+  });
+
   it('bypasses without a helper and never touches the meeting track', async () => {
     const results: { filtered: boolean; bypassReason?: string }[] = [];
     await runFinalPass({
@@ -112,6 +157,16 @@ describe('runFinalPass noise filter', () => {
     });
     expect(results).toEqual([{ applied: false, bypassReason: 'helper-missing' }]);
     expect(transcribed).toEqual([mic, meeting]);
+  });
+
+  it('echo removal reports a missing meeting track as no reference', async () => {
+    const results: { applied: boolean; bypassReason?: string }[] = [];
+    await runFinalPass({
+      ...base(),
+      tracks: [{ kind: 'mic', source: { wavPath: mic } }],
+      echoRemoval: { helperPath: process.execPath, onResult: (r) => results.push(r) },
+    });
+    expect(results).toEqual([{ applied: false, bypassReason: 'no-reference' }]);
   });
 
   it('echo removal falls back when the helper fails and never changes the originals', async () => {

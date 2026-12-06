@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -158,6 +159,47 @@ describe('filterMicCopy', () => {
     );
     expect(short).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
     expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
+  });
+
+  it('a helper that exits cleanly without writing, or writes an unreadable file, bypasses', async () => {
+    const missing = await filterMicCopy(opts({ run: async () => undefined }));
+    expect(missing).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
+    const unreadable = await filterMicCopy(
+      opts({ run: async (_f, a) => mkdirSync(a[a.indexOf('--out') + 1]!) }),
+    );
+    expect(unreadable).toEqual({ kind: 'bypassed', reason: 'invalid-output' });
+    expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
+  });
+
+  it('bypasses instead of throwing when the scratch output cannot be removed', async () => {
+    const denied = async (): Promise<void> => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+    };
+    const before = await filterMicCopy(opts({ remove: denied }));
+    expect(before).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+    const after = await filterMicCopy(
+      opts({
+        remove: denied,
+        run: async (_f, a) =>
+          writeFileSync(a[a.indexOf('--out') + 1]!, wav(new Int16Array(3 * RATE))),
+      }),
+    );
+    expect(after).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+  });
+
+  it('bypasses when removal fails after the helper ran and rejected its output', async () => {
+    let calls = 0;
+    const r = await filterMicCopy(
+      opts({
+        remove: async () => {
+          calls += 1;
+          if (calls > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        },
+        run: async (_f, a) => writeFileSync(a[a.indexOf('--out') + 1]!, wav(burstSignal(2, 1))),
+      }),
+    );
+    expect(r).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+    expect(calls).toBe(2);
   });
 
   it('refuses to write over an original that has the output name', async () => {
