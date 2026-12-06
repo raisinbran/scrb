@@ -90,6 +90,39 @@ describe('runFinalPass noise filter', () => {
     expect(existsSync(join(dir, 'work'))).toBe(false);
   });
 
+  it('a persistently unremovable scratch output and directory do not fail the pass', async () => {
+    const before = [hash(mic), hash(meeting)];
+    const removed: string[] = [];
+    const results: { filtered: boolean; bypassReason?: string }[] = [];
+    const transcript = await runFinalPass({
+      ...base(),
+      removeScratch: async (p) => {
+        removed.push(p);
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      },
+      noiseFilter: {
+        helperPath: process.execPath,
+        settings: { noiseSuppression: 'moderate', echoCancellation: true, autoGain: false },
+        onResult: (r) => results.push(r),
+      },
+    });
+    expect(transcript).toBeDefined();
+    expect(results).toEqual([{ filtered: false, bypassReason: 'cleanup-failed' }]);
+    expect(transcribed).toEqual([mic, meeting]);
+    expect(removed).toContain(join(dir, 'work'));
+    expect([hash(mic), hash(meeting)]).toEqual(before);
+  });
+
+  it('a scratch directory that cannot be removed after a normal pass keeps the transcript', async () => {
+    const transcript = await runFinalPass({
+      ...base(),
+      removeScratch: async () => {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      },
+    });
+    expect(transcript).toBeDefined();
+  });
+
   it('bypasses without a helper and never touches the meeting track', async () => {
     const results: { filtered: boolean; bypassReason?: string }[] = [];
     await runFinalPass({

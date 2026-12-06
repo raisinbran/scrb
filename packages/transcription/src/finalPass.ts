@@ -75,6 +75,8 @@ export interface FinalPassOptions {
   tracks: TrackInput[];
   /** Scratch space; removed when the pass ends. */
   workDir: string;
+  /** Test seam for removing scratch files; defaults to fs.rm. */
+  removeScratch?: (path: string) => Promise<void>;
   threads?: number;
   /** Threads for the speaker tool (sherpa); defaults to `threads`. */
   sherpaThreads?: number;
@@ -157,6 +159,7 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
           meetingWav,
           workDir: o.workDir,
           settings: o.noiseFilter.settings,
+          ...(o.removeScratch ? { remove: o.removeScratch } : {}),
           ...(o.signal ? { signal: o.signal } : {}),
         });
         if (r.kind === 'filtered') recognitionPath.set(track.wavPath, r.wavPath);
@@ -255,7 +258,15 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
       timing: { transcribeMs, diarizeMs: diarizeMs + diarizeMsMic },
     };
   } finally {
-    await rm(o.workDir, { recursive: true, force: true });
+    // A locked or denied scratch removal (Windows) must not replace a finished transcript or
+    // the error that ended the pass; the leftover scratch is cleaned up with the next pass.
+    try {
+      await (o.removeScratch ?? ((p: string) => rm(p, { recursive: true, force: true })))(
+        o.workDir,
+      );
+    } catch {
+      /* leftover scratch only */
+    }
   }
 }
 

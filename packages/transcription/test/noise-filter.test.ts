@@ -187,6 +187,21 @@ describe('filterMicCopy', () => {
     expect(after).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
   });
 
+  it('bypasses when removal fails after the helper ran and rejected its output', async () => {
+    let calls = 0;
+    const r = await filterMicCopy(
+      opts({
+        remove: async () => {
+          calls += 1;
+          if (calls > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        },
+        run: async (_f, a) => writeFileSync(a[a.indexOf('--out') + 1]!, wav(burstSignal(2, 1))),
+      }),
+    );
+    expect(r).toEqual({ kind: 'bypassed', reason: 'cleanup-failed' });
+    expect(calls).toBe(2);
+  });
+
   it('refuses to write over an original that has the output name', async () => {
     const clash = join(dir, FILTERED_MIC_NAME);
     writeFileSync(clash, wav(burstSignal(3, 5)));
