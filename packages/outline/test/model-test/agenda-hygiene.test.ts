@@ -16,6 +16,21 @@ describe('claim clean-up', () => {
     expect(cleanClaim('The budget is $12,000')).toBe('The budget is $12,000');
   });
 
+  it('keeps a leading word that carries meaning', () => {
+    expect(cleanClaim('Right-hand control sits on the side of the case')).toBe(
+      'Right-hand control sits on the side of the case',
+    );
+    expect(cleanClaim('Right now the team uses a simple battery')).toBe(
+      'Right now the team uses a simple battery',
+    );
+    expect(cleanClaim('Like a pen, the remote is ten centimetres tall')).toBe(
+      'Like a pen, the remote is ten centimetres tall',
+    );
+    expect(cleanClaim('Well, the case will be curved on one side')).toBe(
+      'the case will be curved on one side',
+    );
+  });
+
   it('rejects short, stuttering, sign-off and content-poor claims', () => {
     expect(usableClaim('five for price Five')).toMatchObject({ ok: false, reason: 'short' });
     expect(usableClaim('you you agree that it works now')).toMatchObject({

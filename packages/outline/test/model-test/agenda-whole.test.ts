@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { parseWhole, promptWhole } from '../../eval/model-test/agenda-whole.js';
+import { parseWhole, promptWhole, runWhole } from '../../eval/model-test/agenda-whole.js';
+import type { Backend } from '../../eval/model-test/backend.js';
+
+const good = {
+  kind: 'decision',
+  lines: 'L3-L5',
+  claim: 'The team chose a simple battery for the remote.',
+};
 
 describe('parseWhole', () => {
-  const good = {
-    kind: 'decision',
-    lines: 'L3-L5',
-    claim: 'The team chose a simple battery for the remote.',
-  };
   it('keeps valid claims and drops bad kinds, ranges and duplicates', () => {
     const r = parseWhole(
       {
@@ -28,12 +30,57 @@ describe('parseWhole', () => {
     );
     expect(r.claims.map((c) => c.lines)).toEqual(['L3-L5', 'L7']);
     expect(r.dropped).toBe(4);
+    expect(r.error).toBeUndefined();
   });
-  it('tolerates a wrong reply shape', () => {
-    expect(parseWhole({ claims: 'x' }, 5)).toEqual({ claims: [], dropped: 0 });
-    expect(parseWhole(null, 5)).toEqual({ claims: [], dropped: 0 });
+
+  it('keeps valid rows when other rows are null, wrong-typed or not objects', () => {
+    const r = parseWhole(
+      {
+        claims: [
+          null,
+          7,
+          'x',
+          { kind: 3, lines: 'L1', claim: 'A claim with enough words in it.' },
+          good,
+        ],
+      },
+      20,
+    );
+    expect(r.claims.length).toBe(1);
+    expect(r.dropped).toBe(4);
+    expect(r.error).toBeUndefined();
   });
+
+  it('separates a wrong-shape reply from a genuinely empty list', () => {
+    expect(parseWhole({ claims: 'x' }, 5)).toMatchObject({ claims: [], error: 'E_SHAPE' });
+    expect(parseWhole({}, 5)).toMatchObject({ error: 'E_SHAPE' });
+    expect(parseWhole(null, 5)).toMatchObject({ error: 'E_SHAPE' });
+    expect(parseWhole([], 5)).toMatchObject({ error: 'E_SHAPE' });
+    expect(parseWhole({ claims: [] }, 5)).toEqual({ claims: [], dropped: 0 });
+  });
+
   it('puts the transcript in the prompt', () => {
     expect(promptWhole('L1 A: hi')).toContain('L1 A: hi');
+  });
+});
+
+describe('runWhole', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => ({ speaker: 'A', text: `line ${i}` }));
+  const backend = (reply: string | Error): Backend => ({
+    id: 't',
+    complete: async () => {
+      if (reply instanceof Error) throw reply;
+      return reply;
+    },
+  });
+  it('returns fixed error codes, never the exception message', async () => {
+    expect(await runWhole(backend(new Error('secret path /x')), lines)).toMatchObject({
+      error: 'E_BACKEND',
+    });
+    expect(await runWhole(backend('not json at all'), lines)).toMatchObject({ error: 'E_PARSE' });
+    expect(await runWhole(backend('{"claims":5}'), lines)).toMatchObject({ error: 'E_SHAPE' });
+    const ok = await runWhole(backend(JSON.stringify({ claims: [good] })), lines);
+    expect(ok.claims.length).toBe(1);
+    expect(ok.error).toBeUndefined();
   });
 });
