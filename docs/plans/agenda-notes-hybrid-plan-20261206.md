@@ -82,6 +82,21 @@ High effort was not run on any model.
 
 Reading: no invented claims in any setting (the under-5% bar is met). About 80% recall is met only on the lenient reading (same topic, close enough) by the two sol settings; the strict reading (22 of 28) is met by none. Caveats: the annotated decisions are long multi-speaker spans (up to about 120 lines), so a sentence-level claim cannot match one strictly; the earlier Claude result (22 strict, 25 lenient) was judged by a different judge session, so the two are not directly comparable. Like-for-like judging of both on one rubric is required before any acceptance decision, and the strict recall bar (22 of 28 is 78.6%; the bar needs 23) was not met by any Codex setting. Four meetings and one judge.
 
+### Second round: High effort on gpt-6-luna and a second prompt (2026-12-06)
+
+Same four meetings, same judge rubric, judged together with the earlier run so all rows share one rubric. Gold-span overlap counts gold decisions whose annotated span overlaps a claim's cited range.
+
+| Setting                                             | Strict /28 | Lenient /28 | Claims | Invented | Gold-span overlap /28 | 5-hour allowance points |
+| --------------------------------------------------- | ---------- | ----------- | ------ | -------- | --------------------- | ----------------------- |
+| gpt-6.2-sol low, prompt v1 (earlier run, re-judged) | 14         | 23          | 79     | 0        | 21                    | earlier run             |
+| gpt-6-luna high, prompt v1                          | 12         | 15          | 55     | 0        | 17                    | +1                      |
+| gpt-6.2-sol low, prompt v2                          | 10         | 16          | 97     | 0        | 17                    | +3                      |
+| gpt-6-luna high, prompt v2                          | 6          | 9           | 42     | 0        | 11                    | +0                      |
+
+Reading: gpt-6.2-sol at low effort with the original prompt is still the best on both strict and lenient. Luna at High did not help (and missed two of the four meetings entirely); the second prompt made both models worse, including many claims dropped by validation. Invented claims stayed at 0 everywhere. Allowance readings are whole percentages on a shared allowance, too coarse to compare settings. Usage and cost numbers remain exploratory.
+
+Provisional default therefore stays gpt-6.2-sol at low effort with prompt v1. One round of prompt change is not a refinement strategy: the next refinement should target the specific miss pattern (strict matches lost to long annotated spans; hedged claims) with the judge rubric fixed, not a wholesale prompt rewrite.
+
 ### Usage cost (percent of the user's allowance)
 
 Whole-percent readings before and after each setting, four meetings each, on a shared allowance, so rough:
@@ -94,7 +109,7 @@ Rule of thumb: about 1 point of the 5-hour window and well under 1 point of the 
 
 ### Model and effort
 
-Offer the model list the account exposes. Provisional default: gpt-6.2-sol at low effort, pending the High-effort test of gpt-6-luna that the owner asked for (not yet run when the numbers above were taken). Evidence: sol low and sol medium tie on lenient recall (23 of 28) and invented (0); medium gains one strict match and costs about 1.5 times the time, which is within noise on four meetings. astra was no better and was the most expensive reading. Effort above medium is not offered by default; a "more thorough" choice may be offered up to medium. High is untested and stays off until measured.
+Offer the model list the account exposes. Default: gpt-6.2-sol at low effort (the High-effort test of gpt-6-luna was run and did not beat it; see the second round). Evidence: sol low and sol medium tie on lenient recall (23 of 28) and invented (0); medium gains one strict match and costs about 1.5 times the time, which is within noise on four meetings. astra was no better and was the most expensive reading. Effort above medium is not offered by default; a "more thorough" choice may be offered up to medium. High is untested and stays off until measured.
 
 ### Account type in the consent dialog
 
