@@ -11,6 +11,7 @@ export type AudioOutput = Pick<
   | 'load'
   | 'muted'
   | 'defaultPlaybackRate'
+  | 'duration'
   | 'pause'
   | 'playbackRate'
   | 'paused'
@@ -28,6 +29,8 @@ interface Slot {
   audio: AudioOutput;
   started: boolean;
   ended: boolean;
+  /** When the chunk before it ends, as seen when this one first waited for it (engine clock). */
+  startAt?: number;
 }
 
 const SYNC_MS = 50;
@@ -42,6 +45,16 @@ const START_EARLY_MS = 30;
  */
 const DRIFT_S = 0.12;
 const DRIFT_PER_RATE_S = 0.1;
+/**
+ * A chunk's sound trails the clock by the output delay, which is longer in media time at higher
+ * speeds (73 ms of media at 1x, 160 ms at 2x, measured). Chunks are only seconds long, so releasing
+ * one the moment the clock reaches its end cut that tail off at every chunk change, and the next
+ * chunk, started on the clock, played over what was left. A chunk now gets this long per unit of
+ * speed to play out and report `ended`, and the next one follows it instead of the clock.
+ */
+const TAIL_GRACE_PER_RATE_MS = 200;
+/** Chunks of a track this close together are one continuous sound. */
+const CONTIGUOUS_MS = 50;
 /** A position this far ahead of the local clock is the backend skipping a gap. */
 const JUMP_MS = 250;
 const HAVE_CURRENT_DATA = 2;
@@ -54,6 +67,10 @@ export class PlaybackEngine {
   private next: number | null = null;
   private loading = false;
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** Wakes the sync for the moment a playing chunk ends, which the sync interval is too coarse to hit. */
+  private handoff: ReturnType<typeof setTimeout> | undefined;
+  /** Where each track's last finished chunk ended, so the next one continues from there. */
+  private finished = new Map<string, number>();
   /** Set while a seek is out: older ticks may still arrive and must not move the clock. */
   private seeking = false;
   private latest: PlaybackPosition | null = null;
@@ -145,6 +162,7 @@ export class PlaybackEngine {
   private halt(): void {
     this.clear();
     clearInterval(this.timer);
+    clearTimeout(this.handoff);
     this.timer = undefined;
     this.anchor = null;
     this.next = null;
@@ -153,6 +171,7 @@ export class PlaybackEngine {
   private clear(): void {
     this.turn += 1;
     this.loading = false;
+    this.finished.clear();
     for (const slot of this.slots) this.release(slot);
     this.slots = [];
   }
@@ -167,8 +186,11 @@ export class PlaybackEngine {
     const positionMs = this.clock();
     if (positionMs === null) return;
     this.slots = this.slots.filter((slot) => {
-      const done = slot.ended || positionMs >= slot.chunk.endMs;
-      if (done) this.release(slot);
+      const done = slot.ended || positionMs >= slot.chunk.endMs + TAIL_GRACE_PER_RATE_MS * this.rate;
+      if (done) {
+        this.finished.set(slot.chunk.track, slot.chunk.endMs);
+        this.release(slot);
+      }
       return !done;
     });
     for (const slot of this.slots) this.place(slot, positionMs);
@@ -180,10 +202,31 @@ export class PlaybackEngine {
   private place(slot: Slot, positionMs: number): void {
     const { audio, chunk } = slot;
     if (positionMs < chunk.startMs - START_EARLY_MS) return;
+    // Past its end the element only plays out its tail, and moving it would cut that off.
+    if (positionMs >= chunk.endMs) return;
     const offset = Math.max(0, positionMs - chunk.startMs) / 1000;
     if (!slot.started) {
+      // The chunk before this one is still behind the clock by its output delay, so starting on the
+      // clock would play the two over each other and skip the start of this one. Follow its progress.
+      const before = this.slots.find(
+        ({ chunk: c, started }) => started && c.track === chunk.track && c.startMs < chunk.startMs,
+      );
+      if (before && !before.ended) {
+        const remainingMs = ((before.audio.duration - before.audio.currentTime) * 1000) / this.rate;
+        slot.startAt ??= this.now() + remainingMs - START_EARLY_MS;
+        const wait = slot.startAt - this.now();
+        if (wait > 0) {
+          clearTimeout(this.handoff);
+          this.handoff = setTimeout(() => this.sync(), wait);
+          return;
+        }
+      }
+      const previousEnd = before?.chunk.endMs ?? this.finished.get(chunk.track);
+      const continues = previousEnd !== undefined && chunk.startMs - previousEnd <= CONTIGUOUS_MS;
+      // A continuing chunk starts at its beginning, or past an overlap with the one before.
+      const start = continues ? Math.max(0, previousEnd - chunk.startMs) / 1000 : offset;
       slot.started = true;
-      if (offset > 0) audio.currentTime = offset;
+      if (start > 0) audio.currentTime = start;
       audio.play().catch((failure: unknown) => {
         // A pause or a new seek interrupts a pending play; that is not a failure.
         if ((failure as Error).name !== 'AbortError') this.fail(slot);
