@@ -14,6 +14,14 @@ On four public AMI meetings a strong model reading the whole meeting found 22 of
 3. **Preview before send.** The dialog shows the line count and a way to exclude lines or speakers.
 4. **Results are labelled.** Every note links to its source lines; cloud notes say "made with your account"; a note the user rejects is removed.
 
+## Consent and containment (must be enforceable, not just displayed)
+
+**Exact outbound payload.** One request per meeting containing only: the system and user prompt text (fixed, versioned), the agenda if the user wrote one, the selected transcript lines with their line numbers and speaker labels as shown in the preview, and nothing else. No audio, no voice profiles, no file names or paths, no other meetings, no account identifiers beyond what the sign-in itself uses. The preview shows this payload verbatim (or the exact line selection plus the fixed prompt).
+
+**One-use consent token.** Created by the main process when the user confirms the preview. It binds: a hash of the exact payload, the meeting id and transcript revision, the destination (OpenAI via the named route), the signed-in account's plan type as read at confirm time, and the purpose ("agenda notes"). It is single use and short-lived. Before sending, the backend recomputes the payload hash, transcript revision and account state; if any differs (transcript edited, lines changed, account switched, token spent or expired) the send is refused and the user must confirm again. The UI never sends text itself; it can only present a token.
+
+**Route enforcement before any private data.** The first slices only ever run on public data. Before any private transcript is allowed, the route must be demonstrated, in tests and on a real install, to: verify via the supported account status that the sign-in is a ChatGPT account and refuse API-key or unknown modes (the dev adapter in PR 682 already does this check and removes API-key variables from the child environment); run with no tools, connectors, plugins, MCP servers, shell or web search available to the model, confirmed by configuration inspection and a negative test (a prompt that asks for a file read must fail); and keep the working directory empty. An empty directory and read-only sandbox alone do not prove isolation, and the plan does not rely on them.
+
 ## Route
 
 Two supported routes exist (research 2026-12-02), in this order of preference:
@@ -33,14 +41,22 @@ If neither is available the cloud action is hidden or shows how to set it up. No
 
 ## Failure modes
 
-| Case                                           | Behaviour                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------ |
-| Not signed in                                  | Unavailable; show the official sign-in steps                 |
-| API-key auth or unclear account                | Refuse; ask the user to sign in with the ChatGPT account     |
-| Quota or workspace limit                       | Say which limit and when it resets; no retry, no credits     |
-| Timeout, cancel, incomplete or invalid JSON    | Discard the draft, keep existing notes, offer a manual retry |
-| Offline                                        | Local path only                                              |
-| Model returns a claim with no supporting lines | Dropped by the local citation check before display           |
+| Case                                                 | Behaviour                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Not signed in                                        | Unavailable; show the official sign-in steps                                    |
+| API-key auth or unclear account                      | Refuse; ask the user to sign in with the ChatGPT account                        |
+| Quota or workspace limit                             | Say which limit and when it resets; no retry, no credits                        |
+| Timeout, cancel, incomplete or invalid JSON          | Discard the draft, keep existing notes, offer a manual retry                    |
+| Offline                                              | Local path only                                                                 |
+| Model returns a claim with an invalid cite or number | Dropped by local range and number validation (not a proof of support)           |
+| Model returns a claim its lines do not support       | Not caught by validation; see Grounding below. Shown only as a reviewable draft |
+
+## Grounding and what "checked" means
+
+Two different checks, never conflated:
+
+1. **Structural validation (local, deterministic):** the cited line range exists in the meeting, numbers and dates in a claim appear in the cited lines, the kind is allowed, duplicates and fragments are removed. This catches malformed output and some inventions. It does not show that a claim is supported.
+2. **Semantic support (not yet solved):** whether the cited lines actually say what the claim says. The dev runs relied on an independent judge. Before this ships there must be a measured support check (a local entailment check or a second pass) with an acceptance criterion, for example at most 5% of displayed claims unsupported on a fixed judged set, and the result must be reported honestly. Until then every generated claim is labelled a draft the user reviews against its source lines, can edit or reject, and is never presented as a verified record. On any failure the existing notes are kept unchanged.
 
 ## Measured on the account route (slice 1, 2026-12-06, public AMI meetings only)
 
@@ -54,7 +70,7 @@ Setup: the Codex build bundled in the ChatGPT app on the owner's Mac, signed in 
 
 High effort was not run on any model.
 
-Reading: no invented claims in any setting (the under-5% bar is met). About 80% recall is met only on the lenient reading (same topic, close enough) by the two sol settings; the strict reading (22 of 28) is met by none. Caveats: the annotated decisions are long multi-speaker spans (up to about 120 lines), so a sentence-level claim cannot match one strictly; the earlier Claude result (22 strict, 25 lenient) was judged by a different judge session, so the two are not directly comparable. A like-for-like judging of both on one rubric is still owed. Four meetings and one judge.
+Reading: no invented claims in any setting (the under-5% bar is met). About 80% recall is met only on the lenient reading (same topic, close enough) by the two sol settings; the strict reading (22 of 28) is met by none. Caveats: the annotated decisions are long multi-speaker spans (up to about 120 lines), so a sentence-level claim cannot match one strictly; the earlier Claude result (22 strict, 25 lenient) was judged by a different judge session, so the two are not directly comparable. Like-for-like judging of both on one rubric is required before any acceptance decision, and the strict recall bar (22 of 28 is 78.6%; the bar needs 23) was not met by any Codex setting. Four meetings and one judge.
 
 ### Usage cost (percent of the user's allowance)
 
@@ -64,11 +80,11 @@ Whole-percent readings before and after each setting, four meetings each, on a s
 - sol medium: about 3 points, weekly +1.
 - astra low: 14 points (unexplained, possibly other use during the run); do not rely on it.
 
-Rule of thumb: about 1 point of the 5-hour window and well under 1 point of the weekly allowance per meeting on sol. Each call also carries about 15k tokens of fixed Codex overhead, so short and long meetings cost about the same. The app should show "typically about 1% of your 5-hour allowance" and read the real figure from the account where the supported surface allows. This is one account on one plan; other plans differ. Re-measure when the model list or plan limits change.
+Rule of thumb: about 1 point of the 5-hour window and well under 1 point of the weekly allowance per meeting on sol. Each call also carries about 15k tokens of fixed Codex overhead, so short and long meetings cost about the same. This is an exploratory observation from one account on one plan, read as rounded percentages on a shared allowance. It is not a product promise: the UI will not state a typical cost until repeatable measurements through a supported usage surface exist (several accounts and plans, repeated runs, other usage controlled). The app may show the account's own remaining allowance where the supported surface exposes it. Re-measure when the model list or plan limits change.
 
 ### Model and effort
 
-Offer the model list the account exposes and default to gpt-6.2-sol at low effort. Evidence: sol low and sol medium tie on lenient recall (23 of 28) and invented (0); medium gains one strict match and costs about 1.5 times the time, which is within noise on four meetings. astra was no better and was the most expensive reading. Effort above medium is not offered by default; a "more thorough" choice may be offered up to medium. High is untested and stays off until measured.
+Offer the model list the account exposes. Provisional default: gpt-6.2-sol at low effort, pending the High-effort test of gpt-6-luna that the owner asked for (not yet run when the numbers above were taken). Evidence: sol low and sol medium tie on lenient recall (23 of 28) and invented (0); medium gains one strict match and costs about 1.5 times the time, which is within noise on four meetings. astra was no better and was the most expensive reading. Effort above medium is not offered by default; a "more thorough" choice may be offered up to medium. High is untested and stays off until measured.
 
 ### Account type in the consent dialog
 
@@ -81,9 +97,9 @@ What the sign-in exposes (supported app-server account read): signed in with Cha
 
 ## Slices (small PRs, each independently reviewed)
 
-1. **Measure the account route (dev-only, public data). Done**, see above; adapter in PR 682. Result: 0 invented, lenient recall 82%, strict 54%. The owner decides whether that is good enough to proceed or whether a better prompt or a like-for-like judging comes first.
-2. **Contract proposal.** A handoff note in `docs/handoffs/` and, with owner approval and a row in `packages/contracts/APPROVALS.md`, the smallest contract: availability check, start summary for a meeting with an explicit consent token, result and error shapes. Mock backend matches exactly.
-3. **Backend service.** Main-process module: Codex detection and login check, isolated scratch run, output schema validation, local citation and number check, consent record. Tests with a fake `codex` executable covering every failure row above.
+1. **Measure the account route (dev-only, public data). Done**, see above; adapter in PR 682. Result: 0 invented, lenient recall 82%, strict 54%. The owner (2026-12-06) judged lenient 82% with no invented claims good enough to build on and expects it to be refined. Open before slice 3: High effort on gpt-6-luna (owner exception), a decision-focused prompt round, and like-for-like judging of the Claude and Codex runs on one rubric.
+2. **Contract proposal.** A handoff note in `docs/handoffs/` and, with owner approval and a row in `packages/contracts/APPROVALS.md`, the smallest contract: availability check (account type, route state), prepare a preview (returns the exact payload and a one-use consent token bound as described above), start a summary with that token only, cancel, result (draft claims with cited ranges and validation flags) and fixed error codes. Mock backend matches exactly. Mock backend matches exactly.
+3. **Backend service.** Main-process module: Codex detection and account-mode check, isolated run with tools and connectors off (verified, see Route enforcement), token validation, output schema validation, structural validation and the semantic support check once it exists, consent record. Tests with a fake `codex` executable covering every failure row above, a changed-payload test that must invalidate the token, and a negative tool-access test.
 4. **UI.** Consent dialog, preview, action and results panel on the Recordings or meeting page, following `docs/design/scribe-design-guide.md`; owner approves screenshots before merge.
 5. **Local improvement (parallel, optional).** Better local path only if a model measurably clears the bars; use the same judge protocol.
 
