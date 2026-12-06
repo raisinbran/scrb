@@ -13,6 +13,8 @@ import {
 
 export const MEDIA_SCHEME = 'scribe-media';
 const MEDIA_HOST = 'media';
+/** The only page allowed to read chunk bytes: the app itself. */
+const APP_ORIGIN = 'scribe://app';
 const TICK_MS = 250;
 /** How long a chunk's URL outlives the chunk's own length, for a reader still finishing it. */
 const GRANT_GRACE_MS = 30_000;
@@ -245,6 +247,7 @@ export class PlaybackMedia {
       request.method !== 'GET' ||
       url.host !== MEDIA_HOST ||
       url.search !== '' ||
+      (request.headers.get('origin') ?? APP_ORIGIN) !== APP_ORIGIN ||
       !match ||
       !session ||
       match[1] !== session.nonce
@@ -275,6 +278,7 @@ export class PlaybackMedia {
       return new Response(new Uint8Array(bytes), {
         status: whole ? 200 : 206,
         headers: {
+          'Access-Control-Allow-Origin': APP_ORIGIN,
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'no-store',
           'Content-Length': String(bytes.length),

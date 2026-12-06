@@ -87,10 +87,10 @@ async function setup(
         chunks: { track: string; startMs: number; endMs: number; url: string }[];
         nextPositionMs: number | null;
       }>,
-    get: (url: string, range?: string) =>
+    get: (url: string, range?: string, origin?: string) =>
       media.serve(
         new Request(url.replace('scribe-media:', 'http:'), {
-          headers: range ? { range } : {},
+          headers: { ...(range && { range }), ...(origin && { origin }) },
         }),
       ),
   };
@@ -250,6 +250,20 @@ describe('scribe-media URLs', () => {
     expect(part.headers.get('content-range')).toBe('bytes 9-14/20');
     expect(await part.text()).toBe('000000');
     expect((await f.get(url, 'bytes=5-')).status).toBe(206);
+  });
+
+  it('lets only the app read the bytes from script, and no other grant or origin', async () => {
+    const f = await setup({ meeting: [A, B] });
+    await f.seek(0);
+    const url = (await f.grant(0)).chunks[0]?.url as string;
+    const app = await f.get(url, undefined, 'scribe://app');
+    expect(app.status).toBe(200);
+    expect(app.headers.get('access-control-allow-origin')).toBe('scribe://app');
+    for (const origin of ['https://example.com', 'scribe://other', 'null']) {
+      expect((await f.get(url, undefined, origin)).status).toBe(404);
+    }
+    const wrongNonce = url.replace(/[0-9a-f]{64}/, '0'.repeat(64));
+    expect((await f.get(wrongNonce, undefined, 'scribe://app')).status).toBe(404);
   });
 
   it('caps a response at 1 MiB', async () => {

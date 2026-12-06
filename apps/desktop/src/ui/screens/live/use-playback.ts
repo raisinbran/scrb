@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MeetingId } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
-import { PlaybackEngine } from '../../lib/playback-engine.ts';
+import { createPlaybackEngine, type AudioPlayer } from '../../lib/stream-engine.ts';
 
 /** Click-to-play state for one meeting. `positionMs` is null while nothing plays. */
 export function usePlayback(meetingId: MeetingId) {
@@ -9,11 +9,11 @@ export function usePlayback(meetingId: MeetingId) {
   const [positionMs, setPositionMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const engine = useRef<PlaybackEngine | null>(null);
+  const engine = useRef<AudioPlayer | null>(null);
   const playing = useRef(false);
 
   useEffect(() => {
-    const audio = new PlaybackEngine(backend, meetingId, setError);
+    const audio = createPlaybackEngine(backend, meetingId, setError);
     engine.current = audio;
     const off = backend.on('playbackPosition', (playback) => {
       if (playback.meetingId !== meetingId) return;

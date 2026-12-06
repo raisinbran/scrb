@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Backend, PlaybackPosition } from '@scrb/contracts';
+import { StreamEngine, type StreamParts } from './stream-engine.ts';
+
+class FakeBuffer extends EventTarget {
+  mode = '';
+  timestampOffset = 0;
+  appended: { at: number; bytes: number }[] = [];
+  buffered = { length: 0, start: () => 0, end: () => 0 };
+  appendBuffer(data: Uint8Array) {
+    this.appended.push({ at: this.timestampOffset, bytes: data.length });
+    queueMicrotask(() => this.dispatchEvent(new Event('updateend')));
+  }
+  remove() {
+    queueMicrotask(() => this.dispatchEvent(new Event('updateend')));
+  }
+}
+
+class FakeSource extends EventTarget {
+  readyState = 'open';
+  buffer = new FakeBuffer();
+  constructor() {
+    super();
+    queueMicrotask(() => this.dispatchEvent(new Event('sourceopen')));
+  }
+  addSourceBuffer() {
+    return this.buffer;
+  }
+  endOfStream() {}
+}
+
+class FakeAudio extends EventTarget {
+  currentTime = 0;
+  paused = true;
+  seeking = false;
+  readyState = 4;
+  volume = 1;
+  muted = false;
+  playbackRate = 1;
+  defaultPlaybackRate = 1;
+  src = '';
+  played = 0;
+  /** What the element has buffered, in seconds. */
+  buffered = { length: 1, start: () => 0, end: () => 100 };
+  play() {
+    this.paused = false;
+    this.played += 1;
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+  }
+  removeAttribute() {}
+  load() {}
+}
+
+/** A one-packet Ogg Opus file (invented bytes) that the engine can parse. */
+function oggBytes(): Uint8Array {
+  const text = (value: string) => [...value].map((c) => c.charCodeAt(0));
+  const page = (data: number[], position: number) => [
+    ...text('OggS'),
+    0,
+    0,
+    position,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    ...new Array(12).fill(0),
+    1,
+    data.length,
+    ...data,
+  ];
+  const head = [...text('OpusHead'), 1, 1, 56, 1, 128, 187, 0, 0, 0, 0, 0];
+  return Uint8Array.from([...page(head, 0), ...page(text('OpusTags'), 0), ...page([1, 2, 3], 192)]);
+}
+
+const chunk = (startMs: number, endMs: number, track: 'microphone' | 'meeting' = 'meeting') => ({
+  track,
+  startMs,
+  endMs,
+  url: `scribe-media://media/n/${track}/${startMs}`,
+});
+
+function setup(failFetch = false) {
+  let listener: (position: PlaybackPosition) => void = () => undefined;
+  const call = vi.fn(async (name: string, request: { positionMs: number }) => {
+    await Promise.resolve();
+    if (name === 'seekAudio')
+      listener({ meetingId: 'm', positionMs: request.positionMs, isPlaying: true });
+    if (name !== 'getPlaybackMedia') return undefined;
+    return request.positionMs < 5000
+      ? { chunks: [chunk(0, 5000), chunk(5000, 10_000)], nextPositionMs: null }
+      : { chunks: [], nextPositionMs: null };
+  });
+  const backend = {
+    call,
+    on: (_name: string, handler: typeof listener) => {
+      listener = handler;
+      return () => undefined;
+    },
+  } as unknown as Backend;
+  const audios: FakeAudio[] = [];
+  const sources: FakeSource[] = [];
+  const revoked: string[] = [];
+  const parts = {
+    createAudio: () => audios[audios.push(new FakeAudio()) - 1],
+    createSource: () => sources[sources.push(new FakeSource()) - 1],
+    createUrl: () => 'blob:x',
+    revokeUrl: (value: string) => revoked.push(value),
+    fetchBytes: async () => {
+      if (failFetch) throw new Error('nope');
+      return oggBytes();
+    },
+  } as unknown as StreamParts;
+  let clock = 0;
+  const errors: string[] = [];
+  const engine = new StreamEngine(
+    backend,
+    'm',
+    (m) => errors.push(m),
+    parts,
+    () => clock,
+  );
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+    }
+  };
+  return {
+    engine,
+    call,
+    audios,
+    sources,
+    revoked,
+    errors,
+    settle,
+    advance: (ms: number) => ((clock += ms), vi.advanceTimersByTimeAsync(50)),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('StreamEngine', () => {
+  it('plays a track on one element and appends its chunks one after the other', async () => {
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    expect(f.audios).toHaveLength(1);
+    expect(f.audios[0]?.played).toBe(1);
+    const at = f.sources[0]?.buffer.appended.map((a) => a.at);
+    // The header goes in at 0, then the two chunks at their own times.
+    expect(at).toEqual([0, 0, 5]);
+  });
+
+  it('moves the element back to the clock only when it has drifted past the allowance', async () => {
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    const audio = f.audios[0] as FakeAudio;
+    await f.advance(1000);
+    audio.currentTime = 0.95;
+    await f.advance(50);
+    expect(audio.currentTime).toBe(0.95);
+    audio.currentTime = 0.3;
+    await f.advance(50);
+    expect(audio.currentTime).toBeCloseTo(1.1, 1);
+  });
+
+  it('applies speed and volume to the element, and releases it when paused', async () => {
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    const audio = f.audios[0] as FakeAudio;
+    f.engine.setRate(2);
+    f.engine.setVolume(0.5, true);
+    expect([audio.playbackRate, audio.defaultPlaybackRate, audio.volume, audio.muted]).toEqual([
+      2,
+      2,
+      0.5,
+      true,
+    ]);
+    f.engine.dispose();
+    expect(audio.paused).toBe(true);
+    expect(f.revoked).toEqual(['blob:x']);
+  });
+
+  it('carries on with per-chunk playback from the clock when the audio cannot be read', async () => {
+    vi.stubGlobal('Audio', FakeAudio);
+    const f = setup(true);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    void f.engine.seek(0);
+    await f.settle();
+    await f.advance(500);
+    await f.settle();
+    expect(f.audios).toHaveLength(0);
+    const seeks = f.call.mock.calls.filter(([name]) => name === 'seekAudio');
+    expect(seeks.length).toBe(2);
+    expect(f.errors).toEqual([]);
+  });
+});

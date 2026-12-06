@@ -11,8 +11,18 @@ export const APP_ORIGIN = `${APP_SCHEME}://app`;
 export function registerAppScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
-    // Audio elements only: `stream` allows Range playback, and fetch stays unsupported.
-    { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
+    // Read-only audio: `stream` allows Range playback, and fetch (cross-origin, from the app only,
+    // see `PlaybackMedia.serve`) lets the player feed one continuous element.
+    {
+      scheme: MEDIA_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        stream: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+      },
+    },
   ]);
 }
 
