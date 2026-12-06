@@ -32,7 +32,7 @@ const DEFAULT_VIEWPORT_PX = 600;
 /** Room kept above the current row when following, so the line before it stays visible. */
 const FOLLOW_MARGIN_PX = 24;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
-
+const MIN_VISIBLE_WHOLE_COMPUTER_SILENCE_MS = 10_000;
 const TRACK_NAMES: Record<TimelineGap['track'], string> = {
   microphone: 'Microphone audio',
   meeting: 'Meeting audio',
@@ -46,10 +46,20 @@ function gapName(gap: TimelineGap): string {
     case 'computerAsleep':
       return 'Computer asleep';
     case 'possiblyMissing':
+      if (gap.track === 'meeting') return 'No meeting sound';
       return `${TRACK_NAMES[gap.track]} may be missing`;
     case 'audioMissing':
       return `${TRACK_NAMES[gap.track]} missing`;
   }
+}
+
+export function visibleTimelineGaps(gaps: TimelineGap[]): TimelineGap[] {
+  return gaps.filter(
+    (gap) =>
+      gap.kind !== 'possiblyMissing' ||
+      gap.track !== 'meeting' ||
+      gap.endMs - gap.startMs >= MIN_VISIBLE_WHOLE_COMPUTER_SILENCE_MS,
+  );
 }
 
 function isTextEntry(target: EventTarget | null): boolean {
@@ -383,14 +393,14 @@ interface TranscriptTabProps {
   onEditorOpenChange?(open: boolean): void;
   /** Names the meeting whose reading position is kept while another tab is open. */
   restoreKey?: string;
-  /** Filled with the in-tab jump, so the player's Show in transcript can scroll to the playhead. */
+  /** Filled with the in-tab jump, so the player's Jump to playback can scroll to the playhead. */
   controlRef?: MutableRefObject<{ jumpToPosition(): void } | null>;
   /** Reports whether the list is already following the playhead (or has none to follow). */
   onFollowChange?(following: boolean): void;
 }
 
 export interface TranscriptEditing {
-  correctWord(wordId: string, text: string, remember: boolean): Promise<void>;
+  correctWord(wordId: string, text: string, remember: boolean, applyToAll: boolean): Promise<void>;
   renameSpeaker(speakerId: string, name: string): Promise<void>;
 }
 
@@ -412,6 +422,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
     onFollowChange,
   } = props;
   const { segments, speakers, totalSegments, loading, error } = transcript;
+  const visibleGaps = useMemo(() => visibleTimelineGaps(gaps), [gaps]);
   const [density] = useTranscriptDensity();
   const scroller = useRef<HTMLDivElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
@@ -421,7 +432,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
   const [viewportPx, setViewportPx] = useState(DEFAULT_VIEWPORT_PX);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map());
 
-  const rows = useMemo(() => buildRows(segments, gaps), [segments, gaps]);
+  const rows = useMemo(() => buildRows(segments, visibleGaps), [segments, visibleGaps]);
   const labels = useMemo(
     () => new Map(speakers.map((speaker: Speaker) => [speaker.id, speaker.label])),
     [speakers],
@@ -862,8 +873,8 @@ export function TranscriptTab(props: TranscriptTabProps) {
           getRect={() =>
             document.querySelector(`[data-word="${editWord.id}"]`)?.getBoundingClientRect() ?? null
           }
-          onApply={async (text, remember) => {
-            await editing.correctWord(editWord.id, text, remember);
+          onApply={async (text, remember, applyToAll) => {
+            await editing.correctWord(editWord.id, text, remember, applyToAll);
             closeEditor();
           }}
           onCancel={closeEditor}

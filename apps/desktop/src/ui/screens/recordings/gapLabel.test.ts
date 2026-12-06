@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineGap } from '@scrb/contracts';
-import { gapLabel } from './TranscriptTab.tsx';
+import { gapLabel, visibleTimelineGaps } from './TranscriptTab.tsx';
 
 const gap = (
   kind: TimelineGap['kind'],
@@ -24,13 +24,35 @@ describe('gapLabel', () => {
 
   it('is calm about a low-confidence gap', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 20_000))).toBe(
-      'Meeting audio may be missing, 00:10 to 00:20',
+      'No meeting sound, 00:10 to 00:20',
     );
+  });
+
+  it('uses a plain note for whole-computer silence at every duration', () => {
+    expect(gapLabel(gap('possiblyMissing', 'meeting', 10_000, 50_000))).toBe(
+      'No meeting sound, 00:10 to 00:50',
+    );
+    expect(gapLabel(gap('possiblyMissing', 'meeting', 50_000, 350_000))).toBe(
+      'No meeting sound, 00:50 to 05:50',
+    );
+  });
+
+  it('hides possible meeting-silence gaps shorter than ten seconds', () => {
+    const short = gap('possiblyMissing', 'meeting', 0, 9_999);
+    const mild = gap('possiblyMissing', 'meeting', 0, 10_000);
+    const confirmed = gap('audioMissing', 'meeting', 0, 10_000);
+    expect(visibleTimelineGaps([short, mild, confirmed])).toEqual([mild, confirmed]);
+  });
+
+  it('keeps a short failed-open whole-computer gap visible', () => {
+    // Recovery keeps failed opens as audioMissing, so a short one is never filtered out.
+    const failedOpen = gap('audioMissing', 'meeting', 0, 2_000);
+    expect(visibleTimelineGaps([failedOpen])).toEqual([failedOpen]);
   });
 
   it('never shows a zero-length range', () => {
     expect(gapLabel(gap('possiblyMissing', 'meeting', 150_106, 150_138))).toBe(
-      'Meeting audio may be missing, 02:30 to 02:31',
+      'No meeting sound, 02:30 to 02:31',
     );
     expect(gapLabel(gap('audioMissing', 'meeting', 150_000, 150_000))).toBe(
       'Meeting audio missing, at 02:30',

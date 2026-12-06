@@ -1,17 +1,57 @@
-import { isMicVoiceId, YOU_ID, type FinalTranscript } from '@scrb/transcription';
-import { errorFields, type Library, type VoiceEntry } from '@scrb/storage';
+import { isMicVoiceId, YOU_ID, type FinalSpeaker, type FinalTranscript } from '@scrb/transcription';
+import { errorFields, type Library, type VoiceEntry, type VoicesFile } from '@scrb/storage';
 import {
   APPROVED_EMBEDDING_SHA256,
   APPROVED_PROFILE_MODEL,
   hashModel,
 } from './profile-matching.ts';
 
-/**
- * Keeps every speaker's voice from a finished pass in the meeting folder (`voices.json`), but
- * only when the meeting opted in and the embedding model is the approved one. Optional: any
- * failure is logged and the pass carries on. Call before the transcript is applied, so the
- * speaker-contribution repair that follows sees the new file. A re-run replaces the file.
- */
+export function finalVoiceEntries(speakers: FinalSpeaker[]): VoiceEntry[] {
+  return speakers.flatMap((voice) => {
+    const vector = voice.embedding ?? [];
+    const norm = Math.hypot(...vector);
+    if (
+      voice.id === YOU_ID ||
+      isMicVoiceId(voice.id) ||
+      vector.length === 0 ||
+      !(norm > 0) ||
+      !Number.isFinite(norm) ||
+      !Number.isInteger(voice.embeddingSegments) ||
+      voice.embeddingSegments < 1
+    ) {
+      return [];
+    }
+    return [
+      {
+        speakerId: voice.id,
+        embedding: Float32Array.from(vector, (value) => value / norm),
+        segments: voice.embeddingSegments,
+      },
+    ];
+  });
+}
+
+/** Prepare new evidence without touching the previously saved transcript or voice file. */
+export async function prepareFinalVoices(
+  library: Library,
+  meetingId: string,
+  transcript: FinalTranscript,
+  modelPath: string | undefined,
+  fingerprint: (path: string) => Promise<string> = hashModel,
+): Promise<VoicesFile | null> {
+  try {
+    const enabled = (await library.getMeeting(meetingId)).buildVoiceProfiles;
+    if (!enabled || !modelPath || (await fingerprint(modelPath)) !== APPROVED_EMBEDDING_SHA256) {
+      return null;
+    }
+    return { modelId: APPROVED_PROFILE_MODEL, speakers: finalVoiceEntries(transcript.speakers) };
+  } catch (error) {
+    library.logger.log('warn', 'voices-not-saved', errorFields(error));
+    return null;
+  }
+}
+
+/** Standalone save for the existing voice-file API; turning off the setting alone preserves data. */
 export async function saveFinalVoices(
   library: Library,
   meetingId: string,
@@ -20,38 +60,10 @@ export async function saveFinalVoices(
   fingerprint: (path: string) => Promise<string> = hashModel,
 ): Promise<void> {
   try {
-    const qualifies =
-      (await library.getMeeting(meetingId)).buildVoiceProfiles &&
-      modelPath !== undefined &&
-      (await fingerprint(modelPath)) === APPROVED_EMBEDDING_SHA256;
-    if (!qualifies) {
-      // A re-run replaces the old file, so a pass that no longer qualifies must not leave it.
-      await library.deleteVoices(meetingId);
-      return;
-    }
-    const speakers: VoiceEntry[] = transcript.speakers.flatMap((voice) => {
-      const vector = voice.embedding ?? [];
-      const norm = Math.hypot(...vector);
-      if (
-        voice.id === YOU_ID ||
-        isMicVoiceId(voice.id) ||
-        vector.length === 0 ||
-        !(norm > 0) ||
-        !Number.isFinite(norm) ||
-        !Number.isInteger(voice.embeddingSegments) ||
-        voice.embeddingSegments < 1
-      ) {
-        return [];
-      }
-      return [
-        {
-          speakerId: voice.id,
-          embedding: Float32Array.from(vector, (value) => value / norm),
-          segments: voice.embeddingSegments,
-        },
-      ];
-    });
-    await library.saveVoices(meetingId, { modelId: APPROVED_PROFILE_MODEL, speakers });
+    if (!(await library.getMeeting(meetingId)).buildVoiceProfiles) return;
+    const voices = await prepareFinalVoices(library, meetingId, transcript, modelPath, fingerprint);
+    if (voices) await library.saveVoices(meetingId, voices);
+    else await library.deleteVoices(meetingId);
   } catch (error) {
     library.logger.log('warn', 'voices-not-saved', errorFields(error));
   }

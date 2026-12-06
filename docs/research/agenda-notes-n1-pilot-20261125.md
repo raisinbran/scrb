@@ -14,11 +14,11 @@ No local LLM is installed on this Mac: no `llama-server`, Ollama or LM Studio, a
 
 ## Replay numbers (one invented meeting, so these are illustrative)
 
-| Scripted output | Decision recall | Date recall | Hallucination | Valid citations | Normalized edit distance |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Agenda-aware, faithful | 3/3 | 2/2 | 0/11 | 11/11 | 0.00 |
-| Agenda-aware, flawed | 0/3 | 1/2 | 4/10 (40%) | 9/10 | 1.09 (6 ins, 5 del, 1 move) |
-| Unstructured baseline (12 transcript lines filed under one topic) | 2/3 | 1/2 | 0/12 | 12/12 | 1.27 (2 ins, 3 del, 9 move) |
+| Scripted output                                                   | Decision recall | Date recall | Hallucination | Valid citations |    Normalized edit distance |
+| ----------------------------------------------------------------- | --------------: | ----------: | ------------: | --------------: | --------------------------: |
+| Agenda-aware, faithful                                            |             3/3 |         2/2 |          0/11 |           11/11 |                        0.00 |
+| Agenda-aware, flawed                                              |             0/3 |         1/2 |    4/10 (40%) |            9/10 | 1.09 (6 ins, 5 del, 1 move) |
+| Unstructured baseline (12 transcript lines filed under one topic) |             2/3 |         1/2 |          0/12 |           12/12 | 1.27 (2 ins, 3 del, 9 move) |
 
 The flawed output plants an invented date, a polarity flip, an invented topic id, an out-of-range citation, a stale superseded value, a wrong-topic placement and a duplicate; the scorer flagged each as intended (asserted in the test). The faithful-versus-baseline delta (edit distance 0.00 vs 1.27) shows only that the scorer separates structured, placed notes from an echo; the baseline was written by hand.
 

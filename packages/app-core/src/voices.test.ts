@@ -104,6 +104,17 @@ describe('voices.json after a final pass', () => {
     expect(await library.readVoices(on)).toBeNull();
   });
 
+  it('keeps an existing voices file when profile building is turned off', async () => {
+    const id = await meeting(true);
+    await saveFinalVoices(library, id, transcript(), '/model.onnx', approved);
+    const before = JSON.stringify(await library.readVoices(id));
+    await library.updateMeeting(id, { buildVoiceProfiles: false });
+
+    await saveFinalVoices(library, id, transcript([0, 1, 0]), '/model.onnx', approved);
+
+    expect(JSON.stringify(await library.readVoices(id))).toBe(before);
+  });
+
   it('skips vectors that are empty, zero or not finite', async () => {
     const id = await meeting(true);
     for (const bad of [
@@ -115,7 +126,7 @@ describe('voices.json after a final pass', () => {
     }
   });
 
-  it('the queue writes it before applying the transcript, and a re-run replaces it', async () => {
+  it('the queue commits voices for the saved transcript, and a re-run replaces them', async () => {
     const id = await meeting(true);
     const run: RunFinalPass = async (input) => {
       input.onEmbeddingModel?.('/model.onnx');

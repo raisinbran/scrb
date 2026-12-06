@@ -180,7 +180,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  align-items: center;
+  /* Text beside a button lines up on its baseline; centring boxes leaves a mono path visibly high. */
+  align-items: baseline;
 }
 
 .path {

@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import type { AgendaMeeting } from '../../eval/model-test/agenda.js';
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  assertOutsideGit,
+  candidateWindows,
   checkTextOptIn,
   decisionDiag,
   diagnose,
+  groundFacts,
   generateTwoPass,
   parseSpans,
+  safeWriteFile,
   textAllowedFor,
 } from '../../eval/model-test/agenda-twopass.js';
 import { synthMeeting } from '../../eval/model-test/agenda-synth.js';
 import type { Backend } from '../../eval/model-test/backend.js';
-import { CANDIDATE_SYSTEM, twoPassPromptHash } from '../../eval/model-test/prompts.js';
+import {
+  CANDIDATE_SYSTEM,
+  GROUNDING_SYSTEM,
+  twoPassPromptHash,
+} from '../../eval/model-test/prompts.js';
 
 const M: AgendaMeeting = {
   agenda: '1. Budget\n2. Hiring',
@@ -37,16 +46,154 @@ const scripted = (spans: string[], facts: unknown[]): Backend => ({
     JSON.stringify(
       req.system === CANDIDATE_SYSTEM
         ? { spans: spans.map((lines) => ({ lines })) }
-        : {
-            facts: (facts as { id: number }[]).map(({ id, ...f }) => ({
-              ...f,
-              span: spans[id - 1],
-            })),
-          },
+        : req.system === GROUNDING_SYSTEM
+          ? {
+              checks: JSON.parse(req.user.slice(req.user.lastIndexOf('\n') + 1)).map(
+                ({ id }: { id: number }) => ({ id, supported: true }),
+              ),
+            }
+          : {
+              facts: (facts as { id: number }[]).map(({ id, ...f }) => ({
+                ...f,
+                span: spans[id - 1],
+              })),
+            },
     ),
 });
 
+describe('text output guard', () => {
+  it('refuses a missing path and a path inside a git checkout, and allows a temporary folder', () => {
+    expect(() => assertOutsideGit(undefined)).toThrow();
+    expect(() => assertOutsideGit(join(process.cwd(), 'out.json'))).toThrow(/git checkout/);
+    expect(() => assertOutsideGit(join(tmpdir(), 'ami-out', 'x.json'))).not.toThrow();
+  });
+  it('follows a symlink: a path outside the checkout that links into it is refused', () => {
+    const link = join(mkdtempSync(join(tmpdir(), 'ami-link-')), 'into-repo');
+    symlinkSync(process.cwd(), link);
+    expect(() => assertOutsideGit(join(link, 'sub', 'out.json'))).toThrow(/git checkout/);
+  });
+  it('safeWriteFile refuses a link at the output file, dangling or not, and never writes through it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ami-leaf-'));
+    const target = join(process.cwd(), 'leaf-target-should-not-exist.json');
+    const dangling = join(dir, 'dangling.json');
+    symlinkSync(target, dangling);
+    expect(() => safeWriteFile(dangling, 'x')).toThrow(/E_OUT_NOT_PLAIN_FILE/);
+    expect(existsSync(target)).toBe(false);
+    const real = join(process.cwd(), 'package.json');
+    const live = join(dir, 'live.json');
+    symlinkSync(real, live);
+    const before = readFileSync(real, 'utf8');
+    expect(() => safeWriteFile(live, 'x')).toThrow(/E_OUT_NOT_PLAIN_FILE/);
+    expect(readFileSync(real, 'utf8')).toBe(before);
+  });
+  it('safeWriteFile writes a plain file outside git and replaces an existing plain file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ami-plain-'));
+    const f = join(dir, 'sub', 'out.json');
+    safeWriteFile(f, 'one');
+    writeFileSync(join(dir, 'sub', 'other.json'), 'keep');
+    safeWriteFile(f, 'two');
+    expect(readFileSync(f, 'utf8')).toBe('two');
+    expect(() => safeWriteFile(join(process.cwd(), 'nope.json'), 'x')).toThrow(/git checkout/);
+  });
+});
+
+describe('candidate windowing', () => {
+  const legacy = (from: number, to: number, width: number, overlap: number) => {
+    const out = [];
+    for (let a = from; a <= to; a += width - overlap) {
+      const w = { from: a, to: Math.min(to, a + width - 1) };
+      out.push(w);
+      if (w.to >= to) break;
+    }
+    return out;
+  };
+  it('adds no redundant tail window at exact width and exact stride bounds', () => {
+    expect(candidateWindows(0, 49)).toEqual([{ from: 0, to: 49 }]);
+    expect(candidateWindows(0, 94)).toEqual([
+      { from: 0, to: 49 },
+      { from: 45, to: 94 },
+    ]);
+    expect(candidateWindows(0, 0)).toEqual([{ from: 0, to: 0 }]);
+    expect(candidateWindows(10, 59)).toEqual([{ from: 10, to: 59 }]);
+  });
+  it('covers a partial tail and matches the previous loop for every length', () => {
+    expect(candidateWindows(0, 99)).toEqual([
+      { from: 0, to: 49 },
+      { from: 45, to: 94 },
+      { from: 90, to: 99 },
+    ]);
+    for (let to = 0; to < 300; to += 1)
+      expect(candidateWindows(0, to)).toEqual(legacy(0, to, 50, 5));
+  });
+  it('supports a 25/5 schedule and rejects invalid settings', () => {
+    expect(candidateWindows(0, 49, 25, 5)).toEqual([
+      { from: 0, to: 24 },
+      { from: 20, to: 44 },
+      { from: 40, to: 49 },
+    ]);
+    expect(() => candidateWindows(0, 3, 4, 4)).toThrow(RangeError);
+    expect(() => candidateWindows(3, 2)).toThrow(RangeError);
+  });
+});
+
 describe('two-pass pipeline', () => {
+  it('keeps only claims confirmed by their cited lines', async () => {
+    const facts = [
+      {
+        topic: 'o1',
+        kind: 'decision' as const,
+        text: 'The launch is delayed',
+        cite: { from: 2, to: 2 },
+      },
+      {
+        topic: 'o1',
+        kind: 'decision' as const,
+        text: 'The launch is cancelled',
+        cite: { from: 3, to: 3 },
+      },
+    ];
+    const backend: Backend = {
+      id: 'grounding',
+      complete: async (req) =>
+        JSON.stringify(
+          req.system === GROUNDING_SYSTEM
+            ? {
+                checks: [
+                  { id: 1, supported: false },
+                  { id: 0, supported: true },
+                ],
+              }
+            : {},
+        ),
+    };
+    const result = await groundFacts(
+      facts,
+      [
+        { text: 'Unused' },
+        { text: 'The launch will be delayed.' },
+        { text: 'The launch is still planned.' },
+      ],
+      backend,
+    );
+    expect(result.facts).toEqual([facts[0]]);
+    expect(result.dropped).toBe(1);
+  });
+
+  it('fails closed when the verifier omits an item or its citation is invalid', async () => {
+    const facts = [
+      { topic: 'o1', kind: 'decision' as const, text: 'A claim', cite: { from: 1, to: 1 } },
+      { topic: 'o1', kind: 'info' as const, text: 'No citation', cite: null },
+    ];
+    const backend: Backend = {
+      id: 'grounding',
+      complete: async () => JSON.stringify({ checks: [] }),
+    };
+    await expect(groundFacts(facts, [{ text: 'Evidence' }], backend)).resolves.toEqual({
+      facts: [],
+      dropped: 2,
+    });
+  });
+
   it('moves a span to the line that holds the quote, and drops it when none does', () => {
     const lines = M.lines;
     const chunk = { from: 0, to: 3 };
@@ -136,6 +283,12 @@ describe('two-pass pipeline', () => {
     const b: Backend = {
       id: 'w',
       complete: async (req) => {
+        if (req.system === GROUNDING_SYSTEM) {
+          const input = JSON.parse(req.user.slice(req.user.lastIndexOf('\n') + 1)) as {
+            id: number;
+          }[];
+          return JSON.stringify({ checks: input.map(({ id }) => ({ id, supported: true })) });
+        }
         if (req.system === CANDIDATE_SYSTEM) {
           p1 += 1;
           const first = Number(/\[L(\d+)\]/.exec(req.user)![1]);
@@ -156,6 +309,76 @@ describe('two-pass pipeline', () => {
     expect(g.unanswered).toBe(batches.length);
     expect(g.other).toBe(batches.length);
   });
+  it('grounds the citation that is kept after re-anchoring, and refuses an unsupported replacement', async () => {
+    const shown: string[] = [];
+    const base = scripted(
+      ['L1'],
+      [{ id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' }],
+    );
+    const backend: Backend = {
+      id: 'g',
+      complete: async (req) => {
+        if (req.system !== GROUNDING_SYSTEM) return base.complete(req);
+        const asked = JSON.parse(req.user.slice(req.user.lastIndexOf('\n') + 1)) as {
+          id: number;
+          evidence: string;
+        }[];
+        shown.push(...asked.map((a) => a.evidence));
+        return JSON.stringify({ checks: asked.map(({ id }) => ({ id, supported: false })) });
+      },
+    };
+    const g = await generateTwoPass(M, backend);
+    // the check saw the replacement line (L3), not the stale model citation (L1)
+    expect(shown.length).toBe(1);
+    expect(shown[0]).toContain('[L3]');
+    expect(shown[0]).not.toContain('[L1]');
+    expect(g.facts).toEqual([]);
+    expect(g.groundingDropped).toBe(1);
+  });
+
+  it('credits one predicted decision to at most one gold decision', async () => {
+    const two: AgendaMeeting = {
+      ...M,
+      facts: [
+        M.facts[1]!,
+        { topic: 'o1', kind: 'decision', text: 'Another choice on the same line', line: 3 },
+      ],
+    };
+    const b = scripted(
+      ['L3'],
+      [{ id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' }],
+    );
+    const g = await generateTwoPass(two, b);
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const d = await decisionDiag(two, g, g.verdicts, [-1, -1], embed, 0.99);
+    expect(d.gold).toBe(2);
+    expect(d.keptAsDecision).toBe(1);
+    expect(d.spanCovered).toBe(1);
+  });
+
+  it('does not let an earlier weaker claim use up the one that holds the value', async () => {
+    const b = scripted(
+      ['L3'],
+      [{ id: 1, topic: 'o1', kind: 'decision', text: 'Marketing cut to $4,000' }],
+    );
+    const g = await generateTwoPass(M, b);
+    const strong = g.facts[0]!;
+    const weak = { ...strong, text: 'Marketing spend was reduced' };
+    const embed = async (t: string[]) => t.map(() => Float32Array.of(1));
+    const r = { ...g, facts: [weak, strong] };
+    const d = await decisionDiag(M, r, ['ok', 'ok'], [-1, -1, -1], embed, 0.99);
+    expect(d.spanCovered).toBe(1);
+    const flipped = await decisionDiag(
+      M,
+      { ...g, facts: [strong, weak] },
+      ['ok', 'ok'],
+      [-1, -1, -1],
+      embed,
+      0.99,
+    );
+    expect(flipped.spanCovered).toBe(1);
+  });
+
   it('explains uncredited decisions at the scorer, numbers only', async () => {
     const b = scripted(
       ['L3', 'L4'],
@@ -173,7 +396,7 @@ describe('two-pass pipeline', () => {
       candidate: 2,
       keptAsDecision: 2,
       keptOk: 2,
-      correctedCredited: 2,
+      spanCovered: 2,
       originalCredited: 0,
       topicRight: 1,
     });

@@ -79,6 +79,9 @@ describe('isValidRequest', () => {
         remember: false,
       }),
     ).toBe(true);
+    const base = { meetingId: 'm-1', range, text: 'Alstom', remember: false };
+    expect(isValidRequest('applyCorrection', { ...base, applyToAll: true })).toBe(true);
+    expect(isValidRequest('applyCorrection', { ...base, applyToAll: 'yes' })).toBe(false);
     expect(
       isValidRequest('reassignSpeaker', { meetingId: 'm-1', range, speakerId: 'speaker-1' }),
     ).toBe(true);

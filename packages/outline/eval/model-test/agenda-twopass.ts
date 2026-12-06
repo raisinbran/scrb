@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { cleanClaim, containment, usableClaim } from './agenda-hygiene.js';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   parseLines,
@@ -12,7 +13,14 @@ import {
   type GenResult,
 } from './agenda.js';
 import type { Backend } from './backend.js';
-import { CANDIDATE_SYSTEM, CLASSIFY_SYSTEM, promptCandidates, promptClassify } from './prompts.js';
+import {
+  CANDIDATE_SYSTEM,
+  CLASSIFY_SYSTEM,
+  GROUNDING_SYSTEM,
+  promptCandidates,
+  promptClassify,
+  promptGrounding,
+} from './prompts.js';
 import { citationSupported, dot, similarity, type Embed, type Word } from './match.js';
 import { numbersOf, reconcile, type ReconcileStats } from './reconcile.js';
 import { parseJson, prepare } from './run.js';
@@ -40,6 +48,61 @@ export interface TwoPassResult extends GenResult {
   /** Candidates the classifier called "other", and candidates it did not answer. */
   other: number;
   unanswered: number;
+  /** Classified facts rejected because the local entailment check did not confirm support. */
+  groundingDropped: number;
+  /** Classified facts dropped because the cleaned claim was too short, stuttered or was a sign-off. */
+  hygieneDropped: number;
+  /** Claims whose text the clean-up changed (markers always; leading filler only with hygiene on). */
+  hygieneRewritten: number;
+}
+
+export async function groundFacts(
+  facts: readonly GenFact[],
+  lines: readonly { text: string }[],
+  backend: Backend,
+): Promise<{ facts: GenFact[]; dropped: number }> {
+  if (facts.length === 0) return { facts: [], dropped: 0 };
+  const request: { id: number; claim: string; evidence: string }[] = [];
+  const invalid = new Set<number>();
+  facts.forEach((fact, index) => {
+    const cite = fact.cite;
+    if (!cite || cite.from < 1 || cite.to < cite.from || cite.to > lines.length) {
+      invalid.add(index);
+      return;
+    }
+    request.push({
+      id: index,
+      claim: fact.text,
+      evidence: lines
+        .slice(cite.from - 1, cite.to)
+        .map((line, offset) => `[L${cite.from + offset}] ${line.text}`)
+        .join('\n'),
+    });
+  });
+  if (request.length === 0) return { facts: [], dropped: facts.length };
+  try {
+    const parsed = parseJson(
+      await backend.complete({ system: GROUNDING_SYSTEM, user: promptGrounding(request) }),
+    ) as { checks?: { id?: unknown; supported?: unknown }[] };
+    if (!Array.isArray(parsed.checks) || parsed.checks.length !== request.length)
+      return { facts: [], dropped: facts.length };
+    const checks = new Map<number, boolean>();
+    for (const check of parsed.checks) {
+      if (
+        typeof check.id !== 'number' ||
+        !Number.isInteger(check.id) ||
+        typeof check.supported !== 'boolean' ||
+        checks.has(check.id) ||
+        !request.some((item) => item.id === check.id)
+      )
+        return { facts: [], dropped: facts.length };
+      checks.set(check.id, check.supported);
+    }
+    const kept = facts.filter((_, index) => !invalid.has(index) && checks.get(index) === true);
+    return { facts: kept, dropped: facts.length - kept.length };
+  } catch {
+    return { facts: [], dropped: facts.length };
+  }
 }
 
 const norm = (s: string): string =>
@@ -114,10 +177,39 @@ const WINDOW = 50;
 const OVERLAP = 5;
 const BATCH = 12;
 
+/**
+ * Overlapping pass-1 windows over inclusive, zero-based chunk bounds. Stops as soon as a window reaches
+ * the last line, so no redundant tail window is produced.
+ */
+export function candidateWindows(
+  from: number,
+  to: number,
+  width = WINDOW,
+  overlap = OVERLAP,
+): Span[] {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from)
+    throw new RangeError('Invalid chunk bounds');
+  if (
+    !Number.isInteger(width) ||
+    width < 1 ||
+    !Number.isInteger(overlap) ||
+    overlap < 0 ||
+    overlap >= width
+  )
+    throw new RangeError('Invalid window width or overlap');
+  const out: Span[] = [];
+  for (let start = from; start <= to; start += width - overlap) {
+    const end = Math.min(to, start + width - 1);
+    out.push({ from: start, to: end });
+    if (end >= to) break;
+  }
+  return out;
+}
+
 export async function generateTwoPass(
   m: AgendaMeeting,
   backend: Backend,
-  opts: { noResolve?: boolean } = {},
+  opts: { noResolve?: boolean; hygiene?: boolean } = {},
 ): Promise<TwoPassResult> {
   const items = parseOutline(m.agenda).items;
   const p = prepare(m);
@@ -130,14 +222,16 @@ export async function generateTwoPass(
   let failedPass1 = 0;
   let failedPass2 = 0;
   let resolvedCites = 0;
+  let groundingDropped = 0;
+  let hygieneDropped = 0;
+  let rewritten = 0;
   const errors: string[] = [];
   const label = (sp: Span): string => (sp.from === sp.to ? `L${sp.from}` : `L${sp.from}-L${sp.to}`);
   for (const c of p.chunks) {
     // Pass 1 runs on short windows: a 7B model finds more in 50 lines than in 200.
     const spans: Span[] = [];
     const have = new Set<string>();
-    for (let a = c.from; a <= c.to; a += WINDOW - OVERLAP) {
-      const w = { from: a, to: Math.min(c.to, a + WINDOW - 1) };
+    for (const w of candidateWindows(c.from, c.to)) {
       const transcript = m.lines
         .slice(w.from, w.to + 1)
         .map((l, k) => `[L${w.from + k + 1}] ${l.speaker}: ${l.text}`)
@@ -156,7 +250,6 @@ export async function generateTwoPass(
         failedPass1 += 1;
         errors.push(`p1:${e instanceof Error ? e.message : 'x'}`);
       }
-      if (w.to >= c.to) break;
     }
     spans.sort((x, y) => x.from - y.from || x.to - y.to);
     candidates.push(...spans);
@@ -195,12 +288,20 @@ export async function generateTwoPass(
             m.lines.length,
           );
           if (!g) continue;
+          const before = g.text;
+          g.text = cleanClaim(g.text, { filler: opts.hygiene === true });
+          if (g.text !== before) rewritten += 1;
+          if (opts.hygiene && !usableClaim(g.text).ok) {
+            hygieneDropped += 1;
+            continue;
+          }
           delete g.owner;
           g.cite = { ...span };
           incoming.push(g);
         }
         unanswered += batch.length - answered.size;
         dropped += batch.length - incoming.length;
+        // Re-anchor first, then ground: the entailment check must see the citation that is kept.
         if (!opts.noResolve)
           for (const f of incoming) {
             const w = verifyWhy(f, items, m.lines);
@@ -219,7 +320,9 @@ export async function generateTwoPass(
               resolvedCites += 1;
             }
           }
-        facts = reconcile(facts, incoming, reconciled);
+        const grounded = await groundFacts(incoming, m.lines, backend);
+        groundingDropped += grounded.dropped;
+        facts = reconcile(facts, grounded.facts, reconciled);
       } catch (e) {
         failedPass2 += 1;
         errors.push(`p2:${e instanceof Error ? e.message : 'x'}`);
@@ -245,6 +348,9 @@ export async function generateTwoPass(
     errors,
     other: otherCount,
     unanswered,
+    groundingDropped,
+    hygieneDropped,
+    hygieneRewritten: rewritten,
   };
 }
 
@@ -275,19 +381,20 @@ export function diagnose(m: AgendaMeeting, r: TwoPassResult): PassDiagnosis {
     perKind: {},
   };
   for (const ref of m.facts) {
-    if (!ref.line) continue;
+    const evidenceLines = ref.evidenceLines ?? (ref.line ? [ref.line] : []);
+    if (evidenceLines.length === 0) continue;
     const k = ref.kind;
     const pk = (d.perKind[k] ??= { located: 0, candidate: 0, fact: 0, kind: 0 });
     d.located += 1;
     pk.located += 1;
-    const cand = r.candidates.some((s) => s.from <= ref.line! && ref.line! <= s.to);
+    const coversEvidence = (span: Span): boolean =>
+      evidenceLines.some((line) => span.from <= line && line <= span.to);
+    const cand = r.candidates.some(coversEvidence);
     if (cand) {
       d.candidateHit += 1;
       pk.candidate += 1;
     }
-    const f = r.facts.find(
-      (x) => !x.resolved && x.cite && x.cite.from <= ref.line! && ref.line! <= x.cite.to,
-    );
+    const f = r.facts.find((x) => !x.resolved && x.cite && coversEvidence(x.cite));
     if (!f) continue;
     d.factHit += 1;
     pk.fact += 1;
@@ -315,14 +422,23 @@ export interface DecisionDiag {
   gold: number;
   /** Pass 1 span covers the evidence line. */
   candidate: number;
-  /** A fact of kind decision (any verdict) cites a span covering the line. */
+  /** A fact of kind decision (any verdict) cites a span covering the line. Greedy in gold order (diagnostic, not a matching). */
   keptAsDecision: number;
   /** ... and its verification verdict is ok. */
   keptOk: number;
   /** Credited by the original scorer (embedding match, citation check, fact check, one-to-one). */
   originalCredited: number;
-  /** Corrected scorer: kept as an ok decision whose span covers the evidence line and whose claim holds the reference value. */
-  correctedCredited: number;
+  /**
+   * Span coverage, NOT semantic decision recall: a kept ok decision, used for one gold decision only,
+   * whose span covers the evidence line and whose claim holds the reference value (any claim passes
+   * when the reference has no value). It cannot tell whether the claim means the right thing.
+   */
+  spanCovered: number;
+  /**
+   * As spanCovered, and at least 70% of the claim's content stems occur in the annotated reference text.
+   * Lexical containment, so a short correct claim is not penalised for the long reference. Still not semantic recall.
+   */
+  spanContained: number;
   /** Why kept, ok decisions were not credited by the original scorer. */
   notCredited: {
     claimTextBelowTau: number;
@@ -350,7 +466,9 @@ export async function decisionDiag(
   opts: { withText?: boolean } = {},
 ): Promise<DecisionDiag> {
   const p = prepare(m);
-  const gold = m.facts.map((f, i) => ({ f, i })).filter((x) => x.f.kind === 'decision' && x.f.line);
+  const gold = m.facts
+    .map((f, i) => ({ f, i }))
+    .filter((x) => x.f.kind === 'decision' && (x.f.line || x.f.evidenceLines?.length));
   const dec = r.facts.map((f, i) => ({ f, i })).filter((x) => x.f.kind === 'decision');
   const vecs = await embed([...dec.map((x) => x.f.text), ...gold.map((x) => x.f.text)]);
   const out: DecisionDiag = {
@@ -359,7 +477,8 @@ export async function decisionDiag(
     keptAsDecision: 0,
     keptOk: 0,
     originalCredited: 0,
-    correctedCredited: 0,
+    spanCovered: 0,
+    spanContained: 0,
     notCredited: { claimTextBelowTau: 0, citationNotSupported: 0, otherFactCheckOrAssignment: 0 },
     topicRight: 0,
     rows: [],
@@ -371,13 +490,28 @@ export async function decisionDiag(
       : null;
   const supp = (x: { f: (typeof dec)[number]['f'] }): boolean =>
     citationSupported(x.f.text, cite(x.f.cite), p.words as Word[]);
+  const used = new Set<number>();
   gold.forEach((g, gk) => {
-    const line = g.f.line!;
-    if (r.candidates.some((s) => s.from <= line && line <= s.to)) out.candidate += 1;
-    const cover = dec.find(
-      (x) => !x.f.resolved && x.f.cite && x.f.cite.from <= line && line <= x.f.cite.to,
-    );
+    const evidenceLines = g.f.evidenceLines ?? [g.f.line!];
+    const coversEvidence = (span: { from: number; to: number }): boolean =>
+      evidenceLines.some((line) => span.from <= line && line <= span.to);
+    if (r.candidates.some(coversEvidence)) out.candidate += 1;
+    // Prefer the best eligible covering claim (ok, holds the value, contained) so an earlier weaker claim does
+    // not use up the one that qualifies. Still greedy in gold order, so counts are a diagnostic, not a matching.
+    const rank = (x: (typeof dec)[number]): number => {
+      if (verdicts[x.i] !== 'ok') return 0;
+      const valueOk =
+        !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(x.f.text).includes(n));
+      if (!valueOk) return 1;
+      return containment(x.f.text, g.f.text) >= 0.7 ? 3 : 2;
+    };
+    let cover: (typeof dec)[number] | undefined;
+    for (const x of dec) {
+      if (used.has(x.i) || x.f.resolved || !x.f.cite || !coversEvidence(x.f.cite)) continue;
+      if (!cover || rank(x) > rank(cover)) cover = x;
+    }
     if (!cover) return;
+    used.add(cover.i);
     out.keptAsDecision += 1;
     const ok = verdicts[cover.i] === 'ok';
     if (cover.f.topic === g.f.topic) out.topicRight += 1;
@@ -388,7 +522,8 @@ export async function decisionDiag(
     const s = similarity(cos, cover.f.text, g.f.text);
     const valueOk =
       !g.f.value || numbersOf(g.f.value).every((n) => numbersOf(cover.f.text).includes(n));
-    if (valueOk) out.correctedCredited += 1;
+    if (valueOk) out.spanCovered += 1;
+    if (valueOk && containment(cover.f.text, g.f.text) >= 0.7) out.spanContained += 1;
     if (pair[g.i]! >= 0) out.originalCredited += 1;
     else if (s < tau) out.notCredited.claimTextBelowTau += 1;
     else if (!supp(cover)) out.notCredited.citationNotSupported += 1;
@@ -407,7 +542,7 @@ export async function decisionDiag(
       out.texts.push({
         claim: cover.f.text,
         reference: g.f.text,
-        evidence: m.lines[line - 1]?.text ?? '',
+        evidence: m.lines[evidenceLines[0]! - 1]?.text ?? '',
         value: g.f.value ?? '',
         sim: +s.toFixed(3),
         cos: +cos.toFixed(3),
@@ -421,10 +556,13 @@ export async function decisionDiag(
  * Text diagnostics (claim, reference, evidence) are allowed only on invented meetings, with an explicit
  * flag, and only when results are written to a file outside any git checkout. Throws otherwise.
  */
-export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
-  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
-  if (!args.out) throw new Error('text diagnostics need --out outside the repository');
-  let dir = dirname(resolve(args.out));
+/** Throws when `out` is missing or inside a git checkout, so claim and evidence text never lands in git. */
+export function assertOutsideGit(out: string | undefined): void {
+  if (!out) throw new Error('text diagnostics need --out outside the repository');
+  // Resolve symlinks on the nearest existing ancestor, so a link that points into a checkout is caught.
+  let dir = dirname(resolve(out));
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  dir = realpathSync(dir);
   for (;;) {
     if (existsSync(join(dir, '.git')))
       throw new Error('text diagnostics output is inside a git checkout');
@@ -432,6 +570,32 @@ export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | 
     if (up === dir) break;
     dir = up;
   }
+}
+
+/**
+ * Write a result file that may carry text. Checks the destination first (outside git, leaf is not a link,
+ * dangling or not), then writes a new temporary file and renames it over the target, so a link at the
+ * target is replaced rather than followed.
+ */
+export function safeWriteFile(out: string, data: string): void {
+  assertOutsideGit(out);
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  assertOutsideGit(out);
+  let leaf: ReturnType<typeof lstatSync> | null = null;
+  try {
+    leaf = lstatSync(out);
+  } catch {
+    /* does not exist yet */
+  }
+  if (leaf && !leaf.isFile()) throw new Error('E_OUT_NOT_PLAIN_FILE');
+  const tmp = `${resolve(out)}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, data, { flag: 'wx' });
+  renameSync(tmp, out);
+}
+
+export function checkTextOptIn(args: { amiIds: readonly string[]; out: string | undefined }): void {
+  if (args.amiIds.length > 0) throw new Error('text diagnostics refuse non-synthetic input');
+  assertOutsideGit(args.out);
 }
 
 /** Per-meeting gate: only invented meetings (label from the synthetic generator) may carry text. */

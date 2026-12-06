@@ -87,8 +87,8 @@ describe('imported file and voice profiles (Gate 4)', () => {
       status: 'importing',
       buildVoiceProfiles,
     });
-    await saveFinalVoices(library, id, transcript, 'model', async () => APPROVED_EMBEDDING_SHA256);
     await library.applyFinalPass(id, toModelReplacement(transcript));
+    await saveFinalVoices(library, id, transcript, 'model', async () => APPROVED_EMBEDDING_SHA256);
     await library.updateMeeting(id, { status: 'ready' });
     await matching(id, transcript, 'model', new AbortController().signal);
     return id;

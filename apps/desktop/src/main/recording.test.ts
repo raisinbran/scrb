@@ -11,6 +11,7 @@ import { ImportCoordinator } from './imports.ts';
 // These tests exercise the Electron controller without launching a recording helper or using audio.
 const fake = vi.hoisted(() => ({
   sealAudio: vi.fn(),
+  scanDigitalSilenceBatch: vi.fn(),
   spawnSync: vi.fn(),
   execFile: vi.fn((...args: unknown[]) => {
     const callback = args.at(-1) as ((error: Error | null, stdout: string) => void) | undefined;
@@ -37,6 +38,7 @@ vi.mock('node:child_process', () => ({
 vi.mock('@scrb/app-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@scrb/app-core')>()),
   sealAudio: fake.sealAudio,
+  scanDigitalSilenceBatch: fake.scanDigitalSilenceBatch,
   RecordingSession: class {
     constructor(
       private readonly options: {
@@ -119,6 +121,7 @@ function libraryStub(interruptedRecordings: string[] = []) {
   const library = {
     openReport: { interruptedRecordings },
     meetingPaths: vi.fn((meetingId: string) => ({ audio: join('meetings', meetingId, 'audio') })),
+    listMeetings: vi.fn(() => []),
     updateMeeting: vi.fn<(id: string, patch: unknown) => Promise<void>>(async () => undefined),
     createMeeting: vi.fn(async () => ({ id: `meeting-${++nextId}` })),
     logger: { log: vi.fn() },
@@ -151,6 +154,7 @@ beforeEach(() => {
     micFellBack: false,
   });
   fake.spawnSync.mockReturnValue({ status: 0 });
+  fake.scanDigitalSilenceBatch.mockResolvedValue('complete');
 });
 
 describe('recoverInterrupted in the Electron controller', () => {
@@ -230,7 +234,29 @@ describe('recoverInterrupted in the Electron controller', () => {
 });
 
 describe('A meeting track that hears nothing', () => {
-  it('warns that the app is playing but the track is silent', async () => {
+  it('does not wait for saved-sample scanning before acknowledging Stop', async () => {
+    const library = libraryStub();
+    let finishScan!: (status: 'complete') => void;
+    const scan = new Promise<'complete'>((resolve) => {
+      finishScan = resolve;
+    });
+    fake.scanDigitalSilenceBatch.mockReturnValueOnce(scan);
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: 2_000 * NS_PER_MS });
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+    );
+    await controller.handlers.startRecording!({ title: 'bounded scan' });
+    const stop = controller.handlers.stopRecording!({});
+    await expect(stop).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(fake.scanDigitalSilenceBatch).toHaveBeenCalledTimes(1));
+    finishScan('complete');
+    await controller.shutdown();
+  });
+
+  it('does not warn from an activity-only meeting-silence event', async () => {
     const emit = vi.fn();
     const controller = new RecordingController(
       libraryStub() as unknown as Library,
@@ -243,19 +269,7 @@ describe('A meeting track that hears nothing', () => {
 
     fake.workerEvents.at(-1)?.({ type: 'meetingSilent' });
 
-    expect(emit).toHaveBeenCalledWith(
-      'recordingHealth',
-      expect.objectContaining({
-        level: 'warning',
-        warnings: [
-          expect.objectContaining({
-            kind: 'audioMissing',
-            track: 'meeting',
-            message: expect.stringContaining('Whole computer audio'),
-          }),
-        ],
-      }),
-    );
+    expect(emit).not.toHaveBeenCalledWith('recordingHealth', expect.anything());
     await controller.shutdown();
   });
 });
@@ -398,11 +412,14 @@ describe('Start while the previous recording is finishing', () => {
     const last = () =>
       emit.mock.calls.filter(([name]) => name === 'recordingHealth').at(-1)?.[1] as {
         level: string;
-        warnings: { kind: string; track?: string }[];
+        warnings: { kind: string; track?: string; message: string }[];
       };
     send({ type: 'permissionLost', track: 'microphone' });
     send({ type: 'permissionLost', track: 'microphone' });
     expect(last().warnings).toHaveLength(1);
+    expect(last().warnings[0]?.message).toBe(
+      "Microphone access was lost. Check your operating system's microphone privacy settings.",
+    );
     expect(last().level).toBe('warning');
 
     // A reopen while blocked must not clear it.
@@ -539,6 +556,7 @@ describe('Start while the previous recording is finishing', () => {
     send({ type: 'writeError', track: 'microphone', message: 'disk write failed' });
     send({ type: 'writeError', message: 'session.log write failed' });
     send({ type: 'meter', micDb: -20, meetingDb: -30 });
+    send({ type: 'meter', micDb: -120, meetingDb: -120 });
     send({ type: 'health', micDb: -19, meetingDb: -29 });
 
     const health = emit.mock.calls.filter(([name]) => name === 'recordingHealth');
@@ -830,6 +848,37 @@ describe('Privacy banner flag per recording (Gate 4)', () => {
       state: { privacyBannerRequired: boolean };
     };
     expect(snapshot.state.privacyBannerRequired).toBe(true);
+    await controller.shutdown();
+  });
+});
+
+describe('voice profile setting for new recordings', () => {
+  it.each([true, false])('stores the current setting (%s) on the live meeting', async (enabled) => {
+    fake.sealAudio.mockResolvedValue({ outcome: 'ready', endNs: 0 });
+    const library = libraryStub();
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      () => enabled,
+    );
+
+    await controller.handlers.startRecording!({ title: 'Invented call' });
+
+    expect(library.createMeeting).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Invented call',
+        source: 'recorded',
+        status: 'recording',
+        buildVoiceProfiles: enabled,
+      }),
+    );
     await controller.shutdown();
   });
 });

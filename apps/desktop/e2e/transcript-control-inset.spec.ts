@@ -115,10 +115,10 @@ test('controls in the Live and meeting transcript cards keep the card inset', as
 
     await page.getByRole('button', { name: 'Recordings', exact: true }).click();
     await page.getByRole('button', { name: /Weekly project sync/ }).click();
-    await expect(page.getByRole('tabpanel')).toBeVisible();
+    await expect(page.locator('#meeting-panel')).toBeVisible();
     for (const [w, h, z] of sizes) {
       await resize(w, h, z);
-      const meeting = await insets(page, '[role="tabpanel"], [class*="playerRow"]');
+      const meeting = await insets(page, '#meeting-panel, [class*="playerRow"]');
       expect(meeting.controls, `meeting controls at ${w}x${h}@${z}`).toBeGreaterThan(1);
       offenders.push(...meeting.found.map((f) => ({ at: `meeting ${w}x${h}@${z}`, ...f })));
       await shoot(`meeting-${w}x${h}-${z}`);

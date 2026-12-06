@@ -121,6 +121,22 @@ export function promptCandidates(transcript: string): string {
 export const CLASSIFY_SYSTEM =
   'You turn candidate meeting statements into notes. Reply with one JSON object only.';
 
+export const GROUNDING_SYSTEM =
+  'You verify whether each claim is fully supported by its cited transcript lines. Reply with one JSON object only.';
+
+export function promptGrounding(
+  facts: readonly { id: number; claim: string; evidence: string }[],
+): string {
+  return [
+    'For every claim, decide whether the cited evidence entails the full claim.',
+    'Allow faithful paraphrases. Return false if any detail is missing, contradicted, uncertain, or inferred from outside the evidence.',
+    'Do not use general knowledge. Check names, numbers, dates, decisions, actions, and negation.',
+    'Reply as {"checks":[{"id":1,"supported":true}]}, with one result for each id and no extra ids.',
+    '',
+    JSON.stringify(facts),
+  ].join('\n');
+}
+
 /** Pass 2: classify each candidate, assign an agenda topic, rewrite as one claim. */
 export function promptClassify(
   items: readonly OutlineItem[],
@@ -135,6 +151,8 @@ export function promptClassify(
     '',
     'Answer EVERY candidate, one entry each. For each, give its label exactly as shown ("span"), its agenda topic id (or "new" with "newTopic":"title" for a topic the agenda lacks), a kind, and one claim of at most 40 words using only that candidate\'s own words; keep every number, date and name exactly as said.',
     'Kinds: decision (agreed, chosen, settled or decided, including a decision NOT to do something; a changed value is a decision), action (a task someone takes on: put their name in the claim), date (a date, weekday, deadline or amount of time), number (a figure or amount that is not a decision), caveat (a risk, condition or doubt), question (asked and not answered), other (not worth recording).',
+    'Write each claim as one complete sentence that names its subject. Never copy a label such as L12 or [L12] into the claim.',
+    'Use decision only when a choice was made in this passage. A proposal, suggestion, opinion, brainstorm, description of a prototype or product, recap of an earlier meeting, problem statement, or "we could" is NOT a decision: use caveat, number, or other.',
     'Reply as {"facts":[{"span":"L12","topic":"o1","kind":"decision","text":"..."}]}.',
   ].join('\n');
 }
@@ -146,6 +164,8 @@ export function twoPassPromptHash(): string {
     promptCandidates('T'),
     CLASSIFY_SYSTEM,
     promptClassify([item], [{ label: 'L1', text: 'T' }]),
+    GROUNDING_SYSTEM,
+    promptGrounding([{ id: 0, claim: 'T', evidence: 'L1: T' }]),
     String(CHUNK_WORDS),
     JSON.stringify(DECODING),
   ].join('\u0000');
