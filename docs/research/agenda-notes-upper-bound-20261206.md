@@ -24,12 +24,19 @@ Is the gap to the product bars (under 5% invented, about 80% recall of decisions
 | Unmatched claims partial  | 1                              | n/a                                                               |
 | Unmatched claims invented | 0 (0%)                         | n/a                                                               |
 
-The strong model clears both bars on this set: recall 79% strict (89% lenient) and 0 of 48 claims invented. Caveats: four meetings, one extractor and one judge, and the judge is a Claude session, so a human spot check of a few matches is still owed. The 4B column uses a different scorer, so the comparison shows direction, not a precise gap.
+Against the product bars (under 5% invented claims, at least 80% decision recall, so 23 of 28):
+
+- Invented: 0 of 48 claims, clears the bar.
+- Recall: strict 22 of 28 is 78.6%, just below the bar; lenient 25 of 28 (89%) clears it. So the strong model clears the invented bar and the lenient recall bar, and misses the strict recall bar by one decision.
+
+Disposition of claims: 48 claims, of which 24 are unmatched (23 real, 1 partial, 0 invented). That leaves 24 matched claims, but the judge reported 25 lenient matches. The two numbers differ by one and cannot be reconciled from the summary; the judge's per-claim file is needed to settle it, and until then treat the lenient count as approximate. Recall (a share of the 28 annotated decisions) and claim-level ratings (a share of the 48 claims) are different denominators and are reported separately.
+
+Caveats: four meetings, one extractor and one judge, and the judge is a Claude session, so a human spot check of a few matches is still owed. The extractor, the pipeline (whole transcript against windows) and the judge all differ from the 4B run, so this result is a promising upper bound, not a measure of how much each factor contributes. The 4B column uses a different scorer, so the comparison shows direction, not a precise gap. Like-for-like judging is required before any acceptance decision.
 
 ## Reading
 
-- The bar is reachable and the annotations are usable when matching is done by meaning. The earlier low scores came partly from the trigram and lexical scorers.
-- The model and the pipeline both matter. A strong model reading the whole meeting beats the 4B model with windows. Pass 1 windowing caps the 4B recall.
+- The bars look reachable by a strong model, and the annotations are usable when matching is done by meaning. The earlier low scores came partly from the trigram and lexical scorers.
+- A strong model reading the whole meeting did far better than the 4B model with windows, but the change bundled a different model, pipeline and judge, so the causes are not separated.
 
 ## Local 9B runs on the Mac (Qwen3.5-9B Q4_K_M, Apple M5, 16 GB, no download needed)
 

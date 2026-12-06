@@ -44,19 +44,42 @@ export interface WholeClaim {
 
 const KINDS = new Set(['decision', 'action', 'tentative']);
 
-/** Parse the reply, keep valid kinds and ranges inside the meeting, clean and filter claims. */
-export function parseWhole(raw: unknown, total: number): { claims: WholeClaim[]; dropped: number } {
-  const list = (raw as { claims?: unknown })?.claims;
+/** Fixed error codes only: a reply that is not valid or has the wrong shape is never a silent empty result. */
+export type WholeError = 'E_SHAPE' | 'E_PARSE' | 'E_BACKEND';
+
+export interface WholeParsed {
+  claims: WholeClaim[];
+  /** Rows that were malformed or filtered (bad type, kind, range, too short, duplicate). */
+  dropped: number;
+  /** Set when the reply as a whole is unusable; claims is empty then. A valid empty list has no error. */
+  error?: WholeError;
+}
+
+/** Parse the reply: validate row types without coercion, keep valid rows, count the rest. */
+export function parseWhole(raw: unknown, total: number): WholeParsed {
+  const list = (raw as { claims?: unknown } | null | undefined)?.claims;
+  if (!Array.isArray(list)) return { claims: [], dropped: 0, error: 'E_SHAPE' };
   const claims: WholeClaim[] = [];
   let dropped = 0;
   const seen = new Set<string>();
-  for (const r of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
-    const kind = String(r.kind ?? '').toLowerCase();
-    const lines = String(r.lines ?? '').replace(/\s+/g, '');
+  for (const r of list as unknown[]) {
+    const row = r as Record<string, unknown> | null;
+    if (
+      row === null ||
+      typeof row !== 'object' ||
+      typeof row.kind !== 'string' ||
+      typeof row.lines !== 'string' ||
+      typeof row.claim !== 'string'
+    ) {
+      dropped += 1;
+      continue;
+    }
+    const kind = row.kind.toLowerCase();
+    const lines = row.lines.replace(/\s+/g, '');
     const m = /^L(\d+)(?:-L?(\d+))?$/.exec(lines);
     const from = m ? Number(m[1]) : 0;
     const to = m ? Number(m[2] ?? m[1]) : 0;
-    const claim = cleanClaim(String(r.claim ?? ''));
+    const claim = cleanClaim(row.claim);
     const key = claim.toLowerCase();
     if (
       !KINDS.has(kind) ||
@@ -79,15 +102,24 @@ export function parseWhole(raw: unknown, total: number): { claims: WholeClaim[];
 export async function runWhole(
   backend: Backend,
   lines: readonly { speaker: string; text: string }[],
-): Promise<{ claims: WholeClaim[]; dropped: number; error?: string }> {
-  const transcript = lines.map((l, i) => `L${i + 1} ${l.speaker}: ${l.text}`).join('\n');
+): Promise<WholeParsed> {
+  let out: string;
   try {
-    const out = await backend.complete({ system: WHOLE_SYSTEM, user: promptWhole(transcript) });
-    return parseWhole(parseJson(out), lines.length);
-  } catch (e) {
-    return { claims: [], dropped: 0, error: e instanceof Error ? e.message : 'x' };
+    out = await backend.complete({ system: WHOLE_SYSTEM, user: promptWhole(transcriptOf(lines)) });
+  } catch {
+    return { claims: [], dropped: 0, error: 'E_BACKEND' };
   }
+  let raw: unknown;
+  try {
+    raw = parseJson(out);
+  } catch {
+    return { claims: [], dropped: 0, error: 'E_PARSE' };
+  }
+  return parseWhole(raw, lines.length);
 }
+
+const transcriptOf = (lines: readonly { speaker: string; text: string }[]): string =>
+  lines.map((l, i) => `L${i + 1} ${l.speaker}: ${l.text}`).join('\n');
 
 const arg = (name: string): string | undefined => {
   const i = process.argv.indexOf(`--${name}`);
