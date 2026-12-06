@@ -6,16 +6,19 @@
  *   probe    : refresh if needed, list models, send ONE tiny public prompt, count success only after response.completed
  *
  * The token file must be outside Git. Tokens, codes and the prompt reply are never printed or logged: output is status,
- * error codes, scope names, model slugs and counts. `probe` refuses to run unless --app-limit-set is passed, which attests
- * that a weekly limit below 100% is set for this app in ChatGPT settings (the supported way to stop credit use for a
- * partner app). It cannot verify that, so it is a stated condition, not a check.
+ * error codes, scope names, model slugs and counts. `probe` refuses to run unless `--app-limit-set <issued client id>` repeats
+ * the client id that `register` printed, which attests that a weekly limit below 100% is set for that registered app in
+ * ChatGPT settings (the supported way to stop credit use for a partner app). The script cannot verify the setting, so it is a
+ * supervised, stated condition. POSIX only: Windows owner-only ACLs are not established here, so Windows is refused.
  */
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from 'node:crypto';
 import { createServer } from 'node:http';
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { assertOutsideGit } from './agenda-twopass.js';
 
+const ISSUER = 'https://auth.openai.com';
 const AUTH = 'https://auth.openai.com/api/accounts';
 const API = 'https://api.openai.com/v1';
 export const SCOPES =
@@ -91,19 +94,23 @@ export function checkClaims(
   c: IdClaims,
   issuedClientId: string,
   nonce: string,
+  issuer: string,
   now = Date.now() / 1000,
 ): void {
   const aud = Array.isArray(c.aud) ? c.aud : [c.aud];
   if (!aud.includes(issuedClientId)) throw new Error('E_ID_AUD');
   if (typeof c.exp !== 'number' || c.exp <= now) throw new Error('E_ID_EXP');
   if (c.nonce !== nonce) throw new Error('E_ID_NONCE');
-  if (!c.sub || !c.iss || !/^https:\/\/auth\.openai\.com(\/|$)/.test(c.iss))
-    throw new Error('E_ID_ISS');
+  if (!c.sub || c.iss !== issuer) throw new Error('E_ID_ISS');
 }
 
 export function hasPlanScope(scope: string | undefined): boolean {
   return (scope ?? '').split(/\s+/).includes('chatgpt.tokens.use.direct');
 }
+
+const DEADLINE_MS = 30_000;
+const STREAM_DEADLINE_MS = 120_000;
+type FetchFn = typeof fetch;
 
 const parseJwt = (
   jwt: string,
@@ -118,29 +125,41 @@ const parseJwt = (
   };
 };
 
-async function verifyIdToken(idToken: string, clientId: string, nonce: string): Promise<IdClaims> {
+async function getJson(f: FetchFn, url: string): Promise<unknown> {
+  const r = await f(url, { signal: AbortSignal.timeout(DEADLINE_MS) });
+  if (!r.ok) throw new Error('E_DISCOVERY');
+  return r.json();
+}
+
+/** Signature against the published JWKS, then claims; the issuer comes from the trusted discovery document. */
+export async function verifyIdToken(
+  idToken: string,
+  clientId: string,
+  nonce: string,
+  f: FetchFn = fetch,
+): Promise<IdClaims> {
   const t = parseJwt(idToken);
   if (t.header.alg !== 'RS256') throw new Error('E_ID_ALG');
-  const disc = (await (
-    await fetch('https://auth.openai.com/.well-known/openid-configuration')
-  ).json()) as {
+  const disc = (await getJson(f, `${ISSUER}/.well-known/openid-configuration`)) as {
+    issuer?: string;
     jwks_uri?: string;
   };
-  if (!disc.jwks_uri || !disc.jwks_uri.startsWith('https://auth.openai.com/'))
-    throw new Error('E_JWKS');
-  const jwks = (await (await fetch(disc.jwks_uri)).json()) as {
+  const issuer = disc.issuer;
+  if (!issuer || (issuer !== ISSUER && !issuer.startsWith(`${ISSUER}/`)))
+    throw new Error('E_ISSUER');
+  if (!disc.jwks_uri || !disc.jwks_uri.startsWith(`${ISSUER}/`)) throw new Error('E_JWKS');
+  const jwks = (await getJson(f, disc.jwks_uri)) as {
     keys: (Record<string, string> & { kid?: string })[];
   };
   const jwk = jwks.keys.find((k) => k.kid === t.header.kid);
   if (!jwk) throw new Error('E_JWKS_KID');
   const key = createPublicKey({ key: jwk as never, format: 'jwk' });
   if (!cryptoVerify('RSA-SHA256', Buffer.from(t.signed), key, t.sig)) throw new Error('E_ID_SIG');
-  checkClaims(t.claims, clientId, nonce);
+  checkClaims(t.claims, clientId, nonce, issuer);
   return t.claims;
 }
 
 export interface TokenRecord {
-  email?: string | undefined;
   issuer: string;
   subject: string;
   client_id: string;
@@ -154,24 +173,112 @@ export interface TokenRecord {
   saved_at: string;
 }
 
-/** Atomic, owner-only write of the token record; the path must be outside Git. */
-export function saveTokens(path: string, rec: TokenRecord): void {
+const str = (v: unknown): string => {
+  if (typeof v !== 'string' || v.length === 0) throw new Error('E_TOKEN_SHAPE');
+  return v;
+};
+
+/** Validates a token endpoint response; a missing field is an error, never the string "undefined". */
+export function parseTokenResponse(
+  j: Record<string, unknown>,
+  fallbackScope?: string,
+): {
+  id_token?: string;
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  scope: string;
+} {
+  const expires = j.expires_in;
+  if (typeof expires !== 'number' || !Number.isFinite(expires) || expires <= 0)
+    throw new Error('E_TOKEN_SHAPE');
+  const scope = typeof j.scope === 'string' ? j.scope : fallbackScope;
+  return {
+    ...(typeof j.id_token === 'string' ? { id_token: j.id_token } : {}),
+    access_token: str(j.access_token),
+    ...(typeof j.refresh_token === 'string' && j.refresh_token
+      ? { refresh_token: j.refresh_token }
+      : {}),
+    expires_in: expires,
+    scope: str(scope),
+  };
+}
+
+const isRecord = (v: unknown): v is TokenRecord => {
+  if (typeof v !== 'object' || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    [
+      'issuer',
+      'subject',
+      'client_id',
+      'ext_agent_host_id',
+      'id_token',
+      'access_token',
+      'refresh_token',
+      'token_type',
+      'saved_at',
+    ].every((k) => typeof r[k] === 'string' && (r[k] as string).length > 0) &&
+    typeof r.expires_in === 'number' &&
+    Array.isArray(r.scopes) &&
+    r.scopes.every((x) => typeof x === 'string')
+  );
+};
+
+/**
+ * The credential store must be a private directory under the user's home (or an explicit test root), POSIX only.
+ * Windows is refused: a numeric mode does not establish an owner-only ACL there.
+ */
+export function assertPrivateStore(path: string, root = homedir()): void {
+  if (process.platform === 'win32') throw new Error('E_PLATFORM_UNSUPPORTED');
   assertOutsideGit(path);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const rel = relative(resolve(root), resolve(path));
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('E_STORE_LOCATION');
+  const uid = process.getuid?.();
+  const dir = dirname(resolve(path));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const d = lstatSync(dir);
+  if (!d.isDirectory() || d.isSymbolicLink() || (d.mode & 0o077) !== 0 || d.uid !== uid)
+    throw new Error('E_STORE_DIR');
+  let leaf;
+  try {
+    leaf = lstatSync(path);
+  } catch {
+    return; // not created yet
+  }
+  if (!leaf.isFile() || leaf.isSymbolicLink() || (leaf.mode & 0o077) !== 0 || leaf.uid !== uid)
+    throw new Error('E_STORE_FILE');
+}
+
+/** Atomic, owner-only write of the token record into a private store. */
+export function saveTokens(path: string, rec: TokenRecord, root = homedir()): void {
+  assertPrivateStore(path, root);
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600, flag: 'wx' });
-  chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }
 
-const loadTokens = (path: string): TokenRecord =>
-  JSON.parse(readFileSync(path, 'utf8')) as TokenRecord;
+export function loadTokens(path: string, root = homedir()): TokenRecord {
+  assertPrivateStore(path, root);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error('E_STORE_READ');
+  }
+  if (!isRecord(raw)) throw new Error('E_STORE_SHAPE');
+  return raw;
+}
 
-async function tokenCall(body: Record<string, string>): Promise<Record<string, unknown>> {
-  const r = await fetch(`${AUTH}/oauth/token`, {
+async function tokenCall(
+  f: FetchFn,
+  body: Record<string, string>,
+): Promise<Record<string, unknown>> {
+  const r = await f(`${AUTH}/oauth/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body).toString(),
+    signal: AbortSignal.timeout(DEADLINE_MS),
   });
   const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
   if (!r.ok)
@@ -181,11 +288,20 @@ async function tokenCall(body: Record<string, string>): Promise<Record<string, u
   return j;
 }
 
-async function register(tokenPath: string, hostId: string): Promise<void> {
-  const pkce = newPkce();
-  const state = b64url(randomBytes(16));
-  const nonce = b64url(randomBytes(16));
-  const result = await new Promise<{ cb: Callback; redirectUri: string }>((resolve, reject) => {
+export interface CallbackServer {
+  redirectUri: string;
+  result: Promise<Callback>;
+  close: () => void;
+}
+
+/** Starts the loopback listener and captures the exact redirect URI at listen time (never rebuilt after close). */
+export function startCallbackServer(
+  state: string,
+  timeoutMs = 10 * 60_000,
+): Promise<CallbackServer> {
+  return new Promise((resolveServer, rejectServer) => {
+    let settle!: (c: Callback) => void;
+    const result = new Promise<Callback>((r) => (settle = r));
     const srv = createServer((req, res) => {
       const u = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (u.pathname !== '/auth/callback') {
@@ -196,124 +312,208 @@ async function register(tokenPath: string, hostId: string): Promise<void> {
       res
         .writeHead(200, { 'content-type': 'text/plain' })
         .end(cb.ok ? 'Signed in. You can close this tab.' : 'Sign-in not completed.');
+      settle(cb);
       srv.close();
-      const port = (srv.address() as { port?: number } | null)?.port;
-      resolve({ cb, redirectUri: `http://127.0.0.1:${port ?? 0}/auth/callback` });
     });
-    srv.on('error', reject);
+    srv.on('error', rejectServer);
     srv.listen(0, '127.0.0.1', () => {
       const port = (srv.address() as { port: number }).port;
-      const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
-      const url = authorizeUrl({
-        clientId: DYNAMIC_CLIENT,
-        hostId,
-        redirectUri,
-        state,
-        nonce,
-        challenge: pkce.challenge,
-      });
-      console.log(`Open this address in your browser and approve:\n${url}`);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        settle({ ok: false, error: 'E_TIMEOUT' });
         srv.close();
-        reject(new Error('E_TIMEOUT'));
-      }, 10 * 60_000).unref();
+      }, timeoutMs);
+      timer.unref();
+      resolveServer({
+        redirectUri: `http://127.0.0.1:${port}/auth/callback`,
+        result,
+        close: () => {
+          clearTimeout(timer);
+          srv.close();
+        },
+      });
     });
   });
-  if (!result.cb.ok) throw new Error(result.cb.error);
-  const issued = result.cb.clientId;
+}
+
+export interface RegisterArgs {
+  f?: FetchFn;
+  tokenPath: string;
+  root?: string;
+  hostId: string;
+  pkce: { verifier: string; challenge: string };
+  state: string;
+  nonce: string;
+  redirectUri: string;
+  callback: Callback;
+}
+
+/** Everything after the browser step: exchange with the SAME redirect URI, validate, store. Network is injectable. */
+export async function completeRegistration(a: RegisterArgs): Promise<TokenRecord> {
+  const f = a.f ?? fetch;
+  if (!a.callback.ok) throw new Error(a.callback.error);
+  const issued = a.callback.clientId;
   if (!issued || issued === DYNAMIC_CLIENT) throw new Error('E_NO_ISSUED_CLIENT');
-  const t = await tokenCall({
-    grant_type: 'authorization_code',
-    client_id: issued,
-    code: result.cb.code,
-    code_verifier: pkce.verifier,
-    redirect_uri: result.redirectUri,
-    resource: API,
-  });
-  const scope = typeof t.scope === 'string' ? t.scope : result.cb.scope;
-  const claims = await verifyIdToken(String(t.id_token), issued, nonce);
-  if (!hasPlanScope(scope)) throw new Error('E_PLAN_SCOPE_MISSING');
-  saveTokens(tokenPath, {
+  const t = parseTokenResponse(
+    await tokenCall(f, {
+      grant_type: 'authorization_code',
+      client_id: issued,
+      code: a.callback.code,
+      code_verifier: a.pkce.verifier,
+      redirect_uri: a.redirectUri,
+      resource: API,
+    }),
+    a.callback.scope,
+  );
+  if (!t.id_token || !t.refresh_token) throw new Error('E_TOKEN_SHAPE');
+  const claims = await verifyIdToken(t.id_token, issued, a.nonce, f);
+  if (!hasPlanScope(t.scope)) throw new Error('E_PLAN_SCOPE_MISSING');
+  const rec: TokenRecord = {
     issuer: claims.iss!,
     subject: claims.sub!,
     client_id: issued,
-    ext_agent_host_id: hostId,
-    id_token: String(t.id_token),
-    access_token: String(t.access_token),
-    refresh_token: String(t.refresh_token),
+    ext_agent_host_id: a.hostId,
+    id_token: t.id_token,
+    access_token: t.access_token,
+    refresh_token: t.refresh_token,
     token_type: 'Bearer',
-    expires_in: Number(t.expires_in),
-    scopes: String(scope).split(/\s+/),
+    expires_in: t.expires_in,
+    scopes: t.scope.split(/\s+/),
     saved_at: new Date().toISOString(),
-  });
-  console.log(JSON.stringify({ registered: true, scopes: String(scope).split(/\s+/) }));
+  };
+  saveTokens(a.tokenPath, rec, a.root);
+  return rec;
 }
 
-/** Reads server-sent events; success only after response.completed. Returns fixed outcome codes and counts, never text. */
+async function register(tokenPath: string, hostId: string): Promise<void> {
+  assertPrivateStore(tokenPath);
+  const pkce = newPkce();
+  const state = b64url(randomBytes(16));
+  const nonce = b64url(randomBytes(16));
+  const server = await startCallbackServer(state);
+  const url = authorizeUrl({
+    clientId: DYNAMIC_CLIENT,
+    hostId,
+    redirectUri: server.redirectUri,
+    state,
+    nonce,
+    challenge: pkce.challenge,
+  });
+  console.log(`Open this address in your browser and approve:\n${url}`);
+  const callback = await server.result;
+  server.close();
+  const rec = await completeRegistration({
+    tokenPath,
+    hostId,
+    pkce,
+    state,
+    nonce,
+    redirectUri: server.redirectUri,
+    callback,
+  });
+  console.log(JSON.stringify({ registered: true, clientId: rec.client_id, scopes: rec.scopes }));
+}
+
+export interface StreamOutcome {
+  outcome: string;
+  chars: number;
+}
+
+/**
+ * Reads server-sent events (LF or CRLF boundaries). success only after response.completed; a failed, incomplete or error
+ * event is terminal and cannot be overwritten by a later event. Returns fixed outcome codes and counts, never text.
+ */
 export async function readStream(
   body: ReadableStream<Uint8Array>,
-): Promise<{ outcome: string; chars: number }> {
+  deadlineMs = STREAM_DEADLINE_MS,
+): Promise<StreamOutcome> {
   const dec = new TextDecoder();
   let buf = '';
   let chars = 0;
   let outcome = 'E_STREAM_ENDED';
-  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
-    buf += dec.decode(chunk, { stream: true });
-    let i: number;
-    while ((i = buf.indexOf('\n\n')) >= 0) {
-      const ev = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      const data = ev
-        .split('\n')
-        .find((l) => l.startsWith('data:'))
-        ?.slice(5)
-        .trim();
-      if (!data || data === '[DONE]') continue;
-      let j: {
-        type?: string;
-        delta?: string;
-        response?: { error?: { code?: string } };
-        error?: { code?: string };
-      };
-      try {
-        j = JSON.parse(data);
-      } catch {
-        continue;
+  let terminal = false;
+  const reader = body.getReader();
+  const timer = setTimeout(() => void reader.cancel().catch(() => undefined), deadlineMs);
+  const code = (v: unknown): string =>
+    (typeof v === 'string' ? v : 'unknown').replace(/[^a-z_0-9]/gi, '').slice(0, 60);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let i: number;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const data = ev
+          .split('\n')
+          .find((l) => l.startsWith('data:'))
+          ?.slice(5)
+          .trim();
+        if (!data || data === '[DONE]' || terminal) continue;
+        let j: {
+          type?: string;
+          delta?: string;
+          response?: { error?: { code?: string } };
+          error?: { code?: string };
+        };
+        try {
+          j = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        if (j.type === 'response.output_text.delta') chars += (j.delta ?? '').length;
+        else if (j.type === 'response.completed') {
+          outcome = 'completed';
+          terminal = true;
+        } else if (j.type === 'response.failed') {
+          outcome = `failed:${code(j.response?.error?.code)}`;
+          terminal = true;
+        } else if (j.type === 'response.incomplete') {
+          outcome = 'incomplete';
+          terminal = true;
+        } else if (j.type === 'error') {
+          outcome = `error:${code(j.error?.code)}`;
+          terminal = true;
+        }
       }
-      if (j.type === 'response.output_text.delta') chars += (j.delta ?? '').length;
-      else if (j.type === 'response.completed') outcome = 'completed';
-      else if (j.type === 'response.failed')
-        outcome = `failed:${(j.response?.error?.code ?? 'unknown').replace(/[^a-z_0-9]/gi, '').slice(0, 60)}`;
-      else if (j.type === 'response.incomplete') outcome = 'incomplete';
-      else if (j.type === 'error')
-        outcome = `error:${(j.error?.code ?? 'unknown').replace(/[^a-z_0-9]/gi, '').slice(0, 60)}`;
     }
+  } finally {
+    clearTimeout(timer);
   }
   return { outcome, chars };
 }
 
-async function probe(tokenPath: string, model: string | undefined): Promise<void> {
-  let rec = loadTokens(tokenPath);
-  // Refresh before use; the access token lifetime is short and the refresh token rotates.
-  const r = await tokenCall({
-    grant_type: 'refresh_token',
-    client_id: rec.client_id,
-    refresh_token: rec.refresh_token,
-    resource: API,
-  });
-  const scope = typeof r.scope === 'string' ? r.scope : rec.scopes.join(' ');
-  if (!hasPlanScope(scope)) throw new Error('E_PLAN_SCOPE_MISSING');
+export async function runProbe(
+  tokenPath: string,
+  model: string | undefined,
+  appLimitClientId: string | undefined,
+  f: FetchFn = fetch,
+  root = homedir(),
+): Promise<StreamOutcome> {
+  let rec = loadTokens(tokenPath, root);
+  if (!appLimitClientId || appLimitClientId !== rec.client_id)
+    throw new Error('E_APP_LIMIT_UNCONFIRMED');
+  const r = parseTokenResponse(
+    await tokenCall(f, {
+      grant_type: 'refresh_token',
+      client_id: rec.client_id,
+      refresh_token: rec.refresh_token,
+      resource: API,
+    }),
+    rec.scopes.join(' '),
+  );
+  if (!hasPlanScope(r.scope)) throw new Error('E_PLAN_SCOPE_MISSING');
   rec = {
     ...rec,
-    access_token: String(r.access_token),
-    refresh_token: String(r.refresh_token ?? rec.refresh_token),
-    expires_in: Number(r.expires_in),
-    scopes: scope.split(/\s+/),
+    access_token: r.access_token,
+    refresh_token: r.refresh_token ?? rec.refresh_token,
+    expires_in: r.expires_in,
+    scopes: r.scope.split(/\s+/),
     saved_at: new Date().toISOString(),
   };
-  saveTokens(tokenPath, rec);
+  saveTokens(tokenPath, rec, root);
   const auth = { authorization: `Bearer ${rec.access_token}` };
-  const ml = await fetch(`${API}/models`, { headers: auth });
+  const ml = await f(`${API}/models`, { headers: auth, signal: AbortSignal.timeout(DEADLINE_MS) });
   if (!ml.ok) throw new Error(`E_MODELS_${ml.status}`);
   const models =
     ((await ml.json()) as { models?: { slug: string; visibility?: string }[] }).models ?? [];
@@ -321,7 +521,7 @@ async function probe(tokenPath: string, model: string | undefined): Promise<void
   console.log(JSON.stringify({ modelsListed: slugs }));
   const pick = model ?? slugs[0];
   if (!pick || !slugs.includes(pick)) throw new Error('E_MODEL_NOT_LISTED');
-  const resp = await fetch(`${API}/responses`, {
+  const resp = await f(`${API}/responses`, {
     method: 'POST',
     headers: { ...auth, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -330,6 +530,7 @@ async function probe(tokenPath: string, model: string | undefined): Promise<void
       stream: true,
       input: [{ role: 'user', content: 'Reply with the single word OK.' }],
     }),
+    signal: AbortSignal.timeout(STREAM_DEADLINE_MS),
   });
   if (!resp.ok || !resp.body) {
     const j = (await resp.json().catch(() => ({}))) as { error?: { code?: string } };
@@ -340,6 +541,7 @@ async function probe(tokenPath: string, model: string | undefined): Promise<void
   const s = await readStream(resp.body);
   console.log(JSON.stringify({ model: pick, outcome: s.outcome, replyChars: s.chars }));
   if (s.outcome !== 'completed') throw new Error('E_NOT_COMPLETED');
+  return s;
 }
 
 const arg = (name: string): string | undefined => {
@@ -350,13 +552,11 @@ const arg = (name: string): string | undefined => {
 async function main(): Promise<void> {
   const cmd = process.argv[2];
   const tokenPath = arg('tokens');
-  if (!tokenPath) throw new Error('--tokens <file outside git> is required');
-  assertOutsideGit(tokenPath);
+  if (!tokenPath) throw new Error('--tokens <file under your home folder> is required');
   if (cmd === 'register') {
     await register(tokenPath, arg('host-id') ?? `scribe-dev-${randomBytes(6).toString('hex')}`);
   } else if (cmd === 'probe') {
-    if (!process.argv.includes('--app-limit-set')) throw new Error('E_APP_LIMIT_UNCONFIRMED');
-    await probe(tokenPath, arg('model'));
+    await runProbe(tokenPath, arg('model'), arg('app-limit-set'));
   } else throw new Error('usage: register|probe --tokens <file>');
 }
 
