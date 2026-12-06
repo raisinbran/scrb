@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        temp: [default, runner]
+        workers: [1, 2]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -17,14 +17,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Use the runner temp disk
-        if: matrix.temp == 'runner'
-        shell: bash
-        run: |
-          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: npm run build -w @scrb/desktop
       - name: Repeat the sidebar tooltip test
         shell: bash
         working-directory: apps/desktop
-        run: npx playwright test e2e/speakers-layout-and-chrome.spec.ts -g "sidebar tooltips" --repeat-each 25 --trace off --workers 1 || true
+        run: npx playwright test --repeat-each 5 --trace off --workers ${{ matrix.workers }} || true
