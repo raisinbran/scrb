@@ -7,7 +7,11 @@ import { contentStems } from './text.js';
  */
 
 const MARKER = /\[L\d+(?:\s*-\s*L?\d+)?\]/gi;
-const FILLER = /^(?:(?:yeah|yep|yes|okay|ok|um|uh|erm|so|well|right|and|but|then|like)\b[\s,]*)+/i;
+// Words that are filler at the start of a claim, and words that are filler only when set off by a comma
+// ("Right, the team ..." but not "Right now ..." or "Right-hand control ..."). A word with a meaning of its
+// own at the start of a claim is kept.
+const FILLER =
+  /^(?:(?:(?:yeah|yep|yes|okay|ok|um|uh|erm|so)\b(?!-)[\s,]*)|(?:(?:well|right|and|but|then|like)\s*,\s*))+/i;
 const BOILERPLATE =
   /\b(?:end of the meeting|thank you|thanks (?:everyone|all)|see you (?:all )?(?:later|soon)|meeting is over)\b/i;
 

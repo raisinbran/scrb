@@ -22,7 +22,7 @@ The kept facts fell by 59% (131 to 54), but only 15 of the 77 removed were dropp
 
 ## What the two runs say about the approach
 
-- Recall is capped in pass 1: even in the first run, 18 of 28 annotated decisions had no kept decision citing their discussion. A 4B model finding sentence-sized candidates in 50-line windows of unpunctuated speech does not locate them.
+- Where decisions go missing is not separated here: even in the first run, 18 of 28 annotated decisions had no kept decision citing their discussion. That counts kept decisions, not pass-1 candidates, so it cannot say whether pass 1 missed them or later stages dropped them (the saved candidate counts were not reported in this note). Later runs on a 9B model (PR 680 note) suggest pass 1 is the main loss, but model and design changed together there too, so the separate contribution of each is not established.
 - The AMI decision annotation links a whole multi-speaker discussion, not one sentence, so a sentence-level claim can only ever match part of it. A discussion-level measure with a meaning judge is the fair comparison.
 - No run so far shows what a strong model can do on this text, so we cannot tell whether the gap is the model, the pipeline or the bar.
 
