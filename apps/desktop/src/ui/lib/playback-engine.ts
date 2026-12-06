@@ -186,7 +186,8 @@ export class PlaybackEngine {
     const positionMs = this.clock();
     if (positionMs === null) return;
     this.slots = this.slots.filter((slot) => {
-      const done = slot.ended || positionMs >= slot.chunk.endMs + TAIL_GRACE_PER_RATE_MS * this.rate;
+      const done =
+        slot.ended || positionMs >= slot.chunk.endMs + TAIL_GRACE_PER_RATE_MS * this.rate;
       if (done) {
         this.finished.set(slot.chunk.track, slot.chunk.endMs);
         this.release(slot);
