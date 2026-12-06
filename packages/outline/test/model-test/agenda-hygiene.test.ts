@@ -6,28 +6,36 @@ import type { Backend } from '../../eval/model-test/backend.js';
 import { CANDIDATE_SYSTEM, GROUNDING_SYSTEM } from '../../eval/model-test/prompts.js';
 
 describe('claim clean-up', () => {
-  it('strips copied line markers and leading filler', () => {
+  it('always strips copied line markers and keeps every other word by default', () => {
     expect(cleanClaim('[L448] Okay so we are going with a regular chip [L449]')).toBe(
-      'we are going with a regular chip',
-    );
-    expect(cleanClaim('Yeah yeah okay, the case will be flat on top')).toBe(
-      'the case will be flat on top',
+      'Okay so we are going with a regular chip',
     );
     expect(cleanClaim('The budget is $12,000')).toBe('The budget is $12,000');
+    expect(cleanClaim('Right, left and center buttons use rubber')).toBe(
+      'Right, left and center buttons use rubber',
+    );
   });
 
-  it('keeps a leading word that carries meaning', () => {
-    expect(cleanClaim('Right-hand control sits on the side of the case')).toBe(
+  it('strips unambiguous leading filler only when asked, and never a word that carries meaning', () => {
+    const f = { filler: true };
+    expect(cleanClaim('[L448] Okay so we are going with a regular chip [L449]', f)).toBe(
+      'we are going with a regular chip',
+    );
+    expect(cleanClaim('Yeah yeah okay, the case will be flat on top', f)).toBe(
+      'the case will be flat on top',
+    );
+    // the enumeration case: removing "Right," would drop one of three buttons
+    expect(cleanClaim('Right, left and center buttons use rubber', f)).toBe(
+      'Right, left and center buttons use rubber',
+    );
+    expect(cleanClaim('Right-hand control sits on the side of the case', f)).toBe(
       'Right-hand control sits on the side of the case',
     );
-    expect(cleanClaim('Right now the team uses a simple battery')).toBe(
+    expect(cleanClaim('Right now the team uses a simple battery', f)).toBe(
       'Right now the team uses a simple battery',
     );
-    expect(cleanClaim('Like a pen, the remote is ten centimetres tall')).toBe(
-      'Like a pen, the remote is ten centimetres tall',
-    );
-    expect(cleanClaim('Well, the case will be curved on one side')).toBe(
-      'the case will be curved on one side',
+    expect(cleanClaim('Well, the case will be curved on one side', f)).toBe(
+      'Well, the case will be curved on one side',
     );
   });
 

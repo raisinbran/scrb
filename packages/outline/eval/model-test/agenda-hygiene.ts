@@ -7,17 +7,16 @@ import { contentStems } from './text.js';
  */
 
 const MARKER = /\[L\d+(?:\s*-\s*L?\d+)?\]/gi;
-// Words that are filler at the start of a claim, and words that are filler only when set off by a comma
-// ("Right, the team ..." but not "Right now ..." or "Right-hand control ..."). A word with a meaning of its
-// own at the start of a claim is kept.
-const FILLER =
-  /^(?:(?:(?:yeah|yep|yes|okay|ok|um|uh|erm|so)\b(?!-)[\s,]*)|(?:(?:well|right|and|but|then|like)\s*,\s*))+/i;
+// Unambiguous spoken filler, removed only when the caller opts in (hygiene on). Words that can carry meaning at
+// the start of a claim ("Right, left and center buttons ...") are never removed.
+const FILLER = /^(?:(?:yeah|yep|yes|okay|ok|um|uh|erm|so)\b(?!-)[\s,]*)+/i;
 const BOILERPLATE =
   /\b(?:end of the meeting|thank you|thanks (?:everyone|all)|see you (?:all )?(?:later|soon)|meeting is over)\b/i;
 
-export function cleanClaim(text: string): string {
+/** Always removes copied line markers; removes leading filler only with `filler: true` (optional, auditable). */
+export function cleanClaim(text: string, opts: { filler?: boolean } = {}): string {
   let t = text.replace(MARKER, ' ').replace(/\s+/g, ' ').trim();
-  t = t.replace(FILLER, '').trim();
+  if (opts.filler) t = t.replace(FILLER, '').trim();
   return t;
 }
 
