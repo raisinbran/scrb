@@ -13,9 +13,17 @@
  */
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from 'node:crypto';
 import { createServer } from 'node:http';
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+  type Stats,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, relative, resolve, isAbsolute } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { assertOutsideGit } from './agenda-twopass.js';
 
 const ISSUER = 'https://auth.openai.com';
@@ -227,42 +235,74 @@ const isRecord = (v: unknown): v is TokenRecord => {
 
 /**
  * The credential store must be a private directory under the user's home (or an explicit test root), POSIX only.
- * Windows is refused: a numeric mode does not establish an owner-only ACL there.
+ * Windows is refused: a numeric mode does not establish an owner-only ACL there. Every component below the canonical root
+ * is checked with lstat before anything is created or read: no links, owned by the user, not group or world writable, and the
+ * final directory private (0700). Returns the canonical path to use, which is also what the Git check sees.
  */
-export function assertPrivateStore(path: string, root = homedir()): void {
+export function assertPrivateStore(path: string, root = homedir()): string {
   if (process.platform === 'win32') throw new Error('E_PLATFORM_UNSUPPORTED');
-  assertOutsideGit(path);
-  const rel = relative(resolve(root), resolve(path));
+  const lexRoot = resolve(root);
+  const rel = relative(lexRoot, resolve(path));
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Error('E_STORE_LOCATION');
-  const uid = process.getuid?.();
-  const dir = dirname(resolve(path));
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const d = lstatSync(dir);
-  if (!d.isDirectory() || d.isSymbolicLink() || (d.mode & 0o077) !== 0 || d.uid !== uid)
-    throw new Error('E_STORE_DIR');
-  let leaf;
+  let base: string;
   try {
-    leaf = lstatSync(path);
+    base = realpathSync(lexRoot);
   } catch {
-    return; // not created yet
+    throw new Error('E_STORE_LOCATION');
   }
-  if (!leaf.isFile() || leaf.isSymbolicLink() || (leaf.mode & 0o077) !== 0 || leaf.uid !== uid)
+  const uid = process.getuid?.();
+  const parts = rel.split(sep);
+  const leafName = parts.pop()!;
+  let cur = base;
+  for (const [i, name] of parts.entries()) {
+    cur = join(cur, name);
+    let st = lstatOrNull(cur);
+    if (!st) {
+      mkdirSync(cur, { mode: 0o700 });
+      st = lstat(cur);
+    }
+    const last = i === parts.length - 1;
+    if (
+      !st.isDirectory() ||
+      st.isSymbolicLink() ||
+      st.uid !== uid ||
+      (st.mode & (last ? 0o077 : 0o022)) !== 0
+    )
+      throw new Error('E_STORE_DIR');
+  }
+  const target = join(cur, leafName);
+  assertOutsideGit(target);
+  const leaf = lstatOrNull(target);
+  if (
+    leaf &&
+    (!leaf.isFile() || leaf.isSymbolicLink() || (leaf.mode & 0o077) !== 0 || leaf.uid !== uid)
+  )
     throw new Error('E_STORE_FILE');
+  return target;
 }
+
+const lstatOrNull = (p: string): Stats | null => {
+  try {
+    return lstatSync(p);
+  } catch {
+    return null;
+  }
+};
+const lstat = (p: string): Stats => lstatSync(p);
 
 /** Atomic, owner-only write of the token record into a private store. */
 export function saveTokens(path: string, rec: TokenRecord, root = homedir()): void {
-  assertPrivateStore(path, root);
-  const tmp = `${path}.tmp-${process.pid}`;
+  const target = assertPrivateStore(path, root);
+  const tmp = `${target}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600, flag: 'wx' });
-  renameSync(tmp, path);
+  renameSync(tmp, target);
 }
 
 export function loadTokens(path: string, root = homedir()): TokenRecord {
-  assertPrivateStore(path, root);
+  const target = assertPrivateStore(path, root);
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8'));
+    raw = JSON.parse(readFileSync(target, 'utf8'));
   } catch {
     throw new Error('E_STORE_READ');
   }
@@ -439,7 +479,8 @@ export async function readStream(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      // Normalize the whole accumulated buffer, so a CR and LF split across chunks still pair up.
+      buf = (buf + dec.decode(value, { stream: true })).replace(/\r\n/g, '\n');
       let i: number;
       while ((i = buf.indexOf('\n\n')) >= 0) {
         const ev = buf.slice(0, i);

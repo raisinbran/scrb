@@ -165,6 +165,20 @@ describe('siwc proof helpers (no network)', () => {
     );
   });
 
+  it('recognizes a completed event fragmented at every byte boundary, CRLF included', async () => {
+    const raw = new TextEncoder().encode(
+      ev({ type: 'response.output_text.delta', delta: 'OK' }, '\r\n') +
+        ev({ type: 'response.completed' }, '\r\n'),
+    );
+    const bytes = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const b of raw) c.enqueue(new Uint8Array([b]));
+        c.close();
+      },
+    });
+    expect(await readStream(bytes)).toEqual({ outcome: 'completed', chars: 2 });
+  });
+
   it('gives up on a stalled stream at the deadline', async () => {
     const stalled = new ReadableStream<Uint8Array>({ start() {} });
     const r = await readStream(stalled, 50);
@@ -194,6 +208,21 @@ describe.runIf(posix)('credential store (POSIX)', () => {
     expect(statSync(join(root, 'creds')).mode & 0o077).toBe(0);
     expect(loadTokens(path, root).client_id).toBe('oaiapp_1');
     expect(existsSync(`${path}.tmp-${process.pid}`)).toBe(false);
+  });
+
+  it('refuses a linked ancestor that points to an outside private directory, creating nothing there', () => {
+    const { root } = store();
+    const outside = mkdtempSync(join(tmpdir(), 'siwc-out-'));
+    mkdirSync(join(outside, 'creds'), { mode: 0o700 });
+    chmodSync(join(outside, 'creds'), 0o700);
+    symlinkSync(outside, join(root, 'link'));
+    const p = join(root, 'link', 'creds', 'tokens.json');
+    expect(() => saveTokens(p, rec, root)).toThrow('E_STORE_DIR');
+    expect(existsSync(join(outside, 'creds', 'tokens.json'))).toBe(false);
+    expect(() => loadTokens(p, root)).toThrow('E_STORE_DIR');
+    const fresh = join(root, 'link', 'newdir', 'tokens.json');
+    expect(() => saveTokens(fresh, rec, root)).toThrow('E_STORE_DIR');
+    expect(existsSync(join(outside, 'newdir'))).toBe(false);
   });
 
   it('refuses locations outside the root or inside Git, linked files, loose modes and bad shapes', () => {
