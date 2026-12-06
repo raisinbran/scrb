@@ -18,7 +18,10 @@ import { parseJson } from './run.js';
 export const WHOLE_SYSTEM =
   'You read one meeting transcript and list what the group decided. Use only what the transcript says. Never invent.';
 
-export function promptWhole(transcript: string): string {
+export type PromptVariant = 'v1' | 'v2';
+
+export function promptWhole(transcript: string, variant: PromptVariant = 'v1'): string {
+  if (variant === 'v2') return promptWholeV2(transcript);
   return [
     'Transcript. Every line is labelled L<number>, then the speaker.',
     transcript,
@@ -32,6 +35,28 @@ export function promptWhole(transcript: string): string {
     '- "lines" is the range that shows it, like "L120-L131" (a single line like "L45" is fine).',
     '- Do not list the same point twice.',
     'Reply as {"claims":[{"kind":"decision","lines":"L120-L131","claim":"..."}]}.',
+  ].join('\n');
+}
+
+/**
+ * Variant 2: asks for the outcome of each topic that was settled, with the range that spans the whole
+ * discussion up to the point where the choice is stated, and keeps rejected options as their own decisions.
+ */
+function promptWholeV2(transcript: string): string {
+  return [
+    'Transcript. Every line is labelled L<number>, then the speaker.',
+    transcript,
+    '',
+    'Go through the meeting and list every topic on which the group reached an outcome, plus actions and points left open.',
+    'Rules:',
+    '- decision: the group settled a choice, including choosing NOT to do something and ruling an option out. Write the OUTCOME ("The team chose X", "The team ruled out Y"), not the discussion. A proposal, opinion, brainstorm, description or recap of an earlier meeting is not a decision.',
+    '- Give separate decisions for separate outcomes, even when they were made in one stretch of talk.',
+    '- action: a task someone takes on; name who.',
+    '- tentative: raised but explicitly left open.',
+    '- "lines" must cover the discussion that led to the outcome and the lines where it was stated, like "L120-L151" (the whole stretch, not only the last sentence).',
+    '- Each claim is one complete sentence of at most 40 words that names its subject, keeping numbers and names as said. Never copy a line label into the claim.',
+    '- Do not list the same point twice.',
+    'Reply as {"claims":[{"kind":"decision","lines":"L120-L151","claim":"..."}]}.',
   ].join('\n');
 }
 
@@ -101,10 +126,14 @@ export function parseWhole(raw: unknown, total: number): WholeParsed {
 export async function runWhole(
   backend: Backend,
   lines: readonly { speaker: string; text: string }[],
+  variant: PromptVariant = 'v1',
 ): Promise<WholeParsed> {
   let out: string;
   try {
-    out = await backend.complete({ system: WHOLE_SYSTEM, user: promptWhole(transcriptOf(lines)) });
+    out = await backend.complete({
+      system: WHOLE_SYSTEM,
+      user: promptWhole(transcriptOf(lines), variant),
+    });
   } catch {
     return { claims: [], dropped: 0, error: 'E_BACKEND' };
   }
