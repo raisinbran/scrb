@@ -382,7 +382,10 @@ describe('final pass after Stop', () => {
         }),
     );
     queue.enqueue(cancelled.id);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.waitFor(() => expect(queue.currentProgress(cancelled.id)).toBeDefined());
+    await vi.waitFor(() =>
+      expect(queue.currentProgress(cancelled.id)).toMatchObject({ stage: 'transcribing' }),
+    );
     expect(queue.currentProgress(cancelled.id)).toMatchObject({ stage: 'transcribing' });
     await queue.shutdown();
     expect(queue.currentProgress(cancelled.id)).toBeUndefined();
@@ -514,7 +517,7 @@ describe('final pass after Stop', () => {
       (report) => reports.push(report),
     );
     queue.enqueue(id);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.waitFor(() => expect(late).toBeDefined());
     await queue.shutdown();
     late?.();
     expect(reports.map((r) => r.stage)).toEqual(['queued', 'transcribing']);
@@ -627,15 +630,17 @@ describe('final pass after Stop', () => {
 
   it('keeps the meeting running on shutdown, so the next launch resumes it', async () => {
     const { id } = await sealedMeeting();
+    let started = false;
     const queue = new FinalPassQueue(
       library,
       ({ signal }) =>
         new Promise((_, reject) => {
+          started = true;
           signal.addEventListener('abort', () => reject(new Error('stopped')));
         }),
     );
     queue.enqueue(id);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.waitFor(() => expect(started).toBe(true));
     await queue.shutdown();
     expect((await library.getMeeting(id)).status).toBe('finalPassRunning');
 

@@ -407,6 +407,8 @@ export class FinalPassQueue {
         throw new Error('No readable sealed tracks');
       }
       if (tracks.length > 0) {
+        // Shutdown during the awaits above must not start a worker that nothing will ever stop.
+        this.abort.signal.throwIfAborted();
         const micEdited = hasMicEdits(
           await this.library.readTranscript(meetingId).catch(() => null),
         );
