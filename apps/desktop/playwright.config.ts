@@ -6,7 +6,7 @@ export default defineConfig({
   // Two Electron windows at once on Windows share one desktop and one pointer. On the CI runner the
   // sidebar hover test lost its hover in 1 of 5 full-suite repeats with two workers and in none of
   // 55 repeats run one window at a time.
-  workers: process.platform === 'win32' ? 1 : undefined,
+  ...(process.platform === 'win32' ? { workers: 1 } : {}),
   reporter: 'list',
   outputDir: 'test-results',
 });
