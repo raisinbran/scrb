@@ -21,10 +21,22 @@ interface Pipe {
   buffer: SourceBuffer;
   /** Where the last chunk placed in the buffer ends, in seconds. */
   placedEnd: number;
+  /** 0 to 1, on top of the user's level: a short fade hides every cut and jump. */
+  gain: number;
+  fade?: ReturnType<typeof setInterval>;
+  /** Set while a jump within the buffered audio is under way. */
+  jump: object | null;
 }
 
 const SYNC_MS = 50;
-const LOOKAHEAD_MS = 2000;
+/** Chunks are requested this far ahead, so a seek within it finds its audio already buffered. */
+const LOOKAHEAD_MS = 10_000;
+/** A short fade each side of a cut or jump; a step in the signal is heard as a click. */
+const FADE_OUT_MS = 20;
+const FADE_IN_MS = 20;
+const FADE_STEP_MS = 2;
+/** How long a jump waits for the element to finish seeking before it fades back in. */
+const SEEKED_WAIT_MS = 150;
 /** Behind the playing position this much stays buffered, so a short step back needs no reload. */
 const KEEP_BEHIND_S = 10;
 /** Chunks this close to where the one before ended are one continuous sound. */
@@ -52,6 +64,12 @@ const browserParts: StreamParts = {
     return new Uint8Array(await response.arrayBuffer());
   },
 };
+
+function covers(audio: HTMLAudioElement, seconds: number): boolean {
+  return Array.from({ length: audio.buffered.length }, (_, i) => i).some(
+    (i) => audio.buffered.start(i) <= seconds && seconds < audio.buffered.end(i),
+  );
+}
 
 function whenDone(target: SourceBuffer, run: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -119,7 +137,7 @@ export class StreamEngine {
     this.volume = Math.min(1, Math.max(0, volume));
     this.muted = muted;
     if (this.fallback) return this.fallback.setVolume(volume, muted);
-    for (const { audio } of this.pipes.values()) this.applyVolume(audio);
+    for (const pipe of this.pipes.values()) this.level(pipe);
   }
 
   setRate(rate: number): void {
@@ -136,12 +154,31 @@ export class StreamEngine {
   dispose(): void {
     this.off();
     this.fallback?.dispose();
-    this.halt();
+    this.halt(false);
   }
 
-  private applyVolume(audio: HTMLAudioElement): void {
-    audio.volume = this.volume;
+  private level({ audio, gain }: Pipe): void {
+    audio.volume = this.volume * gain;
     audio.muted = this.muted;
+  }
+
+  /** Moves the pipe's fade to `to` over `ms`; a newer fade replaces it, and this one never ends. */
+  private ramp(pipe: Pipe, to: number, ms: number): Promise<void> {
+    clearInterval(pipe.fade);
+    const from = pipe.gain;
+    const steps = Math.max(1, Math.round(ms / FADE_STEP_MS));
+    return new Promise((resolve) => {
+      let step = 0;
+      pipe.fade = setInterval(() => {
+        step += 1;
+        pipe.gain = from + ((to - from) * step) / steps;
+        this.level(pipe);
+        if (step >= steps) {
+          clearInterval(pipe.fade);
+          resolve();
+        }
+      }, FADE_STEP_MS);
+    });
   }
 
   private applyRate(audio: HTMLAudioElement): void {
@@ -161,29 +198,69 @@ export class StreamEngine {
     return this.anchor && this.anchor.positionMs + (this.now() - this.anchor.at) * this.rate;
   }
 
+  /** Seeks the elements in place when every track already has the audio buffered. */
+  private jump(positionMs: number): void {
+    this.anchor = { positionMs, at: this.now() };
+    this.next = positionMs;
+    for (const pipe of this.pipes.values()) {
+      const mine = {};
+      pipe.jump = mine;
+      void this.ramp(pipe, 0, FADE_OUT_MS).then(async () => {
+        if (pipe.jump !== mine) return;
+        const seeked = new Promise<void>((resolve) => {
+          pipe.audio.addEventListener('seeked', () => resolve(), { once: true });
+          setTimeout(resolve, SEEKED_WAIT_MS);
+        });
+        pipe.audio.currentTime = (this.clock() ?? positionMs) / 1000;
+        await seeked;
+        if (pipe.jump !== mine) return;
+        pipe.jump = null;
+        await this.ramp(pipe, 1, FADE_IN_MS);
+      });
+    }
+    this.sync();
+  }
+
   private restart(positionMs: number): void {
-    this.clear();
+    const seconds = positionMs / 1000;
+    if (
+      this.anchor !== null &&
+      this.pipes.size > 0 &&
+      [...this.pipes.values()].every(({ audio }) => covers(audio, seconds))
+    ) {
+      return this.jump(positionMs);
+    }
+    this.clear(true);
     this.anchor = { positionMs, at: this.now() };
     this.next = positionMs;
     this.timer ??= setInterval(() => this.sync(), SYNC_MS);
     this.sync();
   }
 
-  private halt(): void {
-    this.clear();
+  private halt(soft = true): void {
+    this.clear(soft);
     clearInterval(this.timer);
     this.timer = undefined;
     this.anchor = null;
     this.next = null;
   }
 
-  private clear(): void {
+  private clear(soft: boolean): void {
     this.turn += 1;
     this.loading = false;
     this.fed.clear();
     this.chains.clear();
-    for (const pipe of this.pipes.values()) this.close(pipe);
+    for (const pipe of this.pipes.values()) {
+      if (soft) this.retire(pipe);
+      else this.close(pipe);
+    }
     this.pipes.clear();
+  }
+
+  /** Fades the pipe out, so stopping or replacing it does not cut the sound mid-wave. */
+  private retire(pipe: Pipe): void {
+    pipe.jump = null;
+    void this.ramp(pipe, 0, FADE_OUT_MS).then(() => this.close(pipe));
   }
 
   private close({ audio, source, url }: Pipe): void {
@@ -198,10 +275,8 @@ export class StreamEngine {
     const positionMs = this.clock();
     if (positionMs === null) return;
     const seconds = positionMs / 1000;
-    for (const { audio } of this.pipes.values()) {
-      const covered = Array.from({ length: audio.buffered.length }, (_, i) => i).some(
-        (i) => audio.buffered.start(i) <= seconds && seconds < audio.buffered.end(i),
-      );
+    for (const { audio, jump } of this.pipes.values()) {
+      const covered = jump === null && covers(audio, seconds);
       // Data that arrives after a gap or a late start is reached by moving to the clock.
       const tolerance = DRIFT_S + DRIFT_PER_RATE_S * Math.max(0, this.rate - 1);
       if (
@@ -261,12 +336,14 @@ export class StreamEngine {
     this.chains.set(chunk.track, done);
   }
 
-  private async open(track: string, opus: OpusChunk): Promise<Pipe> {
+  /** Null when the turn ended while it opened: nothing of it is kept. */
+  private async open(track: string, opus: OpusChunk, turn: number): Promise<Pipe | null> {
     const audio = this.parts.createAudio();
     const source = this.parts.createSource();
     const url = this.parts.createUrl(source);
     audio.src = url;
-    this.applyVolume(audio);
+    audio.muted = this.muted;
+    audio.volume = 0;
     this.applyRate(audio);
     await new Promise<void>((resolve) =>
       source.addEventListener('sourceopen', () => resolve(), { once: true }),
@@ -274,7 +351,11 @@ export class StreamEngine {
     const buffer = source.addSourceBuffer(MIME);
     buffer.mode = 'segments';
     await whenDone(buffer, () => buffer.appendBuffer(webmInit(opus)));
-    const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1 };
+    const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
+    if (turn !== this.turn) {
+      this.close(pipe);
+      return null;
+    }
     audio.addEventListener('error', () => this.fail(new Error('The audio element failed.')));
     this.pipes.set(track, pipe);
     return pipe;
@@ -282,8 +363,8 @@ export class StreamEngine {
 
   private async append(chunk: MediaChunk, opus: OpusChunk, turn: number): Promise<void> {
     const existing = this.pipes.get(chunk.track);
-    const pipe = existing ?? (await this.open(chunk.track, opus));
-    if (turn !== this.turn) return this.close(pipe);
+    const pipe = existing ?? (await this.open(chunk.track, opus, turn));
+    if (!pipe || turn !== this.turn) return;
     const start = chunk.startMs / 1000;
     // A chunk that follows the one before without a real gap is placed right after it.
     const at = Math.abs(start - pipe.placedEnd) <= CONTIGUOUS_S ? pipe.placedEnd : start;
@@ -297,6 +378,7 @@ export class StreamEngine {
       await pipe.audio.play().catch((failure: unknown) => {
         if ((failure as Error).name !== 'AbortError') throw failure;
       });
+      void this.ramp(pipe, 1, FADE_IN_MS);
     }
     const behind = pipe.audio.currentTime - KEEP_BEHIND_S;
     if (behind > 0 && pipe.buffer.buffered.length > 0 && pipe.buffer.buffered.start(0) < behind) {
@@ -310,7 +392,7 @@ export class StreamEngine {
     const position = this.clock() ?? this.latest?.positionMs ?? 0;
     const playing = this.anchor !== null;
     console.warn('Streaming playback failed; using per-chunk playback.', failure);
-    this.halt();
+    this.halt(false);
     this.off();
     const engine = new PlaybackEngine(this.backend, this.meetingId, this.onError);
     engine.setVolume(this.volume, this.muted);

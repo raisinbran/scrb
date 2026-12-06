@@ -182,6 +182,7 @@ describe('StreamEngine', () => {
     void f.engine.seek(0);
     await f.settle();
     const audio = f.audios[0] as FakeAudio;
+    await f.advance(100);
     f.engine.setRate(2);
     f.engine.setVolume(0.5, true);
     expect([audio.playbackRate, audio.defaultPlaybackRate, audio.volume, audio.muted]).toEqual([
@@ -193,6 +194,41 @@ describe('StreamEngine', () => {
     f.engine.dispose();
     expect(audio.paused).toBe(true);
     expect(f.revoked).toEqual(['blob:x']);
+  });
+
+  it('fades in when playback starts, and follows the volume afterwards', async () => {
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    const audio = f.audios[0] as FakeAudio;
+    expect(audio.volume).toBeLessThan(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(audio.volume).toBe(1);
+    f.engine.setVolume(0.4, false);
+    expect(audio.volume).toBeCloseTo(0.4);
+  });
+
+  it('seeks inside buffered audio on the same element, with a short fade out and in', async () => {
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    await vi.advanceTimersByTimeAsync(100);
+    const audio = f.audios[0] as FakeAudio;
+    const source = f.sources[0] as FakeSource;
+    const volumes: number[] = [];
+    void f.engine.seek(3000);
+    for (let i = 0; i < 40; i++) {
+      await vi.advanceTimersByTimeAsync(10);
+      volumes.push(audio.volume);
+    }
+    await f.settle();
+    expect(f.audios).toHaveLength(1);
+    expect(f.sources).toHaveLength(1);
+    expect(source.buffer.appended.length).toBe(3);
+    expect(audio.currentTime).toBeCloseTo(3, 0);
+    expect(Math.min(...volumes)).toBeLessThan(0.2);
+    expect(audio.volume).toBe(1);
+    expect(audio.paused).toBe(false);
   });
 
   it('carries on with per-chunk playback from the clock when the audio cannot be read', async () => {
