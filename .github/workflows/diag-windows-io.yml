@@ -3,16 +3,28 @@ on:
   push:
     branches: [claude/project-thread-8gjekq]
 jobs:
-  io:
+  hover:
+    strategy:
+      fail-fast: false
+      matrix:
+        temp: [default, runner]
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Time SQLite commits per disk
+          cache: npm
+      - run: npm ci
+      - name: Use the runner temp disk
+        if: matrix.temp == 'runner'
         shell: bash
         run: |
-          echo "TEMP=$TEMP RUNNER_TEMP=$RUNNER_TEMP WS=$GITHUB_WORKSPACE"
-          for rep in 1 2 3; do node tools/diag-io.mjs "$TEMP" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"; done
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - run: npm run build -w @scrb/desktop
+      - name: Repeat the sidebar tooltip test
+        shell: bash
+        working-directory: apps/desktop
+        run: npx playwright test e2e/speakers-layout-and-chrome.spec.ts -g "sidebar tooltips" --repeat-each 25 --trace off --workers 1 || true
