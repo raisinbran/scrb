@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorFields,
@@ -78,6 +78,8 @@ export type RunFinalPass = (input: {
   micEdited?: boolean;
   onEmbeddingModel?: (path: string) => void;
   onDiagnostics?: (fields: FinalPassDiagnostics) => void;
+  /** Error code only, never a path: the scratch directory could not be removed. */
+  onScratchLeft?: (code: string) => void;
   onProgress?: (progress: Progress<FinalPhase>) => void;
 }) => Promise<FinalTranscript>;
 
@@ -293,6 +295,7 @@ export function createFinalPassRunner(
     micEdited,
     onEmbeddingModel,
     onDiagnostics,
+    onScratchLeft,
     onProgress,
   }) => {
     const { tools, models, useGpu: configuredGpu, apmFilter } = await loadSetup(configPath, true);
@@ -324,6 +327,7 @@ export function createFinalPassRunner(
           }
         : {}),
       ...(onDiagnostics ? { onDiagnostics } : {}),
+      ...(onScratchLeft ? { onScratchLeft } : {}),
       ...(onProgress ? { onProgress } : {}),
     });
   };
@@ -331,6 +335,67 @@ export function createFinalPassRunner(
 
 function finalPassDir(library: Library, meetingId: string): string {
   return join(library.meetingCache(meetingId), 'final-pass');
+}
+
+const SCRATCH_ATTEMPTS = 3;
+const SCRATCH_RETRY_MS = 250;
+
+/**
+ * Removes one meeting's scratch directory, trying a few times for a briefly locked file (Windows).
+ * A directory that stays behind is logged with its error code only and swept on the next start.
+ */
+export async function removeScratchDir(
+  library: Library,
+  meetingId: string,
+  dir: string,
+  remove: (path: string) => Promise<void> = (path) => rm(path, { recursive: true, force: true }),
+  retryMs = SCRATCH_RETRY_MS,
+): Promise<boolean> {
+  let code = 'unknown';
+  for (let attempt = 1; attempt <= SCRATCH_ATTEMPTS; attempt += 1) {
+    try {
+      await remove(dir);
+      return true;
+    } catch (error) {
+      const found = (error as { code?: unknown } | null)?.code;
+      code = typeof found === 'string' ? found : 'unknown';
+      if (attempt < SCRATCH_ATTEMPTS) await new Promise((r) => setTimeout(r, retryMs));
+    }
+  }
+  library.logger.log('warn', 'final-pass-scratch-left', {
+    meetingId,
+    code,
+    attempts: SCRATCH_ATTEMPTS,
+  });
+  return false;
+}
+
+/** At start no pass is running, so every leftover scratch directory (except resumed ones) is debt. */
+export async function sweepFinalPassScratch(
+  library: Library,
+  skip: ReadonlySet<string>,
+  remove: (path: string) => Promise<void> = (path) => rm(path, { recursive: true, force: true }),
+): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(library.paths.cache);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (skip.has(name)) continue;
+    const dir = join(library.paths.cache, name, 'final-pass');
+    try {
+      await remove(dir);
+    } catch (error) {
+      const found = (error as { code?: unknown } | null)?.code;
+      library.logger.log('warn', 'final-pass-scratch-left', {
+        meetingId: name,
+        code: typeof found === 'string' ? found : 'unknown',
+        stage: 'sweep',
+      });
+    }
+  }
 }
 
 /** Runs final passes one at a time, so only one large model is ever loaded. */
@@ -455,6 +520,8 @@ export class FinalPassQueue {
             },
             onDiagnostics: (fields) =>
               this.library.logger.log('info', 'final-pass-speakers', { ...fields }),
+            onScratchLeft: (code) =>
+              this.library.logger.log('warn', 'final-pass-scratch-left', { meetingId, code }),
             onProgress: ({ phase, fraction }) => {
               const next = overallProgress(phase, fraction);
               report(next.stage, next.fraction);
@@ -520,7 +587,7 @@ export class FinalPassQueue {
     } finally {
       reporting = false;
       this.latest.delete(meetingId);
-      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+      await removeScratchDir(this.library, meetingId, workDir);
     }
   }
 
@@ -560,6 +627,7 @@ export async function resumeFinalPasses(
   library: Library,
   queue: FinalPassQueue | null,
 ): Promise<void> {
+  await sweepFinalPassScratch(library, new Set(library.openReport.interruptedFinalPasses));
   for (const meetingId of library.openReport.interruptedFinalPasses) {
     if (queue) queue.enqueue(meetingId);
     else {

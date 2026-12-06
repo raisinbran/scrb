@@ -123,6 +123,18 @@ describe('runFinalPass noise filter', () => {
     expect(transcript).toBeDefined();
   });
 
+  it('reports a scratch directory it could not remove by error code only', async () => {
+    const codes: string[] = [];
+    await runFinalPass({
+      ...base(),
+      removeScratch: async () => {
+        throw Object.assign(new Error(`EBUSY ${dir}`), { code: 'EBUSY' });
+      },
+      onScratchLeft: (code) => codes.push(code),
+    });
+    expect(codes).toEqual(['EBUSY']);
+  });
+
   it('bypasses without a helper and never touches the meeting track', async () => {
     const results: { filtered: boolean; bypassReason?: string }[] = [];
     await runFinalPass({

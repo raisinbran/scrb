@@ -77,6 +77,8 @@ export interface FinalPassOptions {
   workDir: string;
   /** Test seam for removing scratch files; defaults to fs.rm. */
   removeScratch?: (path: string) => Promise<void>;
+  /** Called with only the error code (never a path) when the scratch directory could not be removed. */
+  onScratchLeft?: (code: string) => void;
   threads?: number;
   /** Threads for the speaker tool (sherpa); defaults to `threads`. */
   sherpaThreads?: number;
@@ -264,8 +266,9 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
       await (o.removeScratch ?? ((p: string) => rm(p, { recursive: true, force: true })))(
         o.workDir,
       );
-    } catch {
-      /* leftover scratch only */
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      o.onScratchLeft?.(typeof code === 'string' ? code : 'unknown');
     }
   }
 }
