@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAmiAgenda } from './agenda-ami.js';
@@ -11,14 +11,20 @@ import type { Backend } from './backend.js';
  * Dev-only route through a local, already signed-in Codex CLI (`codex exec`). Public AMI meetings only.
  * The prompt goes on stdin; Codex runs in an EMPTY temp directory, read-only sandbox, ephemeral session,
  * no user config or rules, web search off. Nothing is logged except counts: errors carry fixed codes,
- * never output text. Effort is capped at medium by code so a typo cannot burn the allowance.
+ * never output text. Effort is capped at medium by code (High only on the one model the owner named) so a typo cannot burn the allowance.
+ * The account is verified with `codex login status` before the first prompt: only a ChatGPT sign-in is accepted, and API-key
+ * variables are removed from the child environment. Read-only sandboxing and an empty working directory limit side effects but
+ * are NOT tool isolation; keep this adapter on public AMI text only until tool and connector isolation is verified.
  *
  *   npx tsx eval/model-test/agenda-codex.ts --ami <dir> --ami-ids ES2006a,ES2002a --out <file outside git> \
  *     --model <name> --effort low [--codex <path to codex>]
  */
 
-export const EFFORTS = ['low', 'medium'] as const;
+export const EFFORTS = ['low', 'medium', 'high'] as const;
 export type Effort = (typeof EFFORTS)[number];
+
+/** Owner exception (2026-12-06): High is allowed on this one model only; every other model stays at medium or below. */
+const HIGH_ALLOWED = /^gpt-6-luna$/;
 
 export interface CodexUsage {
   input: number;
@@ -28,6 +34,7 @@ export interface CodexUsage {
 
 export function codexArgs(model: string, effort: Effort, cwd: string, lastFile: string): string[] {
   if (!(EFFORTS as readonly string[]).includes(effort)) throw new Error('E_EFFORT_CAPPED');
+  if (effort === 'high' && !HIGH_ALLOWED.test(model)) throw new Error('E_EFFORT_CAPPED');
   if (!/^[\w.-]+$/.test(model)) throw new Error('E_MODEL_NAME');
   return [
     'exec',
@@ -69,38 +76,122 @@ export function parseUsage(jsonl: string): CodexUsage {
   return u;
 }
 
+export interface CodexOpts {
+  bin?: string;
+  /** Arguments placed before the Codex arguments (tests run a script through node). */
+  binArgs?: string[];
+  timeoutMs?: number;
+  /** Parent folder for the per-call scratch folders. Default: the OS temporary directory. */
+  tmpRoot?: string;
+  /** Captured stdout limit in bytes. */
+  maxOutBytes?: number;
+}
+
+/** Environment for the child: never pass an API key, so an API-key route cannot be used silently. */
+export function childEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^(OPENAI|CODEX)_API_KEY$/i.test(k)) delete env[k];
+  return env;
+}
+
+/** Run a process to completion with a timeout and a stdout cap; always waits for it to exit. */
+function run(
+  bin: string,
+  args: string[],
+  input: string,
+  timeoutMs: number,
+  maxOutBytes: number,
+): Promise<{ out: string; code: number | null; failed?: 'E_CODEX_TIMEOUT' | 'E_CODEX_OUTPUT' }> {
+  return new Promise((resolve, reject) => {
+    let p: ReturnType<typeof spawn>;
+    try {
+      p = spawn(bin, args, { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv() });
+    } catch {
+      reject(new Error('E_CODEX_SPAWN'));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let failed: 'E_CODEX_TIMEOUT' | 'E_CODEX_OUTPUT' | undefined;
+    const timer = setTimeout(() => {
+      failed = 'E_CODEX_TIMEOUT';
+      p.kill('SIGKILL');
+    }, timeoutMs);
+    p.stdout!.on('data', (d: Buffer) => {
+      size += d.length;
+      if (size > maxOutBytes) {
+        failed = 'E_CODEX_OUTPUT';
+        p.kill('SIGKILL');
+        return;
+      }
+      chunks.push(d);
+    });
+    p.stdin!.on('error', () => {
+      /* the child may exit before reading; the exit code decides */
+    });
+    p.on('error', () => {
+      clearTimeout(timer);
+      reject(new Error('E_CODEX_SPAWN'));
+    });
+    // Resolve only after the process has exited, so nothing writes after the caller cleans up.
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ out: Buffer.concat(chunks).toString('utf8'), code, ...(failed ? { failed } : {}) });
+    });
+    p.stdin!.end(input);
+  });
+}
+
+/**
+ * Supported account check before any prompt is sent: `codex login status` must report a ChatGPT sign-in.
+ * API-key or unknown modes are refused, so a run cannot bill an API key.
+ */
+export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<void> {
+  const r = await run(
+    opts.bin ?? 'codex',
+    [...(opts.binArgs ?? []), 'login', 'status'],
+    '',
+    30_000,
+    64 * 1024,
+  );
+  if (r.failed || r.code !== 0 || !/logged in using chatgpt/i.test(r.out) || /api key/i.test(r.out))
+    throw new Error('E_AUTH_MODE');
+}
+
 export function codexBackend(
   model: string,
   effort: Effort,
-  opts: { bin?: string; timeoutMs?: number } = {},
+  opts: CodexOpts = {},
 ): Backend & { usage: CodexUsage } {
   const usage: CodexUsage = { input: 0, cached: 0, output: 0 };
+  let verified = false;
   return {
     id: `codex-${model}-${effort}`,
     usage,
     async complete(req) {
-      const dir = mkdtempSync(join(tmpdir(), 'codex-empty-'));
-      const lastFile = join(dir, '..', `${dir.split('/').pop()}.last`);
+      codexArgs(model, effort, '/x', '/y'); // validate model and effort before touching anything
+      if (!verified) {
+        await verifyChatGptAuth(opts);
+        verified = true;
+      }
+      // Scratch layout: root/work is the empty working directory, root/last.txt is the reply file.
+      const root = mkdtempSync(join(opts.tmpRoot ?? tmpdir(), 'codex-'));
+      const work = join(root, 'work');
+      mkdirSync(work);
+      const lastFile = join(root, 'last.txt');
       try {
-        const args = codexArgs(model, effort, dir, lastFile);
+        const args = [...(opts.binArgs ?? []), ...codexArgs(model, effort, work, lastFile)];
         const prompt = `${req.system}\n\nDo not run commands or read files. Reply with only the JSON object.\n\n${req.user}`;
-        const stdout = await new Promise<string>((resolve, reject) => {
-          const p = spawn(opts.bin ?? 'codex', args, { stdio: ['pipe', 'pipe', 'ignore'] });
-          let out = '';
-          const timer = setTimeout(() => {
-            p.kill('SIGKILL');
-            reject(new Error('E_CODEX_TIMEOUT'));
-          }, opts.timeoutMs ?? 600_000);
-          p.stdout.on('data', (d: Buffer) => (out += d.toString()));
-          p.on('error', () => reject(new Error('E_CODEX_SPAWN')));
-          p.on('close', (code) => {
-            clearTimeout(timer);
-            if (code === 0) resolve(out);
-            else reject(new Error('E_CODEX_EXIT'));
-          });
-          p.stdin.end(prompt);
-        });
-        const u = parseUsage(stdout);
+        const r = await run(
+          opts.bin ?? 'codex',
+          args,
+          prompt,
+          opts.timeoutMs ?? 600_000,
+          opts.maxOutBytes ?? 16 * 1024 * 1024,
+        );
+        if (r.failed) throw new Error(r.failed);
+        if (r.code !== 0) throw new Error('E_CODEX_EXIT');
+        const u = parseUsage(r.out);
         usage.input += u.input;
         usage.cached += u.cached;
         usage.output += u.output;
@@ -111,8 +202,7 @@ export function codexBackend(
           { cause: e },
         );
       } finally {
-        rmSync(dir, { recursive: true, force: true });
-        rmSync(join(dir, '..', `${dir.split('/').pop()}.last`), { force: true });
+        rmSync(root, { recursive: true, force: true });
       }
     },
   };
@@ -134,6 +224,8 @@ async function main(): Promise<void> {
   assertOutsideGit(out);
   const bin = arg('codex');
   const backend = codexBackend(model, effort, bin ? { bin } : {});
+  // Refuse the whole run, before any transcript is sent, unless the sign-in is a ChatGPT account.
+  await verifyChatGptAuth(bin ? { bin } : {});
   const files: unknown[] = [];
   const summary: object[] = [];
   for (const id of ids) {
