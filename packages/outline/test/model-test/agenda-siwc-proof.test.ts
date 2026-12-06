@@ -17,6 +17,8 @@ import {
   checkClaims,
   completeRegistration,
   hasPlanScope,
+  HOST_ID_PATTERN,
+  loadOrCreateHostId,
   loadTokens,
   newPkce,
   parseCallback,
@@ -28,6 +30,7 @@ import {
   type TokenRecord,
 } from '../../eval/model-test/agenda-siwc-proof.js';
 
+const HOST = 'urn:uuid:123e4567-e89b-42d3-a456-426614174000';
 const posix = process.platform !== 'win32';
 const enc = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const stream = (events: string[]): ReadableStream<Uint8Array> =>
@@ -55,13 +58,26 @@ const store = (): { root: string; path: string } => {
 };
 
 describe('siwc proof helpers (no network)', () => {
+  it('rejects a host id that is not one of the documented formats', () => {
+    expect(() =>
+      authorizeUrl({
+        clientId: 'dynamic_agent_client',
+        hostId: 'scribe-dev-abc',
+        redirectUri: 'http://127.0.0.1:1/auth/callback',
+        state: 's',
+        nonce: 'n',
+        challenge: 'c',
+      }),
+    ).toThrow('E_HOST_ID');
+  });
+
   it('builds a PKCE S256 pair and the documented authorize URL', () => {
     const p = newPkce();
     expect(p.challenge).toBe(createHash('sha256').update(p.verifier).digest('base64url'));
     const u = new URL(
       authorizeUrl({
         clientId: 'dynamic_agent_client',
-        hostId: 'h1',
+        hostId: HOST,
         redirectUri: 'http://127.0.0.1:5555/auth/callback',
         state: 's',
         nonce: 'n',
@@ -69,13 +85,13 @@ describe('siwc proof helpers (no network)', () => {
       }),
     );
     expect(u.origin + u.pathname).toBe('https://auth.openai.com/api/accounts/authorize');
-    expect(u.searchParams.get('ext_agent_host_id')).toBe('h1');
+    expect(u.searchParams.get('ext_agent_host_id')).toBe(HOST);
     expect(u.searchParams.get('code_challenge_method')).toBe('S256');
     expect(u.searchParams.get('scope')).toContain('chatgpt.tokens.use.direct');
     const again = new URL(
       authorizeUrl({
         clientId: 'oaiapp_x',
-        hostId: 'h1',
+        hostId: HOST,
         redirectUri: 'http://127.0.0.1:1/auth/callback',
         state: 's',
         nonce: 'n',
@@ -220,6 +236,17 @@ describe.runIf(posix)('credential store (POSIX)', () => {
     expect(() => saveTokens(join(root, 'creds', 'tokens.json'), rec, root)).toThrow('E_STORE_DIR');
     chmodSync(root, 0o755);
     saveTokens(join(root, 'creds', 'tokens.json'), rec, root);
+  });
+
+  it('creates a UUID-URI host id once, persists it privately and rejects malformed ids', () => {
+    const { root, path } = store();
+    const a = loadOrCreateHostId(path, root);
+    expect(a).toMatch(HOST_ID_PATTERN);
+    expect(a.startsWith('urn:uuid:')).toBe(true);
+    expect(loadOrCreateHostId(path, root)).toBe(a);
+    expect(statSync(join(root, 'creds', 'host-id.txt')).mode & 0o777).toBe(0o600);
+    writeFileSync(join(root, 'creds', 'host-id.txt'), 'scribe-dev-abc', { mode: 0o600 });
+    expect(() => loadOrCreateHostId(path, root)).toThrow('E_HOST_ID');
   });
 
   it('refuses a linked ancestor that points to an outside private directory, creating nothing there', () => {

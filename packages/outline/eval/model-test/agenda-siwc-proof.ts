@@ -11,7 +11,13 @@
  * ChatGPT settings (the supported way to stop credit use for a partner app). The script cannot verify the setting, so it is a
  * supervised, stated condition. POSIX only: Windows owner-only ACLs are not established here, so Windows is refused.
  */
-import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify as cryptoVerify,
+} from 'node:crypto';
 import { createServer } from 'node:http';
 import {
   lstatSync,
@@ -23,7 +29,7 @@ import {
   type Stats,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { assertOutsideGit } from './agenda-twopass.js';
 
 const ISSUER = 'https://auth.openai.com';
@@ -51,7 +57,12 @@ export interface AuthRequest {
   loginHint?: string | undefined;
 }
 
+/** The documented host id formats; this proof uses the UUID URI form. */
+export const HOST_ID_PATTERN =
+  /^(urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|urn:ietf:params:oauth:jwk-thumbprint:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|did:key:[A-Za-z0-9]+)$/;
+
 export function authorizeUrl(r: AuthRequest): string {
+  if (!HOST_ID_PATTERN.test(r.hostId)) throw new Error('E_HOST_ID');
   const u = new URL(`${AUTH}/authorize`);
   const p = u.searchParams;
   p.set('client_id', r.clientId);
@@ -429,6 +440,23 @@ export async function completeRegistration(a: RegisterArgs): Promise<TokenRecord
   return rec;
 }
 
+/** Opaque per-host id (UUIDv4 URI), persisted in the private store before the first sign-in and reused after. */
+export function loadOrCreateHostId(tokenPath: string, root = homedir()): string {
+  const target = assertPrivateStore(join(dirname(resolve(tokenPath)), 'host-id.txt'), root);
+  try {
+    const v = readFileSync(target, 'utf8').trim();
+    if (!HOST_ID_PATTERN.test(v)) throw new Error('E_HOST_ID');
+    return v;
+  } catch (e) {
+    if (e instanceof Error && e.message === 'E_HOST_ID') throw e;
+  }
+  const id = `urn:uuid:${randomUUID()}`;
+  const tmp = `${target}.tmp-${process.pid}`;
+  writeFileSync(tmp, id, { mode: 0o600, flag: 'wx' });
+  renameSync(tmp, target);
+  return id;
+}
+
 async function register(tokenPath: string, hostId: string): Promise<void> {
   assertPrivateStore(tokenPath);
   const pkce = newPkce();
@@ -600,7 +628,7 @@ async function main(): Promise<void> {
   const tokenPath = arg('tokens');
   if (!tokenPath) throw new Error('--tokens <file under your home folder> is required');
   if (cmd === 'register') {
-    await register(tokenPath, arg('host-id') ?? `scribe-dev-${randomBytes(6).toString('hex')}`);
+    await register(tokenPath, loadOrCreateHostId(tokenPath));
   } else if (cmd === 'probe') {
     await runProbe(tokenPath, arg('model'), arg('app-limit-set'));
   } else throw new Error('usage: register|probe --tokens <file>');
