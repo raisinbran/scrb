@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAmiAgenda } from './agenda-ami.js';
 import { runWhole } from './agenda-whole.js';
-import { assertOutsideGit } from './agenda-twopass.js';
+import { assertOutsideGit, safeWriteFile } from './agenda-twopass.js';
 import type { Backend } from './backend.js';
 
 /**
@@ -13,11 +13,13 @@ import type { Backend } from './backend.js';
  * no user config or rules, web search off. Nothing is logged except counts: errors carry fixed codes,
  * never output text. Effort is capped at medium by code (High only on the one model the owner named) so a typo cannot burn the allowance.
  * The account is verified with `codex login status` before the first prompt: only a ChatGPT sign-in is accepted, and API-key
- * variables are removed from the child environment. Read-only sandboxing and an empty working directory limit side effects but
+ * variables are removed from the child environment. The CLI cannot show whether a request could draw paid credits, so the
+ * run is refused unless the operator passes --credits-off-confirmed (credit use for apps is off in the ChatGPT settings). The
+ * account is checked before every prompt and again after it, and the reply is dropped if it changed. Read-only sandboxing and an empty working directory limit side effects but
  * are NOT tool isolation; keep this adapter on public AMI text only until tool and connector isolation is verified.
  *
  *   npx tsx eval/model-test/agenda-codex.ts --ami <dir> --ami-ids ES2006a,ES2002a --out <file outside git> \
- *     --model <name> --effort low [--prompt v2] [--codex <path to codex>]
+ *     --model <name> --effort low [--prompt v2] [--codex <path to codex>] --credits-off-confirmed
  */
 
 export const EFFORTS = ['low', 'medium', 'high'] as const;
@@ -85,6 +87,13 @@ export interface CodexOpts {
   tmpRoot?: string;
   /** Captured stdout limit in bytes. */
   maxOutBytes?: number;
+  /** Limit for the reply file, checked before it is read. Default 1 MiB. */
+  maxReplyBytes?: number;
+  /**
+   * The operator confirms that credit use for apps is off in the ChatGPT settings. The CLI cannot show whether a
+   * request could draw paid credits, so without this the backend refuses to send any prompt (fail closed).
+   */
+  creditsOffConfirmed?: boolean;
 }
 
 /** Environment for the child: never pass an API key, so an API-key route cannot be used silently. */
@@ -92,6 +101,23 @@ export function childEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(OPENAI|CODEX)_API_KEY$/i.test(k)) delete env[k];
   return env;
+}
+
+/**
+ * End a child and its descendants (process group on POSIX, taskkill /T on Windows). A descendant that deliberately
+ * leaves the group (setsid) is not covered; the adapter is for supervised public-data runs, not unattended use.
+ */
+function killTree(p: ReturnType<typeof spawn>): void {
+  if (p.pid === undefined) return;
+  try {
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      process.kill(-p.pid, 'SIGKILL');
+    }
+  } catch {
+    p.kill('SIGKILL');
+  }
 }
 
 /** Run a process to completion with a timeout and a stdout cap; always waits for it to exit. */
@@ -102,6 +128,7 @@ function run(
   timeoutMs: number,
   maxOutBytes: number,
   captureStderr = false,
+  cwd?: string,
 ): Promise<{ out: string; code: number | null; failed?: 'E_CODEX_TIMEOUT' | 'E_CODEX_OUTPUT' }> {
   return new Promise((resolve, reject) => {
     let p: ReturnType<typeof spawn>;
@@ -109,6 +136,10 @@ function run(
       p = spawn(bin, args, {
         stdio: ['pipe', 'pipe', captureStderr ? 'pipe' : 'ignore'],
         env: childEnv(),
+        // The real working directory is the scratch folder, not only a CLI argument.
+        ...(cwd ? { cwd } : {}),
+        // Own process group on POSIX, so the whole tree can be ended; Windows uses taskkill /T.
+        detached: process.platform !== 'win32',
       });
     } catch {
       reject(new Error('E_CODEX_SPAWN'));
@@ -119,13 +150,13 @@ function run(
     let failed: 'E_CODEX_TIMEOUT' | 'E_CODEX_OUTPUT' | undefined;
     const timer = setTimeout(() => {
       failed = 'E_CODEX_TIMEOUT';
-      p.kill('SIGKILL');
+      killTree(p);
     }, timeoutMs);
     const collect = (d: Buffer): void => {
       size += d.length;
       if (size > maxOutBytes) {
         failed = 'E_CODEX_OUTPUT';
-        p.kill('SIGKILL');
+        killTree(p);
         return;
       }
       chunks.push(d);
@@ -161,6 +192,7 @@ export async function verifyChatGptAuth(opts: CodexOpts = {}): Promise<void> {
     30_000,
     64 * 1024,
     true,
+    opts.tmpRoot ?? tmpdir(),
   );
   if (r.failed || r.code !== 0 || !/logged in using chatgpt/i.test(r.out) || /api key/i.test(r.out))
     throw new Error('E_AUTH_MODE');
@@ -172,16 +204,14 @@ export function codexBackend(
   opts: CodexOpts = {},
 ): Backend & { usage: CodexUsage } {
   const usage: CodexUsage = { input: 0, cached: 0, output: 0 };
-  let verified = false;
   return {
     id: `codex-${model}-${effort}`,
     usage,
     async complete(req) {
       codexArgs(model, effort, '/x', '/y'); // validate model and effort before touching anything
-      if (!verified) {
-        await verifyChatGptAuth(opts);
-        verified = true;
-      }
+      if (!opts.creditsOffConfirmed) throw new Error('E_CREDITS_UNCONFIRMED');
+      // Verified immediately before every prompt (not cached), and again after the run.
+      await verifyChatGptAuth(opts);
       // Scratch layout: root/work is the empty working directory, root/last.txt is the reply file.
       const root = mkdtempSync(join(opts.tmpRoot ?? tmpdir(), 'codex-'));
       const work = join(root, 'work');
@@ -196,13 +226,19 @@ export function codexBackend(
           prompt,
           opts.timeoutMs ?? 600_000,
           opts.maxOutBytes ?? 16 * 1024 * 1024,
+          false,
+          work,
         );
         if (r.failed) throw new Error(r.failed);
         if (r.code !== 0) throw new Error('E_CODEX_EXIT');
+        // The account must still be the verified one; otherwise the reply is discarded.
+        await verifyChatGptAuth(opts);
         const u = parseUsage(r.out);
         usage.input += u.input;
         usage.cached += u.cached;
         usage.output += u.output;
+        if (statSync(lastFile).size > (opts.maxReplyBytes ?? 1024 * 1024))
+          throw new Error('E_CODEX_OUTPUT');
         return readFileSync(lastFile, 'utf8');
       } catch (e) {
         throw new Error(
@@ -232,8 +268,10 @@ async function main(): Promise<void> {
   assertOutsideGit(out);
   const variant = arg('prompt') === 'v2' ? 'v2' : 'v1';
   const bin = arg('codex');
-  const backend = codexBackend(model, effort, bin ? { bin } : {});
-  // Refuse the whole run, before any transcript is sent, unless the sign-in is a ChatGPT account.
+  const creditsOffConfirmed = process.argv.includes('--credits-off-confirmed');
+  const backend = codexBackend(model, effort, { ...(bin ? { bin } : {}), creditsOffConfirmed });
+  // Refuse the whole run, before any transcript is sent, unless credits are confirmed off and the sign-in is ChatGPT.
+  if (!creditsOffConfirmed) throw new Error('E_CREDITS_UNCONFIRMED');
   await verifyChatGptAuth(bin ? { bin } : {});
   const files: unknown[] = [];
   const summary: object[] = [];
@@ -259,7 +297,7 @@ async function main(): Promise<void> {
       tokensOut: backend.usage.output - before.output,
     });
   }
-  writeFileSync(out!, JSON.stringify(files));
+  safeWriteFile(out!, JSON.stringify(files));
   console.log(JSON.stringify({ extractor: backend.id, summary }, null, 2));
 }
 

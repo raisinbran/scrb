@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -54,15 +54,23 @@ describe('agenda-codex adapter arguments', () => {
 const base = mkdtempSync(join(tmpdir(), 'fake-codex-'));
 const script = join(base, 'fake.cjs');
 const argsLog = join(base, 'args.log');
+const counter = join(base, 'login-count.txt');
+const grandchild = join(base, 'grandchild.txt');
 writeFileSync(
   script,
   `
 const fs = require('fs');
+const cp = require('child_process');
 const a = process.argv.slice(2);
 const mode = process.env.FAKE_MODE || 'ok';
 if (a[0] === 'login') {
+  let n = 0;
+  try { n = Number(fs.readFileSync(${JSON.stringify(counter)}, 'utf8')); } catch {}
+  n += 1;
+  fs.writeFileSync(${JSON.stringify(counter)}, String(n));
+  const flip = mode === 'flip' && n >= 3;
   // the real CLI writes its status to stderr
-  console.error(mode === 'apikey' ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
+  console.error(mode === 'apikey' || flip ? 'Logged in using an API key' : mode === 'signedout' ? 'Not logged in' : 'Logged in using ChatGPT');
   process.exit(mode === 'signedout' ? 1 : 0);
 }
 fs.appendFileSync(${JSON.stringify(argsLog)}, a.join(' ') + '\\n');
@@ -72,8 +80,13 @@ process.stdin.on('end', () => {
   if (mode === 'exit1') process.exit(1);
   if (mode === 'sleep') return setTimeout(() => {}, 60000);
   if (mode === 'big') { process.stdout.write('x'.repeat(5000)); return setTimeout(() => {}, 60000); }
+  if (mode === 'child') {
+    cp.spawn(process.execPath, ['-e', 'setTimeout(()=>require("fs").writeFileSync(' + JSON.stringify(${JSON.stringify(grandchild)}) + ',"late"),1500)'], { stdio: 'ignore' }).unref();
+    return setTimeout(() => {}, 60000);
+  }
   const last = a[a.indexOf('-o') + 1];
-  fs.writeFileSync(last, JSON.stringify({ claims: [], echoed: input.length > 0 }));
+  if (mode === 'bigreply') { fs.writeFileSync(last, 'y'.repeat(100000)); }
+  else fs.writeFileSync(last, JSON.stringify({ claims: [], echoed: input.length > 0, cwd: process.cwd() }));
   console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 2 } }));
 });
 `,
@@ -86,6 +99,7 @@ const fake = (tmpRoot: string, extra: object = {}) => ({
   bin: process.execPath,
   binArgs: [script],
   tmpRoot,
+  creditsOffConfirmed: true,
   ...extra,
 });
 const req = { system: 's', user: 'u' };
@@ -135,4 +149,66 @@ describe('agenda-codex execution boundary (fake executable)', () => {
     ).rejects.toThrow('E_CODEX_OUTPUT');
     expect(readdirSync(root)).toEqual([]);
   });
+});
+
+describe('agenda-codex hardening (fake executable)', () => {
+  const reset = (): void => {
+    rmSync(counter, { force: true });
+    rmSync(argsLog, { force: true });
+    rmSync(grandchild, { force: true });
+  };
+  const execCalls = (): number =>
+    existsSync(argsLog) ? readFileSync(argsLog, 'utf8').split('\n').filter(Boolean).length : 0;
+
+  it('refuses to send anything unless credit use is confirmed off', async () => {
+    reset();
+    process.env.FAKE_MODE = 'ok';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    const b = codexBackend('gpt-x', 'low', fake(root, { creditsOffConfirmed: false }));
+    await expect(b.complete(req)).rejects.toThrow('E_CREDITS_UNCONFIRMED');
+    expect(execCalls()).toBe(0);
+  });
+
+  it('checks the account before every prompt: a change after the first call sends no second prompt', async () => {
+    reset();
+    process.env.FAKE_MODE = 'flip';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    const b = codexBackend('gpt-x', 'low', fake(root));
+    await b.complete(req); // status checks 1 (before) and 2 (after) pass
+    expect(execCalls()).toBe(1);
+    await expect(b.complete(req)).rejects.toThrow('E_AUTH_MODE'); // check 3 sees the switch
+    expect(execCalls()).toBe(1);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('runs with the scratch folder as its real working directory', async () => {
+    reset();
+    process.env.FAKE_MODE = 'ok';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    const out = JSON.parse(await codexBackend('gpt-x', 'low', fake(root)).complete(req)) as {
+      cwd: string;
+    };
+    expect(out.cwd.replace(/\\/g, '/')).toMatch(/codex-[^/]+\/work$/);
+  });
+
+  it('refuses an overlarge reply file before reading it', async () => {
+    reset();
+    process.env.FAKE_MODE = 'bigreply';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    await expect(
+      codexBackend('gpt-x', 'low', fake(root, { maxReplyBytes: 1000 })).complete(req),
+    ).rejects.toThrow('E_CODEX_OUTPUT');
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('ends descendant processes on timeout, so nothing writes after cleanup', async () => {
+    reset();
+    process.env.FAKE_MODE = 'child';
+    const root = mkdtempSync(join(tmpdir(), 'codex-root-'));
+    await expect(
+      codexBackend('gpt-x', 'low', fake(root, { timeoutMs: 600 })).complete(req),
+    ).rejects.toThrow('E_CODEX_TIMEOUT');
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(existsSync(grandchild)).toBe(false);
+  }, 15000);
 });

@@ -1,6 +1,5 @@
-import { writeFileSync } from 'node:fs';
 import { loadAmiAgenda } from './agenda-ami.js';
-import { assertOutsideGit } from './agenda-twopass.js';
+import { assertOutsideGit, safeWriteFile } from './agenda-twopass.js';
 import { cleanClaim, usableClaim } from './agenda-hygiene.js';
 import { httpBackend, type Backend } from './backend.js';
 import { parseJson } from './run.js';
@@ -189,7 +188,7 @@ async function main(): Promise<void> {
       seconds: Math.round((Date.now() - t) / 1000),
     });
   }
-  writeFileSync(out!, JSON.stringify(files));
+  safeWriteFile(out!, JSON.stringify(files));
   console.log(JSON.stringify({ model: backend.id, summary }, null, 2));
 }
 
