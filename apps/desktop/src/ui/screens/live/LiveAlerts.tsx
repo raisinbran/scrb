@@ -8,7 +8,7 @@ import type {
   TranscriptionLag,
 } from '@scrb/contracts';
 import { useEffect, useRef } from 'react';
-import { useStackWidthLock } from './useStackWidthLock.ts';
+import { useStackWidthLock } from '../../components/useStackWidthLock.ts';
 import { formatElapsed } from '../../lib/format.ts';
 import { TRANSIENT_NOTICE_MS } from '../../lib/transient.ts';
 import { DismissButton } from '../../components/DismissButton.tsx';

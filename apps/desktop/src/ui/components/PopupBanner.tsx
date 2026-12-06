@@ -1,5 +1,7 @@
 import type { ReactNode, Ref } from 'react';
+import { useCallback } from 'react';
 import { DismissButton } from './DismissButton.tsx';
+import { useStackWidthLock } from './useStackWidthLock.ts';
 import styles from './PopupBanner.module.css';
 
 /**
@@ -15,9 +17,18 @@ export function PopupLayer({
   children?: ReactNode;
   stackRef?: Ref<HTMLDivElement>;
 }) {
+  const lockRef = useStackWidthLock();
+  const setRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      lockRef.current = el;
+      if (typeof stackRef === 'function') stackRef(el);
+      else if (stackRef) (stackRef as { current: HTMLDivElement | null }).current = el;
+    },
+    [lockRef, stackRef],
+  );
   return (
     <div className={styles.layer}>
-      <div ref={stackRef} className={styles.stack}>
+      <div ref={setRef} className={styles.stack}>
         {children}
       </div>
     </div>

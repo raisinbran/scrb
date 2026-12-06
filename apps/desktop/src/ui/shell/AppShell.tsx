@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FirstRunCheck } from '../components/FirstRunCheck.tsx';
 import { ModelsNotice } from '../components/ModelsNotice.tsx';
+import { useStackWidthLock } from '../components/useStackWidthLock.ts';
 import { PrivacyBanner } from '../components/PrivacyBanner.tsx';
 import { OpenNotificationSettings, TeachingToast } from '../components/TeachingToast.tsx';
 import { SharedLibraryNotice } from '../components/SharedLibraryNotice.tsx';
@@ -36,6 +37,7 @@ function useNarrowWindow(): boolean {
 
 export function AppShell({ screenId, onSelectScreen, children }: AppShellProps) {
   const workspace = useRef<HTMLElement>(null);
+  const noticesRef = useStackWidthLock();
   const [chosenCollapsed, setChosenCollapsed] = useState(
     () => readStored<boolean>(COLLAPSED_KEY) === true,
   );
@@ -102,7 +104,7 @@ export function AppShell({ screenId, onSelectScreen, children }: AppShellProps) 
           />
         </div>
         <div className={styles.workspaceFrame}>
-          <div className={styles.notices}>
+          <div className={styles.notices} ref={noticesRef}>
             <SharedLibraryNotice />
             {screenId !== 'live' && <PrivacyBanner />}
             <ModelsNotice />
