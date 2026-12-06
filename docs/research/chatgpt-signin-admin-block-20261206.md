@@ -1,6 +1,6 @@
 # Sign in with ChatGPT can be blocked by a workspace admin (2026-12-06)
 
-Status: observed failure, owner-confirmed. Applies to any feature that signs in with ChatGPT from an open-source app.
+Status: observed failure and standing constraint. Owner decision (2026-12-06): plan on the admin setting staying off; no plan may expect it to change. Applies to any feature that signs in with ChatGPT from an open-source app.
 
 ## What happened
 
@@ -13,9 +13,9 @@ During the first sign-in proof (PR 683), the owner's browser sign-in ended with 
 ## What it means
 
 - The account belongs to a Business-type workspace. Workspace admins control whether members may use their ChatGPT plan in third-party apps.
-- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything.
+- For open-source apps the control is the **Use ChatGPT plan** toggle under **External access → All Open Source Software (OSS)** in the Global Admin Console. While it is off, sign-in is refused before the app receives anything. It is off for the owner's workspace and is treated as permanently off.
 - The message also says plan, workspace and individual app restrictions apply. Turning on the OSS toggle may therefore not be enough: the plan must be eligible, and an admin can restrict a single app.
-- Only the workspace owner or an admin can change this, in their own admin console. Agents must not try to change it. The owner decides whether to.
+- Only the workspace owner or an admin can change this, in their own admin console. Agents must not try to change it.
 
 ## Rules for the app
 
@@ -26,4 +26,4 @@ During the first sign-in proof (PR 683), the owner's browser sign-in ended with 
 
 ## Consequence for agenda notes
 
-The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is blocked until the admin setting is on and the proof is rerun. The Codex CLI route is unaffected.
+The Sign in with ChatGPT slice (3b in `docs/plans/agenda-notes-hybrid-plan-20261206.md`) is blocked as a standing constraint and is not scheduled. The Codex CLI route is unaffected.
