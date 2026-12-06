@@ -154,6 +154,11 @@ const arg = (name: string): string | undefined => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 
+/** Final result write: refuses live or dangling output links and replaces the file without following one. */
+export function writeWholeResult(out: string, files: unknown[]): void {
+  safeWriteFile(out, JSON.stringify(files));
+}
+
 async function main(): Promise<void> {
   const dir = arg('ami');
   const ids = (arg('ami-ids') ?? '').split(',').filter(Boolean);
@@ -188,7 +193,7 @@ async function main(): Promise<void> {
       seconds: Math.round((Date.now() - t) / 1000),
     });
   }
-  safeWriteFile(out!, JSON.stringify(files));
+  writeWholeResult(out!, files);
   console.log(JSON.stringify({ model: backend.id, summary }, null, 2));
 }
 
