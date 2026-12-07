@@ -422,9 +422,14 @@ export class StreamEngine {
       // opens, so the two waits overlap; the element is routed before it plays.
       const routed = context
         ? step(
-            this.route(context, audio, turn, (made) => {
-              node = made;
-            }),
+            this.route(
+              context,
+              audio,
+              () => turn === this.turn && !released,
+              (made) => {
+                node = made;
+              },
+            ),
           )
         : Promise.resolve(undefined);
       // A failure is handled where it is awaited below; this only keeps it from being unhandled.
@@ -469,14 +474,14 @@ export class StreamEngine {
   private async route(
     context: AudioContext,
     audio: HTMLAudioElement,
-    turn: number,
+    current: () => boolean,
     adopt: (node: GainNode) => void,
   ): Promise<GainNode | undefined> {
     if (context.state !== 'running') {
       await Promise.race([context.resume().catch(() => undefined), delay(RESUME_WAIT_MS)]);
     }
-    // A seek or stop during the wait made this opening obsolete: connect nothing.
-    if (turn !== this.turn || context.state !== 'running') return undefined;
+    // A seek, a stop or a failed setup during the wait made this opening obsolete: connect nothing.
+    if (!current() || context.state !== 'running') return undefined;
     const node = context.createGain();
     // Handed over at once, so an opening that is released meanwhile can disconnect it.
     adopt(node);
