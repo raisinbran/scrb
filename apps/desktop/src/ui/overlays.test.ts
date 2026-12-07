@@ -26,7 +26,10 @@ describe('banners never move the content under them', () => {
     expect(stack).toMatch(/width: max-content/);
     expect(stack).toMatch(/max-width: min\(75%, var\(--banner-max-width\)\)/);
     expect(stack).toMatch(/align-items: stretch/);
-    expect(rule(css('screens/LiveScreen.module.css'), '.finished')).toMatch(/position: absolute/);
+    // The stopped notice is a child of the Live stack, not a second floating layer.
+    expect(rule(css('screens/LiveScreen.module.css'), '.finished')).not.toMatch(
+      /position: absolute/,
+    );
     expect(rule(css('screens/recordings/recordings.module.css'), '.floatNote')).toMatch(
       /position: absolute/,
     );
