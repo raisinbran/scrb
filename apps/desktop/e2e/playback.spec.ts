@@ -215,6 +215,16 @@ test('a transcript click plays both tracks in sync across a chunk, a gap and one
     (skew, i) => skew !== null && skew > 0.15 && (series[i - 1] ?? 0) > 0.15,
   );
   console.log(`samples ${samples.length}; max track skew ${Math.max(...skews).toFixed(3)} s`);
+  // Startup timing, so a slow runner shows up as a number instead of a bare failed check.
+  const firstBoth = samples.findIndex(({ playing }) => playing.length === 2);
+  console.log(
+    `first sample with both tracks playing: ${firstBoth < 0 ? 'none' : `#${firstBoth} at position ${samples[firstBoth]?.positionMs} ms`}`,
+  );
+  if (!both.some(({ positionMs }) => positionMs < 2000)) {
+    console.log(
+      `startup samples: ${JSON.stringify(samples.slice(0, 25).map(({ positionMs, playing }) => [positionMs, playing.map(({ ready }) => ready)]))}`,
+    );
+  }
 
   // Both tracks really decode and advance, on each side of the chunk boundary.
   expect(both.some(({ positionMs }) => positionMs < 2000)).toBe(true);
