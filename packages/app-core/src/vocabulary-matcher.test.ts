@@ -186,6 +186,23 @@ describe('review regressions', () => {
     expect(findVocabularyFixes(three, two)).toEqual([]);
   });
 
+  it('protects an exact term inside a longer span when two terms share its spelling', () => {
+    const shared = buildVocabularyIndex([
+      { id: 'a', term: 'Keystone' },
+      { id: 'b', term: 'Key Stone' },
+      { id: 'c', term: 'Keystone Plan' },
+    ]);
+    const three = say(['Keystone,', 0.4], ['a', 0.4], ['plan', 0.4]);
+    expect(findVocabularyFixes(three, shared)).toEqual([]);
+  });
+
+  it('reaches a learned form that is longer than its term', () => {
+    const long = buildVocabularyIndex([{ id: 'q', term: 'Quokka', misheard: ['kwo ka bear'] }]);
+    const found = findVocabularyFixes(say(['kwo', 0.3], ['ka', 0.3], ['bear', 0.3]), long);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ start: 0, end: 3, termId: 'q' });
+  });
+
   it('skips a learned form that belongs to two terms, common phrase or not', () => {
     const forms = [
       { id: 'a', term: 'Keystane', misheard: ['key stone'] },

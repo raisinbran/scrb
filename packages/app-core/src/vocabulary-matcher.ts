@@ -212,6 +212,8 @@ export function buildVocabularyIndex(
       for (const d of deletions(entry.key)) push(index.byDeletion, d, entry);
     }
     for (const form of item.misheard ?? []) {
+      // A learned form of several words needs spans that long.
+      index.maxTermWords = Math.max(index.maxTermWords, form.trim().split(/\s+/).length);
       const normalized = normalizeLetters(form);
       if (normalized !== '' && normalized !== joined) push(index.byMisheard, normalized, entry);
     }
@@ -369,7 +371,10 @@ function decide(
   for (let from = 0; from < words.length; from++) {
     for (let to = from + 1; to <= words.length; to++) {
       if (to - from === words.length) continue;
-      const shorter = choose(hear(words.slice(from, to)), index, t);
+      const part = hear(words.slice(from, to));
+      // An exact term counts even when two terms share its spelling and none can be chosen.
+      if (index.byJoined.has(part.joined)) return null;
+      const shorter = choose(part, index, t);
       if (shorter && shorter.score >= choice.score - 1e-9) return null;
     }
   }
