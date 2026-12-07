@@ -341,10 +341,12 @@ function choose(heard: Heard, index: VocabularyIndex, t: VocabularyThresholds): 
   // A learned form of an ordinary word or phrase is not trusted on its own; it must also pass
   // the similarity rules below.
   const learned = index.byMisheard.get(joined);
-  if (learned && !index.commonWords.has(joined)) {
-    return learned.length === 1
-      ? { entry: learned[0] as Entry, suffixLength: 0, score: 1, rule: 'misheard' }
-      : null;
+  if (learned) {
+    // A form learned for two terms is ambiguous whether or not it is a common phrase.
+    if (learned.length !== 1) return null;
+    if (!index.commonWords.has(joined)) {
+      return { entry: learned[0] as Entry, suffixLength: 0, score: 1, rule: 'misheard' };
+    }
   }
   const scored = [...scoreTerms(index, joined, t).values()].sort((a, b) => b.score - a.score);
   const top = scored[0];
@@ -362,10 +364,12 @@ function decide(
   const heard = hear(words);
   const choice = choose(heard, index, t);
   if (!choice) return null;
-  // Every word must matter: if a shorter span reads as well, the extra word is independent speech.
-  if (words.length > 1) {
-    for (const part of [words.slice(1), words.slice(0, -1)]) {
-      const shorter = choose(hear(part), index, t);
+  // Every word must matter: if any shorter run of these words reads as well (or is a term
+  // itself), the extra words are independent speech and are left alone.
+  for (let from = 0; from < words.length; from++) {
+    for (let to = from + 1; to <= words.length; to++) {
+      if (to - from === words.length) continue;
+      const shorter = choose(hear(words.slice(from, to)), index, t);
       if (shorter && shorter.score >= choice.score - 1e-9) return null;
     }
   }

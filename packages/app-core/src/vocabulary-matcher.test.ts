@@ -177,6 +177,27 @@ describe('review regressions', () => {
     expect(noisy[0]).toMatchObject({ start: 0, end: 1, replacement: 'Keystone' });
   });
 
+  it('protects an exact term inside a longer span, even when the longer span scores higher', () => {
+    const two = buildVocabularyIndex([
+      { id: 'a', term: 'Keystone' },
+      { id: 'b', term: 'Keystone Plan' },
+    ]);
+    const three = say(['Keystone,', 0.4], ['a', 0.4], ['plan', 0.4]);
+    expect(findVocabularyFixes(three, two)).toEqual([]);
+  });
+
+  it('skips a learned form that belongs to two terms, common phrase or not', () => {
+    const forms = [
+      { id: 'a', term: 'Keystane', misheard: ['key stone'] },
+      { id: 'b', term: 'Launchpad', misheard: ['key stone'] },
+    ];
+    const words = say(['key', 0.3], ['stone', 0.3]);
+    expect(findVocabularyFixes(words, buildVocabularyIndex(forms))).toEqual([]);
+    expect(findVocabularyFixes(words, buildVocabularyIndex(forms, new Set(['key stone'])))).toEqual(
+      [],
+    );
+  });
+
   it('applies the common-word guard to learned multi-word forms', () => {
     const kick = [{ id: 'k', term: 'Launchpad', misheard: ['kick off'] }];
     const guarded = buildVocabularyIndex(kick, new Set(['kick off']));
