@@ -29,7 +29,7 @@ import {
   type SavedTranscriptView,
 } from './transcript-view-memory.ts';
 import { TranscriptStore, type WordPosition, type WordRef } from './transcript-store.ts';
-import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
+import { PopupBanner } from '../../components/PopupBanner.tsx';
 import { usePlayback } from './use-playback.ts';
 import { useUndo } from './use-undo.ts';
 import {
@@ -68,8 +68,8 @@ export interface TranscriptViewHandle {
 }
 
 interface TranscriptViewProps {
-  /** Notices for this recording; they float over the top of the transcript card, under the toolbar. */
-  alerts?: ReactNode;
+  /** Builds the notice stack for this recording, given this view's own notice, so all share one stack. */
+  alerts: (notice: ReactNode) => ReactNode;
   meetingId: MeetingId;
   fontPx: number;
   onFontChange(fontPx: number): void;
@@ -709,9 +709,8 @@ export function TranscriptView({
         </div>
       </div>
       <div ref={frameElement} className={styles.frame}>
-        {alerts}
-        <PopupLayer>
-          {error && error !== dismissedError && (
+        {alerts(
+          error && error !== dismissedError ? (
             <PopupBanner
               role="alert"
               level="warning"
@@ -720,8 +719,8 @@ export function TranscriptView({
             >
               {error}
             </PopupBanner>
-          )}
-        </PopupLayer>
+          ) : null,
+        )}
 
         <div
           ref={scrollRef}

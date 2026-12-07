@@ -1,5 +1,5 @@
 import { cachedSources, fetchSources, type Sources } from '../lib/sources-cache.ts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { WHOLE_COMPUTER_SOURCE_ID, type DeviceChange, type SourceSelection } from '@scrb/contracts';
 import { isTranscribing } from '../components/RecordingDot.tsx';
 import { useBackend } from '../lib/backend-context.tsx';
@@ -170,7 +170,7 @@ export function LiveScreen() {
   const setupBlocked = useSetupBlocked();
   const openModels = useOpenModels();
 
-  const alerts = (
+  const renderAlerts = (transcriptNotice?: ReactNode) => (
     <div className={meetingId ? `${styles.alertsSlot} ${styles.alertsInCard}` : styles.alertsSlot}>
       <LiveAlerts
         health={health}
@@ -229,7 +229,7 @@ export function LiveScreen() {
         </div>
       </div>
       <div className={styles.body}>
-        {meetingId ? null : alerts}
+        {meetingId ? null : renderAlerts()}
         {status === 'idle' && lastMeetingId && (
           <div className={styles.alertsSlot}>
             <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
@@ -242,7 +242,7 @@ export function LiveScreen() {
             meetingId={meetingId}
             fontPx={fontPx ?? 15}
             onFontChange={changeFont}
-            alerts={alerts}
+            alerts={renderAlerts}
           />
         ) : (
           <div className={styles.idle}>

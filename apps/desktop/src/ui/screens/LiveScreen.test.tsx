@@ -68,6 +68,17 @@ describe('LiveScreen', () => {
   });
 
   describe('card spacing', () => {
+    it('has one notice stack in the transcript card, so a recording warning and a transcript notice cannot overlap', async () => {
+      await startMeeting();
+      await trigger('low-disk');
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      const slots = frame.querySelectorAll('[class*="alertsSlot"]');
+      expect(slots).toHaveLength(1);
+      expect(slots[0]?.querySelectorAll('[class*="alerts"]').length).toBeGreaterThan(0);
+      expect(frame.querySelector('[class*="layer"]')).toBeNull();
+      expect(within(frame).getByRole('alert').textContent).toContain('disk');
+    });
+
     it('keeps the notice slot inside the transcript card, so it adds no card gap and covers no toolbar button', async () => {
       await startMeeting();
       const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
