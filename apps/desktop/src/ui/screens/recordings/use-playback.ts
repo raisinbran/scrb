@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MeetingId } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
-import { PlaybackEngine } from '../../lib/playback-engine.ts';
+import { createPlaybackEngine, type AudioPlayer } from '../../lib/stream-engine.ts';
 import { MUTED_KEY, storedVolume, VOLUME_KEY } from '../../lib/playback-level.ts';
 import { readStored, writeStored } from '../../lib/stored-value.ts';
 import { stopClipPlayback } from '../../lib/clip-player.ts';
@@ -56,7 +56,7 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const playing = useRef(false);
-  const engine = useRef<PlaybackEngine | null>(null);
+  const engine = useRef<AudioPlayer | null>(null);
   const [volume, setVolumeState] = useState(storedVolume);
   const [muted, setMutedState] = useState(() => readStored<boolean>(MUTED_KEY) === true);
   const [lastAudible, setLastAudible] = useState(() => {
@@ -73,7 +73,7 @@ export function usePlayback(meetingId: MeetingId | null): Playback {
 
   useEffect(() => {
     if (meetingId === null) return;
-    const audio = new PlaybackEngine(backend, meetingId, setError);
+    const audio = createPlaybackEngine(backend, meetingId, setError);
     engine.current = audio;
     audio.setVolume(level.current.volume, level.current.muted);
     // The backend keeps one speed for all meetings, so every open starts both sides at 1x.

@@ -152,6 +152,19 @@ const sample = (page: Page): Promise<Sample> =>
     };
   });
 
+/** A chunk URL the main process has granted for the playing meeting (the page's own audio uses blob URLs). */
+const grantedUrl = (page: Page, positionMs: number): Promise<string> =>
+  page.evaluate(
+    async ([meetingId, at]) => {
+      const reply = await window.scribeBridge?.invoke('getPlaybackMedia', {
+        meetingId: meetingId as string,
+        positionMs: at as number,
+      });
+      return (reply as { value: { chunks: { url: string }[] } }).value.chunks[0]?.url as string;
+    },
+    [MEETING_ID, positionMs],
+  );
+
 async function openMeeting(
   seed?: (folder: string) => void,
 ): Promise<{ app: ElectronApplication; page: Page; userData: string }> {
@@ -220,7 +233,6 @@ test('a transcript click plays both tracks in sync across a chunk, a gap and one
   const after = moving.filter(({ positionMs }) => positionMs > 30_300 && positionMs < 31_700);
   expect(after.length).toBeGreaterThan(0);
   expect(after.every(({ playing }) => playing.length === 1)).toBe(true);
-  expect(after.every(({ playing }) => playing[0]?.src.includes('/microphone/'))).toBe(true);
 
   await expect.poll(async () => (await sample(page)).playing.length).toBe(0);
   expect(positions.length).toBeGreaterThan(0);
@@ -234,7 +246,7 @@ test('pause stops sound and revokes the URL; the page has no other way to the fi
   const { app, page } = await openMeeting();
   await page.getByRole('button', { name: 'Play from 00:01' }).click();
   await expect.poll(async () => (await sample(page)).playing.length).toBe(2);
-  const url = await page.evaluate(() => window.playbackLog.audios[0]?.src as string);
+  const url = await grantedUrl(page, 1000);
   expect(url).toMatch(/^scribe-media:\/\/media\/[0-9a-f]{64}\/microphone\/\d+\.opus$/);
 
   // Never read, so only the main process can answer: a page keeps what it already buffered.
@@ -270,7 +282,7 @@ test('a reload ends playback and its URLs', async () => {
   const { app, page } = await openMeeting();
   await page.getByRole('button', { name: 'Play from 00:30' }).click();
   await expect.poll(async () => (await sample(page)).playing.length).toBe(1);
-  const url = await page.evaluate(() => window.playbackLog.audios[0]?.src as string);
+  const url = await grantedUrl(page, 30_000);
   await page.reload();
   const failed = await page.evaluate(
     (target) =>

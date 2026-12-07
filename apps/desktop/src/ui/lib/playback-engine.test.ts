@@ -5,6 +5,7 @@ import { PlaybackEngine, type AudioOutput } from './playback-engine.ts';
 class FakeAudio {
   preload = '';
   currentTime = 0;
+  duration = 5;
   paused = true;
   seeking = false;
   volume = 1;
@@ -49,7 +50,7 @@ const chunk = (track: 'microphone' | 'meeting', startMs: number, endMs: number) 
 });
 
 /** Two tracks 0-5 s, a gap, then the microphone alone 60-65 s. */
-function setup() {
+function setup(consecutive = false) {
   let listener: (position: PlaybackPosition) => void = () => undefined;
   const emit = (positionMs: number, isPlaying = true, meetingId = 'm') =>
     listener({ meetingId, positionMs, isPlaying });
@@ -57,6 +58,11 @@ function setup() {
     await Promise.resolve();
     if (name === 'seekAudio') emit(request.positionMs);
     if (name !== 'getPlaybackMedia') return undefined;
+    if (consecutive) {
+      return request.positionMs < 5000
+        ? { chunks: [chunk('microphone', 0, 5000)], nextPositionMs: 5000 }
+        : { chunks: [chunk('microphone', 5000, 10_000)], nextPositionMs: null };
+    }
     return request.positionMs < 5000
       ? {
           chunks: [chunk('microphone', 0, 5000), chunk('meeting', 0, 5000)],
@@ -180,7 +186,7 @@ describe('PlaybackEngine', () => {
     const t = setup();
     await t.engine.seek(4000);
     await t.settle();
-    await t.advance(1100);
+    await t.advance(1300);
     expect(t.audios.slice(0, 2).every(({ src }) => src === '')).toBe(true);
     t.emit(60_000);
     await t.settle();
@@ -188,6 +194,52 @@ describe('PlaybackEngine', () => {
     expect(last.src).toBe(url('microphone', 60_000));
     expect(last.played).toBe(1);
     expect(t.audios.filter(({ paused }) => !paused)).toEqual([last]);
+  });
+
+  it('lets a chunk play out its tail instead of cutting it at the clock', async () => {
+    const t = setup();
+    await t.engine.seek(4000);
+    await t.settle();
+    await t.advance(1100);
+    const [mic] = t.audios as [FakeAudio];
+    // The clock is 100 ms past the chunk, but its sound has not finished yet.
+    expect(mic.src).toBe(url('microphone', 0));
+    expect(mic.paused).toBe(false);
+    mic.listeners.get('ended')?.();
+    expect(mic.src).toBe('');
+  });
+
+  it('starts the next chunk of a track where the one before ends, not where the clock is', async () => {
+    const t = setup(true);
+    await t.engine.seek(4000);
+    await t.settle();
+    await t.advance(1000);
+    const [first, second] = t.audios as [FakeAudio, FakeAudio];
+    // The element trails the clock by its output delay (here 800 ms of media).
+    first.currentTime = 4.2;
+    await t.advance(100);
+    expect(second.played).toBe(0);
+    await t.advance(800);
+    expect(second.played).toBe(1);
+    expect(second.currentTime).toBe(0);
+  });
+
+  it('moves a waiting handoff when the speed changes, so the next chunk starts on time', async () => {
+    const t = setup(true);
+    await t.engine.seek(4000);
+    await t.settle();
+    await t.advance(900);
+    const [first, second] = t.audios as [FakeAudio, FakeAudio];
+    // The first chunk's sound trails the clock: 300 ms of it remain at normal speed.
+    first.currentTime = 4.7;
+    await t.advance(100);
+    expect(second.played).toBe(0);
+    // At double speed the same 300 ms of sound take 150 ms, so the handoff comes sooner.
+    t.engine.setRate(2);
+    await t.advance(100);
+    first.currentTime = 4.97;
+    await t.advance(50);
+    expect(second.played).toBe(1);
   });
 
   it('requests the next chunk ahead and holds it until its time', async () => {
