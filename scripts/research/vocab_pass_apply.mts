@@ -98,15 +98,13 @@ export function stripAnnotations(words: MatcherWord[]): MatcherWord[] {
   return kept;
 }
 
-const out = (path: string, words: readonly { text: string; confidence?: number }[]) =>
+export const writeWords = (path: string, words: readonly { text: string; confidence?: number }[]) =>
   writeFileSync(
     path,
     JSON.stringify({
       transcription: words.map((w) => ({
         text: w.text,
-        ...(w.confidence === undefined
-          ? {}
-          : { confidence: Math.round(w.confidence * 1000) / 1000 }),
+        ...(w.confidence === undefined ? {} : { confidence: w.confidence }),
       })),
     }),
   );
@@ -168,7 +166,7 @@ function main() {
     terms: { id: string; term: string }[],
   ) => {
     const r = apply(words, terms);
-    out(join(s2, 'pass', dir, `${name}.json`), r.result);
+    writeWords(join(s2, 'pass', dir, `${name}.json`), r.result);
     writeFileSync(
       join(s2, 'pass', 'fixes', `${dir}-${name}.json`),
       JSON.stringify(
@@ -206,7 +204,7 @@ function main() {
 
   for (const { meeting } of plan.on) {
     const words = decode(meeting);
-    out(join(s2, 'pass', 'words', `${meeting}.json`), words);
+    writeWords(join(s2, 'pass', 'words', `${meeting}.json`), words);
     timing[meeting] = {
       words: words.length,
       ...run(meeting, 'on', words, asTerms(termsOf(meeting), 't')),

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { stripAnnotations, wordsFromDecode } from './research/vocab_pass_apply.mts';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stripAnnotations, wordsFromDecode, writeWords } from './research/vocab_pass_apply.mts';
 
 const decode = (segments) => JSON.stringify({ transcription: segments });
 const tok = (text, p, from, to) => ({ text, p, offsets: { from, to } });
@@ -60,5 +63,12 @@ describe('vocabulary pass apply: saved decode input', () => {
       'a',
       'bc',
     ]);
+  });
+
+  it('writes confidence at full precision, so 0.5996 never becomes 0.6', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'vpa-')), 'w.json');
+    writeWords(file, [{ text: 'a', startMs: 0, endMs: 1, confidence: 0.5996 }]);
+    const written = JSON.parse(readFileSync(file, 'utf8'));
+    expect(written.transcription[0].confidence).toBe(0.5996);
   });
 });

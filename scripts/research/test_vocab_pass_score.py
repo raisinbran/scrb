@@ -34,6 +34,27 @@ assert vps.counts([("M", 0, 0), ("S", 1, 1), ("D", 2, None), ("I", None, 2), ("I
 assert vps.CALIBRATION == ("ES2003c", "ES2015c")
 
 
+# Split and glued words: one-to-many and many-to-one fixes that are exact are good, not false.
+def judge(refs, bases, lo, hi, rep):
+    r, b = refs.split(), bases.split()
+    return vps.classify_fix(r, b, sv.align(r, b), lo, hi, rep)
+
+assert judge("we use key stone today", "we use keystone today", 2, 3, "Key Stone") == "good"
+assert judge("we use keystone today", "we use key stone today", 2, 4, "Keystone") == "good"
+assert judge("we use key stone today", "we use keystone today", 2, 3, "Keystones") == "wrong_to_different_wrong"
+assert judge("we use keystone today", "we use keystone today", 2, 3, "Keystones") == "right_to_wrong"
+assert judge("we use key stone today", "we use key stone today", 2, 4, "Key Stone") == "noop"
+
+# Confidence gate over the contiguous span, including a word inserted between the heard ones.
+ref2, hyp2 = "key stone".split(), "key a stone".split()
+ops3 = sv.align(ref2, hyp2)
+r2h = {o[1]: o[2] for o in ops3 if o[0] != "D" and o[1] is not None}
+span = vps.contiguous_confs(r2h, [0.4, 0.99, 0.5], range(2))
+assert span == [0.4, 0.99, 0.5] and not vps.eligible(span, 0.8)
+assert vps.contiguous_confs({}, [0.4], range(1)) is None
+# Boundary: 0.5996 is under 0.6 and is not rounded up to it.
+assert vps.eligible([0.5996], 0.6) and not vps.eligible([0.6], 0.6)
+
 # End to end on an invented folder: batch B with a plural false fix, a wrong-to-different-wrong fix in a control,
 # a contaminated control rejected from the totals, and a missing fix log refused.
 def build(root, bracket_in_words):

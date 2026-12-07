@@ -67,15 +67,30 @@ def ref_interval(ops, lo, hi):
     return cursor, cursor
 
 
+def interval_candidates(ops, iv, reach=2):
+    """The aligned reference interval, plus versions widened over reference words that the baseline alignment
+    deleted right beside it (a split or glued word aligns to one side only)."""
+    deleted = {o[1] for o in ops if o[2] is None and o[1] is not None}
+    a, b = iv
+    lefts, rights = [a], [b]
+    while len(lefts) <= reach and lefts[-1] - 1 in deleted:
+        lefts.append(lefts[-1] - 1)
+    while len(rights) <= reach and rights[-1] in deleted:
+        rights.append(rights[-1] + 1)
+    return [(x, y) for x in lefts for y in rights]
+
+
 def classify_fix(ref, base, ops, lo, hi, replacement):
     """Judge one retained fix at its aligned location. good: baseline was wrong, now equals the reference there.
-    noop: baseline already right and unchanged in words. right_to_wrong, wrong_to_different_wrong: false corrections
-    (a plural or other suffix variant of the true term is a different word, so it is false)."""
-    iv = ref_interval(ops, lo, hi)
-    want = ref[iv[0]:iv[1]]
+    noop: baseline already right. right_to_wrong, wrong_to_different_wrong: false corrections (a plural or other
+    suffix variant of the true term is a different word, so it is false). The new and the old words are each
+    compared exactly with the reference over the aligned interval and over versions widened across adjacent
+    reference deletions, so a split or glued word ('key stone' / 'keystone') is judged by its real words."""
+    cands = interval_candidates(ops, ref_interval(ops, lo, hi))
     new = sv.norm_words(replacement)
-    was_right = base[lo:hi] == want
-    if new == want:
+    old = base[lo:hi]
+    was_right = any(ref[c[0]:c[1]] == old for c in cands)
+    if any(ref[c[0]:c[1]] == new for c in cands):
         return "noop" if was_right else "good"
     return "right_to_wrong" if was_right else "wrong_to_different_wrong"
 
@@ -105,6 +120,15 @@ def empty_acc():
             "wrong_conf": [], "correct_conf": []}
 
 
+def contiguous_confs(r2h, conf, idx):
+    """Confidences of the contiguous baseline words the matcher would have to take as one candidate span: from the
+    first to the last word heard for this occurrence, including words inserted between them. None if nothing was heard."""
+    hs = [r2h[k] for k in idx if k in r2h]
+    if not hs:
+        return None
+    return [conf[h] for h in range(min(hs), max(hs) + 1)]
+
+
 def batch_a(a):
     """Separates calibration meetings (thresholds are set here) from held-out ones (frozen thresholds, scored once)."""
     plan = json.load(open(f"{a.s2}/plan.json"))
@@ -115,6 +139,7 @@ def batch_a(a):
         g = groups["calibration" if m in cal else "heldout"]
         ref = sv.parse_ref(a.ann, m)
         terms = [sv.norm_words(t) for t in json.load(open(f"{a.s2}/terms/{m}.json"))["terms"]]
+        verified_baseline(a, m)  # same check as batch B: the words the matcher saw equal the original decode
         hyp, conf = words_with_conf(f"{a.s2}/pass/words/{m}.json")
         ops = sv.align(ref, hyp)
         r2h = {o[1]: o[2] for o in ops if o[0] != "D" and o[1] is not None}
@@ -127,12 +152,12 @@ def batch_a(a):
                 ok = all(k in r2h and hyp[r2h[k]] == ref[k] for k in idx) and all(r2h[k + 1] == r2h[k] + 1 for k in range(s, s + len(t) - 1))
                 if ok:
                     continue
-                hs = [r2h[k] for k in idx if k in r2h]
-                if not hs:
+                span = contiguous_confs(r2h, conf, idx)
+                if span is None:
                     g["wrong_unheard"] += 1  # nothing was heard there: unreachable, but it stays in the recall ceiling
                 else:
                     g["wrong_heard"] += 1
-                    g["wrong_conf"].append([conf[h] for h in hs])
+                    g["wrong_conf"].append(span)
         for h in {o[2] for o in ops if o[0] == "M" and o[1] not in in_term}:
             g["correct_words"] += 1
             g["correct_conf"].append(conf[h])
