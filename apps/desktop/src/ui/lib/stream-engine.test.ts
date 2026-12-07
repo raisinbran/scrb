@@ -204,17 +204,47 @@ describe('StreamEngine', () => {
     expect(at).toEqual([0, 0, 5]);
   });
 
-  it('keeps appending when play() does not settle, as after a seek into the end of a chunk', async () => {
+  it('keeps appending while play() is pending, and fades in only once playback starts', async () => {
     // play() settles only once there is data ahead of the playhead; the next chunk supplies it.
+    let start: () => void = () => undefined;
     vi.spyOn(FakeAudio.prototype, 'play').mockImplementation(
-      () => new Promise<void>(() => undefined),
+      () => new Promise<void>((resolve) => (start = resolve)),
     );
     const f = setup();
     void f.engine.seek(0);
     await f.settle();
     expect(f.sources[0]?.buffer.appended.map((a) => a.at)).toEqual([0, 0, 5]);
+    await f.advance(100);
+    expect(f.audios[0]?.volume).toBe(0);
+    start();
+    await f.settle();
+    await f.advance(100);
+    expect(f.audios[0]?.volume).toBeGreaterThan(0);
     expect(f.errors).toEqual([]);
   });
+
+  it.each(['resolves', 'rejects'])(
+    'ignores a play() that %s after the pipeline was stopped',
+    async (outcome) => {
+      let settle: () => void = () => undefined;
+      vi.spyOn(FakeAudio.prototype, 'play').mockImplementation(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settle = outcome === 'resolves' ? resolve : () => reject(new Error('late'));
+          }),
+      );
+      const f = setup();
+      void f.engine.seek(0);
+      await f.settle();
+      f.engine.dispose();
+      settle();
+      await f.settle();
+      await f.advance(100);
+      expect(f.audios[0]?.volume).toBe(0);
+      expect(f.errors).toEqual([]);
+      expect(f.audios).toHaveLength(1);
+    },
+  );
 
   it('moves the element back to the clock only when it has drifted past the allowance', async () => {
     const f = setup();

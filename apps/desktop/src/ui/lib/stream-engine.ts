@@ -437,10 +437,17 @@ export class StreamEngine {
       pipe.audio.currentTime = clock / 1000;
       // Not awaited: play() settles only once there is data ahead of the playhead, and a seek into
       // the last moments of a chunk has none until the next chunk is appended, which waits on this.
-      pipe.audio.play().catch((failure: unknown) => {
-        if (turn === this.turn && (failure as Error).name !== 'AbortError') this.fail(failure);
-      });
-      void this.ramp(pipe, 1, FADE_IN_MS);
+      // The fade-in starts when playback does, so the first audible sample is never at full level.
+      pipe.audio.play().then(
+        () => {
+          if (turn === this.turn && this.pipes.get(chunk.track) === pipe && pipe.jump === null) {
+            void this.ramp(pipe, 1, FADE_IN_MS);
+          }
+        },
+        (failure: unknown) => {
+          if (turn === this.turn && (failure as Error).name !== 'AbortError') this.fail(failure);
+        },
+      );
     }
     const behind = pipe.audio.currentTime - KEEP_BEHIND_S;
     if (behind > 0 && pipe.buffer.buffered.length > 0 && pipe.buffer.buffered.start(0) < behind) {
