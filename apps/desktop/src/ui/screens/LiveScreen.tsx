@@ -189,6 +189,7 @@ export function LiveScreen() {
       >
         <PrivacyBanner />
         <TeachingToast />
+        {transcriptNotice}
       </LiveAlerts>
     </div>
   );
