@@ -68,10 +68,10 @@ describe('LiveScreen', () => {
   });
 
   describe('card spacing', () => {
-    it('keeps the notice slots inside the body, so they add no card gap to the page', async () => {
+    it('keeps the notice slot inside the transcript card, so it adds no card gap and covers no toolbar button', async () => {
       await startMeeting();
       const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
-      expect(slot.parentElement?.className).toContain('body');
+      expect(slot.parentElement?.className).toContain('frame');
     });
 
     it('needs no negative margin overrides to hold the standard card gap', () => {

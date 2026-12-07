@@ -2,6 +2,7 @@
    panel's width, centred, with the same compact padding, the elevated banner surface and shadow. The wrapper
    that places it (never this class) decides where it floats. */
 .banner {
+  --banner-max-width: 32rem; /* A long sentence wraps here, so the box stays close to its text */
   --dismiss-size: 24px; /* The X button's size, so its top and right insets match the banner's padding */
   position: relative;
   box-sizing: border-box;
@@ -11,13 +12,13 @@
   justify-content: center;
   width: fit-content;
   min-width: min(280px, 100%);
-  max-width: 75%;
+  max-width: min(75%, var(--banner-max-width));
   margin-inline: auto;
   padding: var(--space-2) var(--space-4);
   font-size: var(--text-sm);
   color: var(--color-text);
   text-align: center;
-  text-wrap: balance;
+  text-wrap: pretty;
   background: var(--color-banner);
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-banner);
@@ -46,6 +47,7 @@
    centred in the panel; every banner stretches to it, so all share one width and one left edge. Where it sits
    vertically is the host's job. */
 .stack {
+  --banner-max-width: 32rem;
   position: absolute;
   inset-inline-start: 50%;
   display: flex;
@@ -54,7 +56,7 @@
   align-items: stretch;
   width: max-content;
   min-width: min(280px, 100%);
-  max-width: 75%;
+  max-width: min(75%, var(--banner-max-width));
   transform: translateX(-50%);
 }
 

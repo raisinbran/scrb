@@ -276,6 +276,11 @@ button:disabled {
   inset-block-start: 0;
 }
 
+/* Inside the transcript card the notices sit just under its top edge, so they cover no toolbar button. */
+.alertsInCard .alerts {
+  inset-block-start: var(--space-2);
+}
+
 .banner {
   composes: banner from '../components/Banner.module.css';
   margin: 0;

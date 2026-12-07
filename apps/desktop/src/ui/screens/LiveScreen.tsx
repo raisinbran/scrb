@@ -170,6 +170,29 @@ export function LiveScreen() {
   const setupBlocked = useSetupBlocked();
   const openModels = useOpenModels();
 
+  const alerts = (
+    <div className={meetingId ? `${styles.alertsSlot} ${styles.alertsInCard}` : styles.alertsSlot}>
+      <LiveAlerts
+        health={health}
+        lag={lag}
+        active={active}
+        meetingId={recording.meetingId}
+        device={device}
+        error={error}
+        switchGroup={switchGroup}
+        onDismissSwitchGroup={dismissSwitchGroup}
+        onUseDevice={(chosen) => {
+          if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
+          setDevice(null);
+        }}
+        onDismissDevice={dismissDevice}
+      >
+        <PrivacyBanner />
+        <TeachingToast />
+      </LiveAlerts>
+    </div>
+  );
+
   return (
     <div className={styles.live}>
       <div className={styles.headCard}>
@@ -206,26 +229,7 @@ export function LiveScreen() {
         </div>
       </div>
       <div className={styles.body}>
-        <div className={styles.alertsSlot}>
-          <LiveAlerts
-            health={health}
-            lag={lag}
-            active={active}
-            meetingId={recording.meetingId}
-            device={device}
-            error={error}
-            switchGroup={switchGroup}
-            onDismissSwitchGroup={dismissSwitchGroup}
-            onUseDevice={(chosen) => {
-              if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
-              setDevice(null);
-            }}
-            onDismissDevice={dismissDevice}
-          >
-            <PrivacyBanner />
-            <TeachingToast />
-          </LiveAlerts>
-        </div>
+        {meetingId ? null : alerts}
         {status === 'idle' && lastMeetingId && (
           <div className={styles.alertsSlot}>
             <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
@@ -238,6 +242,7 @@ export function LiveScreen() {
             meetingId={meetingId}
             fontPx={fontPx ?? 15}
             onFontChange={changeFont}
+            alerts={alerts}
           />
         ) : (
           <div className={styles.idle}>
