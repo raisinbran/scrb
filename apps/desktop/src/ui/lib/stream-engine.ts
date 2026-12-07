@@ -418,15 +418,21 @@ export class StreamEngine {
     });
     const step = <T>(work: Promise<T>) => Promise.race([work, stopped.then(() => undefined)]);
     try {
-      node = context ? await step(this.route(context, audio, turn)) : undefined;
+      // The context may take a moment to start. Routing waits for it while the media source
+      // opens, so the two waits overlap; the element is routed before it plays.
+      const routed = context
+        ? step(
+            this.route(context, audio, turn, (made) => {
+              node = made;
+            }),
+          )
+        : Promise.resolve(undefined);
+      // A failure is handled where it is awaited below; this only keeps it from being unhandled.
+      routed.catch(() => undefined);
       if (turn !== this.turn) return null;
       source = this.parts.createSource();
       url = this.parts.createUrl(source);
       audio.src = url;
-      if (!node) {
-        audio.muted = this.muted;
-        audio.volume = 0;
-      }
       this.applyRate(audio);
       const opened = source;
       await step(
@@ -438,7 +444,12 @@ export class StreamEngine {
       const buffer = source.addSourceBuffer(MIME);
       buffer.mode = 'segments';
       await step(whenDone(buffer, () => buffer.appendBuffer(webmInit(opus))));
+      await routed;
       if (turn !== this.turn) return null;
+      if (!node) {
+        audio.muted = this.muted;
+        audio.volume = 0;
+      }
       // The speed may have changed during the waits above, which only reach registered pipes.
       this.applyRate(audio);
       pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
@@ -459,6 +470,7 @@ export class StreamEngine {
     context: AudioContext,
     audio: HTMLAudioElement,
     turn: number,
+    adopt: (node: GainNode) => void,
   ): Promise<GainNode | undefined> {
     if (context.state !== 'running') {
       await Promise.race([context.resume().catch(() => undefined), delay(RESUME_WAIT_MS)]);
@@ -466,6 +478,8 @@ export class StreamEngine {
     // A seek or stop during the wait made this opening obsolete: connect nothing.
     if (turn !== this.turn || context.state !== 'running') return undefined;
     const node = context.createGain();
+    // Handed over at once, so an opening that is released meanwhile can disconnect it.
+    adopt(node);
     node.gain.value = 0;
     context.createMediaElementSource(audio).connect(node);
     node.connect(context.destination);
