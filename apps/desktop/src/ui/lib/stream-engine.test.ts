@@ -7,8 +7,10 @@ class FakeBuffer extends EventTarget {
   timestampOffset = 0;
   appended: { at: number; bytes: number }[] = [];
   buffered = { length: 0, start: () => 0, end: () => 0 };
+  static withhold = false;
   appendBuffer(data: Uint8Array) {
     this.appended.push({ at: this.timestampOffset, bytes: data.length });
+    if (FakeBuffer.withhold) return;
     queueMicrotask(() => this.dispatchEvent(new Event('updateend')));
   }
   remove() {
@@ -19,9 +21,10 @@ class FakeBuffer extends EventTarget {
 class FakeSource extends EventTarget {
   readyState = 'open';
   buffer = new FakeBuffer();
+  static withhold = false;
   constructor() {
     super();
-    queueMicrotask(() => this.dispatchEvent(new Event('sourceopen')));
+    if (!FakeSource.withhold) queueMicrotask(() => this.dispatchEvent(new Event('sourceopen')));
   }
   addSourceBuffer() {
     return this.buffer;
@@ -97,8 +100,11 @@ class FakeGain {
     },
   };
   context = { currentTime: 0 };
+  disconnected = 0;
   connect() {}
-  disconnect() {}
+  disconnect() {
+    this.disconnected += 1;
+  }
 }
 
 class FakeContext {
@@ -187,6 +193,8 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  FakeSource.withhold = false;
+  FakeBuffer.withhold = false;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -279,6 +287,40 @@ describe('StreamEngine', () => {
     await f.settle();
     expect(f.revoked).toContain('blob:x');
     expect(f.audios[0]?.paused).toBe(true);
+    f.engine.dispose();
+  });
+
+  it.each(['sourceopen', 'the first append'])(
+    'releases an opening that is still waiting for %s when the engine stops or seeks',
+    async (waiting) => {
+      if (waiting === 'sourceopen') FakeSource.withhold = true;
+      else FakeBuffer.withhold = true;
+      const context = new FakeContext('running', true);
+      const f = setup(false, context);
+      void f.engine.seek(0);
+      await f.settle();
+      expect(f.revoked).toEqual([]);
+      f.engine.dispose();
+      await f.settle();
+      expect(f.revoked).toEqual(['blob:x']);
+      expect(f.audios[0]?.paused).toBe(true);
+      expect(context.gains[0]?.disconnected).toBeGreaterThan(0);
+      await f.advance(300);
+      expect(f.audios).toHaveLength(1);
+      expect(f.errors).toEqual([]);
+    },
+  );
+
+  it('falls back when the element fails before its opening finished', async () => {
+    FakeSource.withhold = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    f.audios[0]?.dispatchEvent(new Event('error'));
+    await f.settle();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(f.revoked).toEqual(['blob:x']);
     f.engine.dispose();
   });
 

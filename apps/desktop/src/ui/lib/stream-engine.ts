@@ -110,6 +110,8 @@ export class StreamEngine {
   /** Per track, the work still to do, in order; each step starts after the one before. */
   private chains = new Map<string, Promise<void>>();
   private fed = new Set<string>();
+  /** Pipes still being set up, each with the call that releases what it has built so far. */
+  private openings = new Set<() => void>();
   private anchor: { positionMs: number; at: number } | null = null;
   private next: number | null = null;
   private loading = false;
@@ -282,6 +284,9 @@ export class StreamEngine {
 
   private clear(soft: boolean): void {
     this.turn += 1;
+    // Pipes still opening are released now, not when their waits happen to end.
+    for (const abort of [...this.openings]) abort();
+    this.openings.clear();
     this.loading = false;
     this.fed.clear();
     this.chains.clear();
@@ -379,7 +384,11 @@ export class StreamEngine {
     let node: GainNode | undefined;
     let source: MediaSource | undefined;
     let url: string | undefined;
+    let pipe: Pipe | undefined;
+    let released = false;
     const release = () => {
+      if (released) return;
+      released = true;
       node?.disconnect();
       audio.pause();
       audio.removeAttribute('src');
@@ -387,12 +396,30 @@ export class StreamEngine {
       if (url !== undefined) this.parts.revokeUrl(url);
       if (source?.readyState === 'open') source.endOfStream();
     };
-    try {
-      node = context ? await this.route(context, audio, turn) : undefined;
-      if (turn !== this.turn) {
+    // A new turn calls this: it releases the opening and ends the wait it is stuck in.
+    let stop: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => {
+      stop = () => {
         release();
-        return null;
+        resolve();
+      };
+    });
+    const abort = () => stop();
+    this.openings.add(abort);
+    // A failure before or after registration is the engine's only while this opening is current.
+    audio.addEventListener('error', () => {
+      if (
+        turn === this.turn &&
+        !released &&
+        (pipe === undefined || this.pipes.get(track) === pipe)
+      ) {
+        this.fail(new Error('The audio element failed.'));
       }
+    });
+    const step = <T>(work: Promise<T>) => Promise.race([work, stopped.then(() => undefined)]);
+    try {
+      node = context ? await step(this.route(context, audio, turn)) : undefined;
+      if (turn !== this.turn) return null;
       source = this.parts.createSource();
       url = this.parts.createUrl(source);
       audio.src = url;
@@ -401,29 +428,27 @@ export class StreamEngine {
         audio.volume = 0;
       }
       this.applyRate(audio);
-      await new Promise<void>((resolve) =>
-        source?.addEventListener('sourceopen', () => resolve(), { once: true }),
+      const opened = source;
+      await step(
+        new Promise<void>((resolve) =>
+          opened.addEventListener('sourceopen', () => resolve(), { once: true }),
+        ),
       );
+      if (turn !== this.turn) return null;
       const buffer = source.addSourceBuffer(MIME);
       buffer.mode = 'segments';
-      await whenDone(buffer, () => buffer.appendBuffer(webmInit(opus)));
-      if (turn !== this.turn) {
-        release();
-        return null;
-      }
-      const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
+      await step(whenDone(buffer, () => buffer.appendBuffer(webmInit(opus))));
+      if (turn !== this.turn) return null;
+      pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
       if (node) pipe.node = node;
-      // A failure of a pipe that was since retired or replaced is not the engine's.
-      audio.addEventListener('error', () => {
-        if (turn === this.turn && this.pipes.get(track) === pipe) {
-          this.fail(new Error('The audio element failed.'));
-        }
-      });
+      this.openings.delete(abort);
       this.pipes.set(track, pipe);
       return pipe;
     } catch (failure) {
       release();
       throw failure;
+    } finally {
+      this.openings.delete(abort);
     }
   }
 
