@@ -311,6 +311,40 @@ describe('StreamEngine', () => {
     },
   );
 
+  it.each(['sourceopen', 'the first append'])(
+    'gives an opening the speed set while it waited for %s',
+    async (waiting) => {
+      if (waiting === 'sourceopen') FakeSource.withhold = true;
+      else FakeBuffer.withhold = true;
+      const f = setup();
+      void f.engine.seek(0);
+      await f.settle();
+      f.engine.setRate(2);
+      if (waiting === 'sourceopen') f.sources[0]?.dispatchEvent(new Event('sourceopen'));
+      else f.sources[0]?.buffer.dispatchEvent(new Event('updateend'));
+      FakeSource.withhold = false;
+      FakeBuffer.withhold = false;
+      await f.settle();
+      expect(f.audios[0]?.playbackRate).toBe(2);
+      expect(f.audios[0]?.defaultPlaybackRate).toBe(2);
+    },
+  );
+
+  it('releases an opening that a later seek replaced, without touching the new one', async () => {
+    FakeSource.withhold = true;
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    FakeSource.withhold = false;
+    await f.engine.seek(1000);
+    await f.settle();
+    expect(f.revoked).toEqual(['blob:x']);
+    expect(f.audios[0]?.paused).toBe(true);
+    expect(f.audios).toHaveLength(2);
+    expect(f.audios[1]?.played).toBe(1);
+    f.engine.dispose();
+  });
+
   it('falls back when the element fails before its opening finished', async () => {
     FakeSource.withhold = true;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

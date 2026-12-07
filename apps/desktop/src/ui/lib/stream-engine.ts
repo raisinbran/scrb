@@ -439,6 +439,8 @@ export class StreamEngine {
       buffer.mode = 'segments';
       await step(whenDone(buffer, () => buffer.appendBuffer(webmInit(opus))));
       if (turn !== this.turn) return null;
+      // The speed may have changed during the waits above, which only reach registered pipes.
+      this.applyRate(audio);
       pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
       if (node) pipe.node = node;
       this.openings.delete(abort);
