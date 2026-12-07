@@ -189,6 +189,9 @@ export function LiveScreen() {
       >
         <PrivacyBanner />
         <TeachingToast />
+        {status === 'idle' && lastMeetingId && (
+          <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+        )}
         {transcriptNotice}
       </LiveAlerts>
     </div>
@@ -231,11 +234,6 @@ export function LiveScreen() {
       </div>
       <div className={styles.body}>
         {meetingId ? null : renderAlerts()}
-        {status === 'idle' && lastMeetingId && (
-          <div className={styles.alertsSlot}>
-            <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
-          </div>
-        )}
         {meetingId ? (
           <TranscriptView
             key={meetingId}

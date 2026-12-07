@@ -79,6 +79,27 @@ describe('LiveScreen', () => {
       expect(within(frame).getByRole('alert').textContent).toContain('disk');
     });
 
+    it('shows the stopped notice in the same in-card stack, never in a second slot above the toolbar', async () => {
+      await startMeeting();
+      fireEvent.click(button('Stop'));
+      await advance(1000);
+      const notice = screen.getByText(/Recording stopped/);
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      expect(frame.contains(notice)).toBe(true);
+      expect(document.querySelectorAll('[class*="alertsSlot"]')).toHaveLength(1);
+    });
+
+    it('stacks a recording warning and the stopped notice together without a second layer', async () => {
+      await startMeeting();
+      await trigger('low-disk');
+      fireEvent.click(button('Stop'));
+      await advance(1000);
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      expect(frame.querySelectorAll('[class*="alertsSlot"]')).toHaveLength(1);
+      expect(frame.querySelector('[class*="layer"]')).toBeNull();
+      expect(within(frame).getByText(/Recording stopped/)).toBeTruthy();
+    });
+
     it('keeps the notice slot inside the transcript card, so it adds no card gap and covers no toolbar button', async () => {
       await startMeeting();
       const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
