@@ -246,6 +246,54 @@ describe('StreamEngine', () => {
     },
   );
 
+  it('connects nothing when the engine stops while the audio context is still resuming', async () => {
+    const context = new FakeContext('suspended', true);
+    let resume: () => void = () => undefined;
+    context.resume = () =>
+      new Promise<void>((resolve) => {
+        resume = () => {
+          context.state = 'running';
+          resolve();
+        };
+      });
+    const f = setup(false, context);
+    void f.engine.seek(0);
+    await f.settle();
+    f.engine.dispose();
+    resume();
+    await f.settle();
+    await f.advance(300);
+    expect(context.gains).toHaveLength(0);
+    expect(f.sources).toHaveLength(0);
+    expect(f.audios[0]?.played).toBe(0);
+  });
+
+  it('releases the element, URL and gain node when the source cannot be set up', async () => {
+    const context = new FakeContext('running', true);
+    const f = setup(false, context);
+    vi.spyOn(FakeSource.prototype, 'addSourceBuffer').mockImplementation(() => {
+      throw new Error('unsupported');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    void f.engine.seek(0);
+    await f.settle();
+    expect(f.revoked).toContain('blob:x');
+    expect(f.audios[0]?.paused).toBe(true);
+    f.engine.dispose();
+  });
+
+  it('ignores an element error that arrives after the pipeline was stopped', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    f.engine.dispose();
+    f.audios[0]?.dispatchEvent(new Event('error'));
+    await f.settle();
+    expect(warn).not.toHaveBeenCalled();
+    expect(f.audios).toHaveLength(1);
+  });
+
   it('moves the element back to the clock only when it has drifted past the allowance', async () => {
     const f = setup();
     void f.engine.seek(0);

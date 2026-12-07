@@ -127,6 +127,7 @@ export class PlaybackEngine {
     this.rate = rate;
     if (position !== null) this.anchor = { positionMs: position, at: this.now() };
     for (const { audio } of this.slots) audio.playbackRate = rate;
+    this.sync();
   }
 
   private applyVolume(audio: AudioOutput): void {
@@ -214,7 +215,8 @@ export class PlaybackEngine {
       );
       if (before && !before.ended) {
         const remainingMs = ((before.audio.duration - before.audio.currentTime) * 1000) / this.rate;
-        slot.startAt ??= this.now() + remainingMs - START_EARLY_MS;
+        // Worked out again on every pass, so a speed change or a stalled predecessor moves it.
+        slot.startAt = this.now() + remainingMs - START_EARLY_MS;
         const wait = slot.startAt - this.now();
         if (wait > 0) {
           clearTimeout(this.handoff);

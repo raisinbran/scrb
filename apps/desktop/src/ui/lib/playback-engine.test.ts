@@ -224,6 +224,24 @@ describe('PlaybackEngine', () => {
     expect(second.currentTime).toBe(0);
   });
 
+  it('moves a waiting handoff when the speed changes, so the next chunk starts on time', async () => {
+    const t = setup(true);
+    await t.engine.seek(4000);
+    await t.settle();
+    await t.advance(900);
+    const [first, second] = t.audios as [FakeAudio, FakeAudio];
+    // The first chunk's sound trails the clock: 300 ms of it remain at normal speed.
+    first.currentTime = 4.7;
+    await t.advance(100);
+    expect(second.played).toBe(0);
+    // At double speed the same 300 ms of sound take 150 ms, so the handoff comes sooner.
+    t.engine.setRate(2);
+    await t.advance(100);
+    first.currentTime = 4.97;
+    await t.advance(50);
+    expect(second.played).toBe(1);
+  });
+
   it('requests the next chunk ahead and holds it until its time', async () => {
     const t = setup();
     await t.engine.seek(58_500);

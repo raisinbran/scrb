@@ -372,45 +372,72 @@ export class StreamEngine {
     this.chains.set(chunk.track, done);
   }
 
-  /** Null when the turn ended while it opened: nothing of it is kept. */
+  /** Null when the turn ended while it opened. Whatever it built is released on every other exit. */
   private async open(track: string, opus: OpusChunk, turn: number): Promise<Pipe | null> {
     const audio = this.parts.createAudio();
     const context = this.parts.createContext?.() ?? null;
-    const node = context ? await this.route(context, audio) : undefined;
-    const source = this.parts.createSource();
-    const url = this.parts.createUrl(source);
-    audio.src = url;
-    if (!node) {
-      audio.muted = this.muted;
-      audio.volume = 0;
+    let node: GainNode | undefined;
+    let source: MediaSource | undefined;
+    let url: string | undefined;
+    const release = () => {
+      node?.disconnect();
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      if (url !== undefined) this.parts.revokeUrl(url);
+      if (source?.readyState === 'open') source.endOfStream();
+    };
+    try {
+      node = context ? await this.route(context, audio, turn) : undefined;
+      if (turn !== this.turn) {
+        release();
+        return null;
+      }
+      source = this.parts.createSource();
+      url = this.parts.createUrl(source);
+      audio.src = url;
+      if (!node) {
+        audio.muted = this.muted;
+        audio.volume = 0;
+      }
+      this.applyRate(audio);
+      await new Promise<void>((resolve) =>
+        source?.addEventListener('sourceopen', () => resolve(), { once: true }),
+      );
+      const buffer = source.addSourceBuffer(MIME);
+      buffer.mode = 'segments';
+      await whenDone(buffer, () => buffer.appendBuffer(webmInit(opus)));
+      if (turn !== this.turn) {
+        release();
+        return null;
+      }
+      const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
+      if (node) pipe.node = node;
+      // A failure of a pipe that was since retired or replaced is not the engine's.
+      audio.addEventListener('error', () => {
+        if (turn === this.turn && this.pipes.get(track) === pipe) {
+          this.fail(new Error('The audio element failed.'));
+        }
+      });
+      this.pipes.set(track, pipe);
+      return pipe;
+    } catch (failure) {
+      release();
+      throw failure;
     }
-    this.applyRate(audio);
-    await new Promise<void>((resolve) =>
-      source.addEventListener('sourceopen', () => resolve(), { once: true }),
-    );
-    const buffer = source.addSourceBuffer(MIME);
-    buffer.mode = 'segments';
-    await whenDone(buffer, () => buffer.appendBuffer(webmInit(opus)));
-    const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
-    if (node) pipe.node = node;
-    if (turn !== this.turn) {
-      this.close(pipe);
-      return null;
-    }
-    audio.addEventListener('error', () => this.fail(new Error('The audio element failed.')));
-    this.pipes.set(track, pipe);
-    return pipe;
   }
 
   /** Sends the element through the audio context, when that is running; undefined otherwise. */
   private async route(
     context: AudioContext,
     audio: HTMLAudioElement,
+    turn: number,
   ): Promise<GainNode | undefined> {
     if (context.state !== 'running') {
       await Promise.race([context.resume().catch(() => undefined), delay(RESUME_WAIT_MS)]);
     }
-    if (context.state !== 'running') return undefined;
+    // A seek or stop during the wait made this opening obsolete: connect nothing.
+    if (turn !== this.turn || context.state !== 'running') return undefined;
     const node = context.createGain();
     node.gain.value = 0;
     context.createMediaElementSource(audio).connect(node);
@@ -430,6 +457,8 @@ export class StreamEngine {
     const at = Math.abs(start - pipe.placedEnd) <= CONTIGUOUS_S ? pipe.placedEnd : start;
     pipe.buffer.timestampOffset = at;
     await whenDone(pipe.buffer, () => pipe.buffer.appendBuffer(webmCluster(opus)));
+    // A seek or stop during the append retired this pipe: it must not be played or faded in.
+    if (turn !== this.turn || this.pipes.get(chunk.track) !== pipe) return;
     pipe.placedEnd = at + (opus.packets.length * 960 - opus.preSkip - opus.padding) / 48_000;
     const clock = this.clock();
     if (!existing && clock !== null) {
