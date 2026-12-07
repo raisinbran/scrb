@@ -105,6 +105,17 @@ function whenDone(target: SourceBuffer, run: () => void): Promise<void> {
  * time-stretching at each chunk change, which leaves a short silence above 1x; one element does not.
  * If the pipeline fails, playback carries on with the per-chunk engine from where it was.
  */
+const T0 = performance.now();
+/** Temporary diagnostics: set localStorage['scrb.trace']='1' to print engine events. */
+function trace(name: string, data?: unknown): void {
+  try {
+    if (globalThis.localStorage?.getItem('scrb.trace') !== '1') return;
+  } catch {
+    return;
+  }
+  console.info('[strace]', Math.round(performance.now() - T0), name, JSON.stringify(data ?? null));
+}
+
 export class StreamEngine {
   private pipes = new Map<string, Pipe>();
   /** Per track, the work still to do, in order; each step starts after the one before. */
@@ -141,11 +152,13 @@ export class StreamEngine {
   async seek(positionMs: number): Promise<void> {
     if (this.fallback) return this.fallback.seek(positionMs);
     this.seeking = true;
+    trace('seek.start', { to: positionMs, clock: this.clock(), latest: this.latest });
     try {
       await this.backend.call('seekAudio', {
         meetingId: this.meetingId,
         positionMs: Math.max(0, Math.round(positionMs)),
       });
+      trace('seek.done', { latest: this.latest });
       if (this.latest?.isPlaying) this.restart(this.latest.positionMs);
     } finally {
       this.seeking = false;
@@ -258,6 +271,11 @@ export class StreamEngine {
 
   private restart(positionMs: number): void {
     const seconds = positionMs / 1000;
+    trace('restart', {
+      positionMs,
+      pipes: this.pipes.size,
+      covered: [...this.pipes.values()].map(({ audio }) => covers(audio, seconds)),
+    });
     if (
       this.anchor !== null &&
       this.pipes.size > 0 &&
@@ -337,6 +355,7 @@ export class StreamEngine {
         meetingId: this.meetingId,
         positionMs,
       });
+      trace('load.done', { positionMs, n: chunks.length, stale: turn !== this.turn });
       if (turn !== this.turn) return;
       this.next = nextPositionMs;
       for (const chunk of chunks) {
@@ -398,6 +417,17 @@ export class StreamEngine {
       return null;
     }
     audio.addEventListener('error', () => this.fail(new Error('The audio element failed.')));
+    for (const name of ['waiting', 'stalled', 'playing', 'pause', 'seeking', 'seeked', 'ended']) {
+      audio.addEventListener(name, () =>
+        trace(`audio.${name}`, {
+          track,
+          t: audio.currentTime,
+          rs: audio.readyState,
+          paused: audio.paused,
+        }),
+      );
+    }
+    trace('open.done', { track, ctx: context?.state ?? null });
     this.pipes.set(track, pipe);
     return pipe;
   }
@@ -432,6 +462,7 @@ export class StreamEngine {
     await whenDone(pipe.buffer, () => pipe.buffer.appendBuffer(webmCluster(opus)));
     pipe.placedEnd = at + (opus.packets.length * 960 - opus.preSkip - opus.padding) / 48_000;
     const clock = this.clock();
+    trace('append.done', { track: chunk.track, start: chunk.startMs, first: !existing, clock });
     if (!existing && clock !== null) {
       // The first data of a track: begin at the clock, which has moved on while this loaded.
       pipe.audio.currentTime = clock / 1000;
@@ -440,6 +471,7 @@ export class StreamEngine {
       // The fade-in starts when playback does, so the first audible sample is never at full level.
       pipe.audio.play().then(
         () => {
+          trace('play.resolved', { track: chunk.track, stale: turn !== this.turn });
           if (turn === this.turn && this.pipes.get(chunk.track) === pipe && pipe.jump === null) {
             void this.ramp(pipe, 1, FADE_IN_MS);
           }
