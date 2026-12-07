@@ -8,8 +8,11 @@
 //   words/<meeting>.json   hint-off words with per-word confidence ({transcription:[{text,confidence}]})
 //   on/<meeting>.json      the meeting's own terms applied
 //   neg/<out>.json         another meeting's terms applied (negative control; plan.json "neg")
-//   pad/<meeting>.json     own terms plus the padding list (--padding: one term per line, none of them a true term)
-//   timing.json            index build and match times per meeting
+//   fixes/<name>.json      the retained fixes of each run (span, words replaced, replacement)
+//   empty/<meeting>.json   empty term list control (must change nothing)
+//   padonly/<meeting>.json only the padding list (--padding: 1,000+ terms, one per line, none a true term)
+//   timing.json            index build and match times per run
+// Saved decodes that lack per-token probabilities or tokens stop the run (exit 2): re-decode them (batch D).
 // No audio is read. Output holds transcript text from public AMI meetings only.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +49,8 @@ export function wordsFromDecode(json: string): MatcherWord[] {
     current = null;
   };
   for (const seg of raw.transcription ?? []) {
+    if ((seg.text ?? '').trim() !== '' && !(seg.tokens ?? []).some((t) => (t.text ?? '') !== ''))
+      throw new Error('E_DECODE_NO_TOKENS');
     for (const token of seg.tokens ?? []) {
       const text = token.text ?? '';
       if (text === '' || text.startsWith('[_')) continue;
@@ -58,7 +63,9 @@ export function wordsFromDecode(json: string): MatcherWord[] {
         current.text += text;
         current.to = to;
       }
-      current.ps.push(token.p ?? 0);
+      if (typeof token.p !== 'number' || !Number.isFinite(token.p))
+        throw new Error('E_DECODE_NO_PROBABILITY');
+      current.ps.push(token.p);
     }
     flush();
   }
@@ -101,7 +108,7 @@ function main() {
     (JSON.parse(readFileSync(join(s2, 'terms', `${m}.json`), 'utf8')) as { terms: string[] }).terms;
   const asTerms = (list: string[], prefix: string) =>
     list.map((term, i) => ({ id: `${prefix}${i}`, term }));
-  for (const d of ['words', 'on', 'neg', 'pad'])
+  for (const d of ['words', 'on', 'neg', 'empty', 'padonly', 'fixes'])
     mkdirSync(join(s2, 'pass', d), { recursive: true });
 
   const decoded = new Map<string, MatcherWord[]>();
@@ -127,32 +134,68 @@ function main() {
       matchMs: Math.round(t2 - t1),
     };
   };
+  /** Writes the output words and the retained fixes, and returns the timing row. */
+  const run = (
+    name: string,
+    dir: string,
+    words: MatcherWord[],
+    terms: { id: string; term: string }[],
+  ) => {
+    const r = apply(words, terms);
+    out(join(s2, 'pass', dir, `${name}.json`), r.result);
+    writeFileSync(
+      join(s2, 'pass', 'fixes', `${dir}-${name}.json`),
+      JSON.stringify(
+        r.fixes.map((f) => ({
+          start: f.start,
+          end: f.end,
+          from: words.slice(f.start, f.end).map((w) => w.text),
+          replacement: f.replacement,
+          termId: f.termId,
+          rule: f.rule,
+          score: f.score,
+        })),
+      ),
+    );
+    return { terms: terms.length, fixes: r.fixes.length, buildMs: r.buildMs, matchMs: r.matchMs };
+  };
+
+  // Validate every saved decode first, so one bad meeting stops the run before anything is scored.
+  const bad: string[] = [];
+  for (const { meeting } of plan.on) {
+    try {
+      decode(meeting);
+    } catch (e) {
+      bad.push(`${meeting}: ${(e as Error).message}`);
+    }
+  }
+  if (bad.length > 0) {
+    console.error(
+      `Batch D (re-decode with token probabilities) is required for:\n${bad.join('\n')}`,
+    );
+    process.exit(2);
+  }
+  if (padding.length > 0 && padding.length < 1000)
+    throw new Error('E_PADDING_UNDER_1000: the padding control needs 1,000 or more terms');
 
   for (const { meeting } of plan.on) {
     const words = decode(meeting);
     out(join(s2, 'pass', 'words', `${meeting}.json`), words);
-    const own = apply(words, asTerms(termsOf(meeting), 't'));
-    out(join(s2, 'pass', 'on', `${meeting}.json`), own.result);
     timing[meeting] = {
       words: words.length,
-      fixes: own.fixes.length,
-      buildMs: own.buildMs,
-      matchMs: own.matchMs,
+      ...run(meeting, 'on', words, asTerms(termsOf(meeting), 't')),
     };
-    if (padding.length > 0) {
-      const padded = apply(words, [...asTerms(termsOf(meeting), 't'), ...asTerms(padding, 'p')]);
-      out(join(s2, 'pass', 'pad', `${meeting}.json`), padded.result);
-      timing[`${meeting}+padding`] = {
-        terms: padding.length + termsOf(meeting).length,
-        fixes: padded.fixes.length,
-        buildMs: padded.buildMs,
-        matchMs: padded.matchMs,
-      };
-    }
+    timing[`${meeting}+empty`] = run(meeting, 'empty', words, []);
+    if (padding.length > 0)
+      timing[`${meeting}+padonly`] = run(meeting, 'padonly', words, asTerms(padding, 'p'));
   }
   for (const job of plan.neg) {
-    const foreign = apply(decode(job.meeting), asTerms(termsOf(job.source), 'n'));
-    out(join(s2, 'pass', 'neg', `${job.out}.json`), foreign.result);
+    timing[`neg:${job.out}`] = run(
+      job.out,
+      'neg',
+      decode(job.meeting),
+      asTerms(termsOf(job.source), 'n'),
+    );
   }
   writeFileSync(join(s2, 'pass', 'timing.json'), JSON.stringify(timing, null, 1));
   console.log(JSON.stringify(timing, null, 1));
