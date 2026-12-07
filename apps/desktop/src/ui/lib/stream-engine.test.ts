@@ -85,7 +85,46 @@ const chunk = (startMs: number, endMs: number, track: 'microphone' | 'meeting' =
   url: `scribe-media://media/n/${track}/${startMs}`,
 });
 
-function setup(failFetch = false) {
+class FakeGain {
+  ramps: number[] = [];
+  value = 0;
+  gain = {
+    value: 0,
+    cancelScheduledValues: () => undefined,
+    setValueAtTime: () => undefined,
+    linearRampToValueAtTime: (to: number) => {
+      this.ramps.push(to);
+    },
+  };
+  context = { currentTime: 0 };
+  connect() {}
+  disconnect() {}
+}
+
+class FakeContext {
+  state: string;
+  gains: FakeGain[] = [];
+  destination = {};
+  constructor(
+    state: string,
+    private readonly resumes: boolean,
+  ) {
+    this.state = state;
+  }
+  resume() {
+    if (!this.resumes) return new Promise<void>(() => undefined);
+    this.state = 'running';
+    return Promise.resolve();
+  }
+  createGain() {
+    return this.gains[this.gains.push(new FakeGain()) - 1];
+  }
+  createMediaElementSource() {
+    return { connect: () => undefined };
+  }
+}
+
+function setup(failFetch = false, context: FakeContext | null = null) {
   let listener: (position: PlaybackPosition) => void = () => undefined;
   const call = vi.fn(async (name: string, request: { positionMs: number }) => {
     await Promise.resolve();
@@ -111,6 +150,7 @@ function setup(failFetch = false) {
     createSource: () => sources[sources.push(new FakeSource()) - 1],
     createUrl: () => 'blob:x',
     revokeUrl: (value: string) => revoked.push(value),
+    createContext: context ? () => context : undefined,
     fetchBytes: async () => {
       if (failFetch) throw new Error('nope');
       return oggBytes();
@@ -229,6 +269,39 @@ describe('StreamEngine', () => {
     expect(Math.min(...volumes)).toBeLessThan(0.2);
     expect(audio.volume).toBe(1);
     expect(audio.paused).toBe(false);
+  });
+
+  it('fades through a gain node when the audio context runs, following volume and mute', async () => {
+    const context = new FakeContext('running', true);
+    const f = setup(false, context);
+    void f.engine.seek(0);
+    await vi.advanceTimersByTimeAsync(300);
+    await f.settle();
+    await vi.advanceTimersByTimeAsync(100);
+    const audio = f.audios[0] as FakeAudio;
+    const node = context.gains[0] as FakeGain;
+    expect(audio.volume).toBe(1);
+    expect(node.ramps.at(-1)).toBe(1);
+    f.engine.setVolume(0.4, false);
+    expect(node.ramps.at(-1)).toBeCloseTo(0.4);
+    f.engine.setVolume(0.4, true);
+    expect(node.ramps.at(-1)).toBe(0);
+    expect(audio.muted).toBe(false);
+  });
+
+  it('fades through element volume when the audio context will not resume', async () => {
+    const context = new FakeContext('suspended', false);
+    const f = setup(false, context);
+    void f.engine.seek(0);
+    await vi.advanceTimersByTimeAsync(400);
+    await f.settle();
+    await vi.advanceTimersByTimeAsync(400);
+    const audio = f.audios[0] as FakeAudio;
+    expect(context.gains).toHaveLength(0);
+    expect(audio.played).toBe(1);
+    expect(audio.volume).toBe(1);
+    f.engine.setVolume(0.4, false);
+    expect(audio.volume).toBeCloseTo(0.4);
   });
 
   it('carries on with per-chunk playback from the clock when the audio cannot be read', async () => {

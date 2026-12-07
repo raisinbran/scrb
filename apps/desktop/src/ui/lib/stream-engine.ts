@@ -12,6 +12,8 @@ export interface StreamParts {
   createUrl: (source: MediaSource) => string;
   revokeUrl: (url: string) => void;
   fetchBytes: (url: string) => Promise<Uint8Array>;
+  /** The shared audio context, or null where there is none: fades then go through element volume. */
+  createContext?: () => AudioContext | null;
 }
 
 interface Pipe {
@@ -24,6 +26,8 @@ interface Pipe {
   /** 0 to 1, on top of the user's level: a short fade hides every cut and jump. */
   gain: number;
   fade?: ReturnType<typeof setInterval>;
+  /** Present when the element plays through the audio context, where fades are sample-accurate. */
+  node?: GainNode;
   /** Set while a jump within the buffered audio is under way. */
   jump: object | null;
 }
@@ -37,6 +41,8 @@ const FADE_IN_MS = 20;
 const FADE_STEP_MS = 2;
 /** How long a jump waits for the element to finish seeking before it fades back in. */
 const SEEKED_WAIT_MS = 150;
+/** How long the audio context gets to resume before the fades go through element volume instead. */
+const RESUME_WAIT_MS = 200;
 /** Behind the playing position this much stays buffered, so a short step back needs no reload. */
 const KEEP_BEHIND_S = 10;
 /** Chunks this close to where the one before ended are one continuous sound. */
@@ -52,7 +58,19 @@ export function streamSupported(): boolean {
   return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(MIME);
 }
 
+let sharedContext: AudioContext | null | undefined;
+
 const browserParts: StreamParts = {
+  createContext: () => {
+    if (sharedContext === undefined) {
+      try {
+        sharedContext = new AudioContext();
+      } catch {
+        sharedContext = null;
+      }
+    }
+    return sharedContext;
+  },
   createAudio: () => new Audio(),
   createSource: () => new MediaSource(),
   createUrl: (source) => URL.createObjectURL(source),
@@ -64,6 +82,8 @@ const browserParts: StreamParts = {
     return new Uint8Array(await response.arrayBuffer());
   },
 };
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function covers(audio: HTMLAudioElement, seconds: number): boolean {
   return Array.from({ length: audio.buffered.length }, (_, i) => i).some(
@@ -157,14 +177,29 @@ export class StreamEngine {
     this.halt(false);
   }
 
-  private level({ audio, gain }: Pipe): void {
-    audio.volume = this.volume * gain;
-    audio.muted = this.muted;
+  private level(pipe: Pipe): void {
+    if (pipe.node) return this.glide(pipe.node, this.muted ? 0 : this.volume * pipe.gain, 0.005);
+    pipe.audio.volume = this.volume * pipe.gain;
+    pipe.audio.muted = this.muted;
+  }
+
+  private glide(node: GainNode, to: number, seconds: number): void {
+    const now = node.context.currentTime;
+    node.gain.cancelScheduledValues(now);
+    node.gain.setValueAtTime(node.gain.value, now);
+    node.gain.linearRampToValueAtTime(to, now + seconds);
   }
 
   /** Moves the pipe's fade to `to` over `ms`; a newer fade replaces it, and this one never ends. */
   private ramp(pipe: Pipe, to: number, ms: number): Promise<void> {
     clearInterval(pipe.fade);
+    if (pipe.node) {
+      pipe.gain = to;
+      this.glide(pipe.node, this.muted ? 0 : this.volume * to, ms / 1000);
+      return new Promise((resolve) => {
+        pipe.fade = setTimeout(resolve, ms);
+      });
+    }
     const from = pipe.gain;
     const steps = Math.max(1, Math.round(ms / FADE_STEP_MS));
     return new Promise((resolve) => {
@@ -263,7 +298,8 @@ export class StreamEngine {
     void this.ramp(pipe, 0, FADE_OUT_MS).then(() => this.close(pipe));
   }
 
-  private close({ audio, source, url }: Pipe): void {
+  private close({ audio, source, url, node }: Pipe): void {
+    node?.disconnect();
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
@@ -339,11 +375,15 @@ export class StreamEngine {
   /** Null when the turn ended while it opened: nothing of it is kept. */
   private async open(track: string, opus: OpusChunk, turn: number): Promise<Pipe | null> {
     const audio = this.parts.createAudio();
+    const context = this.parts.createContext?.() ?? null;
+    const node = context ? await this.route(context, audio) : undefined;
     const source = this.parts.createSource();
     const url = this.parts.createUrl(source);
     audio.src = url;
-    audio.muted = this.muted;
-    audio.volume = 0;
+    if (!node) {
+      audio.muted = this.muted;
+      audio.volume = 0;
+    }
     this.applyRate(audio);
     await new Promise<void>((resolve) =>
       source.addEventListener('sourceopen', () => resolve(), { once: true }),
@@ -352,6 +392,7 @@ export class StreamEngine {
     buffer.mode = 'segments';
     await whenDone(buffer, () => buffer.appendBuffer(webmInit(opus)));
     const pipe: Pipe = { audio, source, url, buffer, placedEnd: -1, gain: 0, jump: null };
+    if (node) pipe.node = node;
     if (turn !== this.turn) {
       this.close(pipe);
       return null;
@@ -359,6 +400,25 @@ export class StreamEngine {
     audio.addEventListener('error', () => this.fail(new Error('The audio element failed.')));
     this.pipes.set(track, pipe);
     return pipe;
+  }
+
+  /** Sends the element through the audio context, when that is running; undefined otherwise. */
+  private async route(
+    context: AudioContext,
+    audio: HTMLAudioElement,
+  ): Promise<GainNode | undefined> {
+    if (context.state !== 'running') {
+      await Promise.race([context.resume().catch(() => undefined), delay(RESUME_WAIT_MS)]);
+    }
+    if (context.state !== 'running') return undefined;
+    const node = context.createGain();
+    node.gain.value = 0;
+    context.createMediaElementSource(audio).connect(node);
+    node.connect(context.destination);
+    // The level is the node's now; the element stays at full volume.
+    audio.volume = 1;
+    audio.muted = false;
+    return node;
   }
 
   private async append(chunk: MediaChunk, opus: OpusChunk, turn: number): Promise<void> {
