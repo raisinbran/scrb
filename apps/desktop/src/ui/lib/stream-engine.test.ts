@@ -272,8 +272,48 @@ describe('StreamEngine', () => {
     await f.settle();
     await f.advance(300);
     expect(context.gains).toHaveLength(0);
-    expect(f.sources).toHaveLength(0);
+    expect(f.revoked).toEqual(['blob:x']);
     expect(f.audios[0]?.played).toBe(0);
+  });
+
+  it('sets the media source up while the audio context is still starting', async () => {
+    const context = new FakeContext('suspended', false);
+    const f = setup(false, context);
+    void f.engine.seek(0);
+    await vi.advanceTimersByTimeAsync(50);
+    // The context has not resolved, yet the header is already in: the two waits overlap.
+    expect(f.sources[0]?.buffer.appended).toHaveLength(1);
+    expect(f.audios[0]?.played).toBe(0);
+    await vi.advanceTimersByTimeAsync(400);
+    await f.settle();
+    expect(f.audios[0]?.played).toBe(1);
+    f.engine.dispose();
+  });
+
+  it('connects no gain node when setup fails while the context is still resuming', async () => {
+    const context = new FakeContext('suspended', true);
+    let resume: () => void = () => undefined;
+    context.resume = () =>
+      new Promise<void>((resolve) => {
+        resume = () => {
+          context.state = 'running';
+          resolve();
+        };
+      });
+    const f = setup(false, context);
+    vi.spyOn(FakeSource.prototype, 'addSourceBuffer').mockImplementation(() => {
+      throw new Error('unsupported');
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    void f.engine.seek(0);
+    await f.settle();
+    // Setup has failed and the opening was released; only now does the context come up.
+    expect(f.revoked).toEqual(['blob:x']);
+    resume();
+    await f.settle();
+    await f.advance(300);
+    expect(context.gains).toHaveLength(0);
+    f.engine.dispose();
   });
 
   it('releases the element, URL and gain node when the source cannot be set up', async () => {
