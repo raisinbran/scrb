@@ -81,6 +81,7 @@ function writeMeeting(library: string): void {
         { id: 's', label: 'You', name: null, profileId: null, userNamed: false, mergedInto: null },
       ],
       segments: [
+        { id: 'z', speakerId: 's', track: 'microphone', pass: 'final', words: [word('z1', 0)] },
         { id: 'a', speakerId: 's', track: 'microphone', pass: 'final', words: [word('a1', 1000)] },
         {
           id: 'b',
@@ -195,7 +196,10 @@ async function openMeeting(
 test('a transcript click plays both tracks in sync across a chunk, a gap and one track', async () => {
   const { app, page } = await openMeeting();
   const clickedAt = await page.evaluate(() => performance.now());
-  await page.getByRole('button', { name: 'Play from 00:01' }).click();
+  // Start at 0 so the first chunk has its full 2 s: the clock runs while the audio starts, and on the
+  // macOS runner the first sound comes about 1 s after the click, which left no time before the chunk
+  // boundary when playing from 00:01.
+  await page.getByRole('button', { name: 'Play from 00:00' }).click();
 
   const samples: Sample[] = [];
   const started = Date.now();
