@@ -47,6 +47,8 @@ export interface MatcherWord {
   endMs: number;
   /** Mean token probability, 0 to 1. */
   confidence: number;
+  /** Words of different tracks never join one span; leave unset when there is one track. */
+  track?: string;
   /** A word in a user correction, a prior pass fix or a speaker edit is never changed. */
   frozen?: boolean;
 }
@@ -186,7 +188,7 @@ export function buildVocabularyIndex(
     byDeletion: new Map(),
     byMisheard: new Map(),
     byJoined: new Map(),
-    commonWords,
+    commonWords: new Set([...commonWords].map(normalizeLetters)),
     maxTermWords: 1,
   };
   const seen = new Set<string>();
@@ -232,18 +234,18 @@ function candidates(index: VocabularyIndex, key: string): Entry[] {
 interface Scored {
   entry: Entry;
   score: number;
-  /** The suffix to put back after the term, such as "s". */
-  suffix: string;
+  /** How many letters of the span's end were read as a plural ending (0, 1 or 2). */
+  suffixLength: number;
 }
 
 const SUFFIXES = ['es', 's'];
 
-/** The ways to read a span: as it is, and without a plural or possessive ending. */
-function readings(joined: string): { text: string; suffix: string }[] {
-  const out = [{ text: joined, suffix: '' }];
+/** The ways to read a span: as it is, and without a plural ending. */
+function readings(joined: string): { text: string; suffixLength: number }[] {
+  const out = [{ text: joined, suffixLength: 0 }];
   for (const suffix of SUFFIXES) {
     if (joined.length > suffix.length + 2 && joined.endsWith(suffix)) {
-      out.push({ text: joined.slice(0, -suffix.length), suffix });
+      out.push({ text: joined.slice(0, -suffix.length), suffixLength: suffix.length });
     }
   }
   return out;
@@ -259,8 +261,10 @@ function scoreTerms(
     const key = phoneticKey(reading.text);
     if (key === '') continue;
     for (const entry of candidates(index, key)) {
-      // A term ending in the suffix is matched whole, never with the ending taken off.
-      if (reading.suffix !== '' && entry.joined.endsWith(reading.suffix)) continue;
+      // A term ending in the ending is matched whole, never with the ending taken off.
+      if (reading.suffixLength > 0 && entry.joined.endsWith(joined.slice(-reading.suffixLength))) {
+        continue;
+      }
       const soundEdits = editDistance(key, entry.key);
       const allowed = Math.min(key.length, entry.key.length) < t.soundEditMinKey ? 0 : 1;
       if (soundEdits > allowed) continue;
@@ -269,8 +273,9 @@ function scoreTerms(
       const sound = 1 - soundEdits / Math.max(key.length, entry.key.length);
       const score = (spelling + sound) / 2;
       const before = best.get(entry);
-      if (!before || score > before.score)
-        best.set(entry, { entry, score, suffix: reading.suffix });
+      if (!before || score > before.score) {
+        best.set(entry, { entry, score, suffixLength: reading.suffixLength });
+      }
     }
   }
   return best;
@@ -278,19 +283,75 @@ function scoreTerms(
 
 const LEADING = /^[^\p{L}\p{N}]*/u;
 const TRAILING = /[^\p{L}\p{N}]*$/u;
+/** A possessive ending as written, straight or curly apostrophe, at the end of a word. */
+const POSSESSIVE = /(?:['\u2019]s|s['\u2019])$/iu;
 
-function compose(words: readonly MatcherWord[], entry: Entry, suffix: string): string {
+interface Heard {
+  /** Letters of the span, without punctuation or a possessive ending. */
+  joined: string;
+  lead: string;
+  trail: string;
+  /** The possessive ending exactly as written, or an empty string. */
+  possessive: string;
+  /** The last word's letters before any possessive ending, to read a plural ending from. */
+  lastLetters: string;
+  firstCapitalized: boolean;
+}
+
+function hear(words: readonly MatcherWord[]): Heard {
   const first = words[0]?.text ?? '';
   const last = words[words.length - 1]?.text ?? '';
   const lead = LEADING.exec(first)?.[0] ?? '';
   const trail = TRAILING.exec(last)?.[0] ?? '';
+  const core = last.slice(0, last.length - trail.length);
+  const possessive = POSSESSIVE.exec(core)?.[0] ?? '';
+  const lastCore = core.slice(0, core.length - possessive.length);
+  const front = words.slice(0, -1).map((w) => w.text);
+  return {
+    joined: normalizeLetters([...front, lastCore].join('')),
+    lead,
+    trail,
+    possessive,
+    lastLetters: normalizeLetters(lastCore),
+    firstCapitalized: /^\p{Lu}/u.test(first.slice(lead.length)),
+  };
+}
+
+function compose(heard: Heard, entry: Entry, suffixLength: number): string {
   let text = entry.text;
-  const capitalized = /^\p{Lu}/u.test(first.slice(lead.length));
   // A term written in lower case takes a capital where the heard word had one (sentence start).
-  if (capitalized && text === text.toLocaleLowerCase('en-US')) {
+  if (heard.firstCapitalized && text === text.toLocaleLowerCase('en-US')) {
     text = text.charAt(0).toLocaleUpperCase('en-US') + text.slice(1);
   }
-  return `${lead}${text}${suffix}${trail}`;
+  const ending = suffixLength > 0 ? heard.lastLetters.slice(-suffixLength) : '';
+  return `${heard.lead}${text}${ending}${heard.possessive}${heard.trail}`;
+}
+
+type Choice = { entry: Entry; suffixLength: number; score: number; rule: 'fuzzy' | 'misheard' };
+
+/** The one term a span reads as, or null when it reads as none or is ambiguous. */
+function choose(heard: Heard, index: VocabularyIndex, t: VocabularyThresholds): Choice | null {
+  const { joined } = heard;
+  if (joined === '') return null;
+  const exact = index.byJoined.get(joined);
+  if (exact)
+    return exact.length === 1
+      ? { entry: exact[0] as Entry, suffixLength: 0, score: 1, rule: 'fuzzy' }
+      : null;
+  // A learned form of an ordinary word or phrase is not trusted on its own; it must also pass
+  // the similarity rules below.
+  const learned = index.byMisheard.get(joined);
+  if (learned && !index.commonWords.has(joined)) {
+    return learned.length === 1
+      ? { entry: learned[0] as Entry, suffixLength: 0, score: 1, rule: 'misheard' }
+      : null;
+  }
+  const scored = [...scoreTerms(index, joined, t).values()].sort((a, b) => b.score - a.score);
+  const top = scored[0];
+  if (!top || top.score < t.accept) return null;
+  const rival = scored[1];
+  if (rival && top.score - rival.score < t.margin) return null;
+  return { entry: top.entry, suffixLength: top.suffixLength, score: top.score, rule: 'fuzzy' };
 }
 
 function decide(
@@ -298,51 +359,32 @@ function decide(
   index: VocabularyIndex,
   t: VocabularyThresholds,
 ): VocabularyFix | null {
-  const joined = normalizeLetters(words.map((w) => w.text).join(''));
-  if (joined === '') return null;
-  // A span that already spells a term only takes the term's own spelling, casing and spacing.
-  const exact = index.byJoined.get(joined);
-  if (exact) {
-    const only = exact.length === 1 ? (exact[0] as Entry) : null;
-    if (!only) return null;
-    const replacement = compose(words, only, '');
-    if (replacement === words.map((w) => w.text).join(' ')) return null;
-    return { start: 0, end: 0, termId: only.id, replacement, score: 1, rule: 'fuzzy' };
-  }
-  const learned = index.byMisheard.get(joined);
-  if (learned) {
-    const common = words.length === 1 && index.commonWords.has(joined);
-    if (learned.length === 1 && !common) {
-      const entry = learned[0] as Entry;
-      return {
-        start: 0,
-        end: 0,
-        termId: entry.id,
-        replacement: compose(words, entry, ''),
-        score: 1,
-        rule: 'misheard',
-      };
+  const heard = hear(words);
+  const choice = choose(heard, index, t);
+  if (!choice) return null;
+  // Every word must matter: if a shorter span reads as well, the extra word is independent speech.
+  if (words.length > 1) {
+    for (const part of [words.slice(1), words.slice(0, -1)]) {
+      const shorter = choose(hear(part), index, t);
+      if (shorter && shorter.score >= choice.score - 1e-9) return null;
     }
-    return null;
   }
-  const scored = [...scoreTerms(index, joined, t).values()].sort((a, b) => b.score - a.score);
-  const top = scored[0];
-  if (!top || top.score < t.accept) return null;
-  const rival = scored[1];
-  if (rival && top.score - rival.score < t.margin) return null;
+  const replacement = compose(heard, choice.entry, choice.suffixLength);
+  // Nothing to change: the words already read exactly so.
+  if (replacement === words.map((w) => w.text).join(' ')) return null;
   return {
     start: 0,
     end: 0,
-    termId: top.entry.id,
-    replacement: compose(words, top.entry, top.suffix),
-    score: Math.round(top.score * 1000) / 1000,
-    rule: 'fuzzy',
+    termId: choice.entry.id,
+    replacement,
+    score: Math.round(choice.score * 1000) / 1000,
+    rule: choice.rule,
   };
 }
 
 /**
  * Fixes for spans of 1 to `maxSpanWords` adjacent words that the engine was unsure about. Spans
- * never overlap; longer spans are tried first at each position.
+ * never overlap; longer spans are tried first at each position. Words must be from one track.
  */
 export function findVocabularyFixes(
   words: readonly MatcherWord[],
@@ -370,7 +412,7 @@ export function findVocabularyFixes(
   return fixes;
 }
 
-/** The confidence gate, the gap rule and the frozen rule (plan section 1). */
+/** The confidence gate, the gap rule, the frozen rule and the same-track rule (plan section 1). */
 function eligible(span: readonly MatcherWord[], t: VocabularyThresholds): boolean {
   let lowest = 1;
   for (let k = 0; k < span.length; k++) {
@@ -378,7 +420,7 @@ function eligible(span: readonly MatcherWord[], t: VocabularyThresholds): boolea
     if (w.frozen || w.confidence >= t.tHard) return false;
     lowest = Math.min(lowest, w.confidence);
     const next = span[k + 1];
-    if (next && next.startMs - w.endMs >= t.gapMs) return false;
+    if (next && (next.startMs - w.endMs >= t.gapMs || next.track !== w.track)) return false;
   }
   return lowest < t.tLow;
 }

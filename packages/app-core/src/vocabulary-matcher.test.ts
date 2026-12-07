@@ -75,8 +75,10 @@ describe('findVocabularyFixes', () => {
   });
 
   it('keeps punctuation and puts back a plural', () => {
-    const words = say('with', ['Keystones,', 0.4]);
+    const words = say('with', ['Keystanes,', 0.4]);
     expect(fixes(words)[0]?.replacement).toBe('Keystones,');
+    // Already written as the plural of the term: nothing to change.
+    expect(fixes(say('with', ['Keystones,', 0.4]))).toEqual([]);
     const [fix] = fixes(say(['"Keystane.', 0.3]));
     expect(fix?.replacement).toBe('"Keystone.');
   });
@@ -163,6 +165,40 @@ describe('findVocabularyFixes', () => {
   it('only replaces: word count only shrinks by joined spans, never grows', () => {
     const words = say(['key', 0.3], ['stone', 0.3], 'x');
     expect(applyVocabularyFixes(words, fixes(words)).length).toBeLessThanOrEqual(words.length);
+  });
+});
+
+describe('review regressions', () => {
+  it('does not absorb an independent word into a term', () => {
+    expect(fixes(say(['Keystone', 0.4], ['a', 0.4]))).toEqual([]);
+    expect(fixes(say(['a', 0.4], ['Keystone', 0.4]))).toEqual([]);
+    const noisy = fixes(say(['Keystane', 0.4], ['a', 0.4]));
+    expect(noisy).toHaveLength(1);
+    expect(noisy[0]).toMatchObject({ start: 0, end: 1, replacement: 'Keystone' });
+  });
+
+  it('applies the common-word guard to learned multi-word forms', () => {
+    const kick = [{ id: 'k', term: 'Launchpad', misheard: ['kick off'] }];
+    const guarded = buildVocabularyIndex(kick, new Set(['kick off']));
+    expect(findVocabularyFixes(say(['kick', 0.3], ['off', 0.3]), guarded)).toEqual([]);
+    const open = buildVocabularyIndex(kick);
+    expect(findVocabularyFixes(say(['kick', 0.3], ['off', 0.3]), open)).toHaveLength(1);
+  });
+
+  it('keeps the possessive ending as written, straight or curly', () => {
+    expect(fixes(say(["Keystane's", 0.4]))[0]?.replacement).toBe("Keystone's");
+    expect(fixes(say(['Keystane\u2019s', 0.4]))[0]?.replacement).toBe('Keystone\u2019s');
+    expect(fixes(say(["Keystanes'", 0.4]))[0]?.replacement).toBe("Keystones'");
+    expect(fixes(say(["Keystone's", 0.4]))).toEqual([]);
+  });
+
+  it('never joins words of different tracks', () => {
+    const words = say(['key', 0.3], ['stone', 0.3]);
+    words[0] = { ...(words[0] as MatcherWord), track: 'microphone' };
+    words[1] = { ...(words[1] as MatcherWord), track: 'meeting' };
+    expect(fixes(words)).toEqual([]);
+    words[1] = { ...(words[1] as MatcherWord), track: 'microphone' };
+    expect(fixes(words)).toHaveLength(1);
   });
 });
 
