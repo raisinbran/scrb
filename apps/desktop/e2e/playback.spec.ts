@@ -114,6 +114,8 @@ declare global {
     playbackLog: {
       positions: { positionMs: number; isPlaying: boolean }[];
       audios: HTMLAudioElement[];
+      /** Startup timing, in ms on the page's clock: when each element appeared and what it reported. */
+      events: [number, number, string][];
     };
   }
 }
@@ -121,12 +123,17 @@ declare global {
 /** Test-only spy, added after load: the app itself never exposes its audio elements. */
 async function watchPlayback(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const log: Window['playbackLog'] = { positions: [], audios: [] };
+    const log: Window['playbackLog'] = { positions: [], audios: [], events: [] };
     window.playbackLog = log;
     const Real = window.Audio;
     window.Audio = function (src?: string) {
       const audio = new Real(src);
       log.audios.push(audio);
+      const index = log.audios.length - 1;
+      log.events.push([performance.now(), index, 'created']);
+      for (const name of ['loadedmetadata', 'canplay', 'playing', 'waiting', 'seeking', 'seeked']) {
+        audio.addEventListener(name, () => log.events.push([performance.now(), index, name]));
+      }
       return audio;
     } as unknown as typeof Audio;
     window.scribeBridge?.subscribe('playbackPosition', (payload) =>
@@ -187,6 +194,7 @@ async function openMeeting(
 
 test('a transcript click plays both tracks in sync across a chunk, a gap and one track', async () => {
   const { app, page } = await openMeeting();
+  const clickedAt = await page.evaluate(() => performance.now());
   await page.getByRole('button', { name: 'Play from 00:01' }).click();
 
   const samples: Sample[] = [];
@@ -215,6 +223,22 @@ test('a transcript click plays both tracks in sync across a chunk, a gap and one
     (skew, i) => skew !== null && skew > 0.15 && (series[i - 1] ?? 0) > 0.15,
   );
   console.log(`samples ${samples.length}; max track skew ${Math.max(...skews).toFixed(3)} s`);
+  // Startup timing, so a slow runner shows up as a number instead of a bare failed check.
+  const firstBoth = samples.findIndex(({ playing }) => playing.length === 2);
+  console.log(
+    `first sample with both tracks playing: ${firstBoth < 0 ? 'none' : `#${firstBoth} at position ${samples[firstBoth]?.positionMs} ms`}`,
+  );
+  const events = await page.evaluate(() => window.playbackLog.events);
+  console.log(
+    `element events (ms after the click, element, event): ${JSON.stringify(
+      events.slice(0, 24).map(([at, i, name]) => [Math.round(at - clickedAt), i, name]),
+    )}`,
+  );
+  if (!both.some(({ positionMs }) => positionMs < 2000)) {
+    console.log(
+      `startup samples: ${JSON.stringify(samples.slice(0, 25).map(({ positionMs, playing }) => [positionMs, playing.map(({ ready }) => ready)]))}`,
+    );
+  }
 
   // Both tracks really decode and advance, on each side of the chunk boundary.
   expect(both.some(({ positionMs }) => positionMs < 2000)).toBe(true);
