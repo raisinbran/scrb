@@ -1,34 +1,102 @@
 """Invented regressions for vocab_pass_score: python3 -I scripts/research/test_vocab_pass_score.py"""
-import importlib.util
-import os
+import importlib.util, json, os, sys, tempfile, types
 
 here = os.path.dirname(os.path.abspath(__file__))
-import sys
 sys.path.insert(0, here)
 spec = importlib.util.spec_from_file_location("vps", os.path.join(here, "vocab_pass_score.py"))
 vps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vps)
+sv = vps.sv
 
-# A span with confidences 0.4 and 0.95 has a word the matcher never touches: not eligible even at a high floor.
-assert not vps.eligible([0.4, 0.95], 0.8)
-assert vps.eligible([0.4, 0.7], 0.8)
-assert not vps.eligible([0.85, 0.9], 0.9)  # lowest word is not under the floor
-assert not vps.eligible([], 0.8)
-assert vps.eligible([0.5], 0.8, 0.9) and not vps.eligible([0.5, 0.88], 0.8)
+# Joint gate: a span with a 0.95 word is never touched, even when another word is low.
+assert not vps.eligible([0.4, 0.95], 0.8) and vps.eligible([0.4, 0.7], 0.8)
+assert not vps.eligible([0.85, 0.9], 0.9) and not vps.eligible([], 0.8)
 
-# A false fix at a new place is counted even when an old occurrence of the same phrase was lost elsewhere.
-ref = "we met with acme today".split()
-assert vps.fix_is_false(ref, "Zorbex,") is True
-assert vps.fix_is_false(ref, "Acme") is False
-assert vps.fix_is_false(ref, "") is True
+# Fix correctness is judged at the aligned place, not anywhere in the reference.
+ref = "we met the keystone team and acme today".split()
+base = "we met the keystone team and acne today".split()
+ops = sv.align(ref, base)
+cls = lambda lo, hi, rep: vps.classify_fix(ref, base, ops, lo, hi, rep)
+assert cls(6, 7, "Acme,") == "good"
+assert cls(6, 7, "Zorbex") == "wrong_to_different_wrong"
+assert cls(3, 4, "Keystones") == "right_to_wrong"  # plural of a right term is false
+assert cls(3, 4, "Keystone") == "noop"
+# The same phrase existing elsewhere in the reference does not excuse a fix at another place.
+assert cls(1, 2, "acme") == "right_to_wrong"
 
-# Terms found in the reference are contaminated and reported.
-assert vps.contaminated(ref, [["acme"], ["zorbex"], ["met", "with"]]) == [["acme"], ["met", "with"]]
+# Insertion-only baseline span has an empty reference interval.
+ops2 = sv.align("a b".split(), "a x b".split())
+assert vps.ref_interval(ops2, 1, 2) == (1, 1)
 
-# Substitution, deletion and insertion counts per arm.
-ops = [("M", 0, 0), ("S", 1, 1), ("D", 2, None), ("I", None, 2), ("I", None, 3)]
-assert vps.counts(ops) == {"S": 1, "D": 1, "I": 2}
-
-# The calibration meetings are fixed, separate from held-out ones.
+# Contaminated terms are reported.
+assert vps.contaminated(ref, [["acme"], ["zorbex"], ["met", "the"]]) == [["acme"], ["met", "the"]]
+assert vps.counts([("M", 0, 0), ("S", 1, 1), ("D", 2, None), ("I", None, 2), ("I", None, 3)]) == {"S": 1, "D": 1, "I": 2}
 assert vps.CALIBRATION == ("ES2003c", "ES2015c")
+
+
+# End to end on an invented folder: batch B with a plural false fix, a wrong-to-different-wrong fix in a control,
+# a contaminated control rejected from the totals, and a missing fix log refused.
+def build(root, bracket_in_words):
+    for d in ("off", "terms", "pass/words", "pass/on", "pass/empty", "pass/neg", "pass/fixes"):
+        os.makedirs(f"{root}/{d}")
+    seg = lambda t: {"text": t}
+    original = " we met the keystone team and acne today [ background noise ] ok"
+    json.dump({"transcription": [seg(original)]}, open(f"{root}/off/ES1.json", "w"))
+    words = "we met the keystone team and acne today ok".split()
+    if bracket_in_words:
+        words[8:8] = ["background", "noise"]
+    wjson = {"transcription": [{"text": w, "confidence": 0.5} for w in words]}
+    json.dump(wjson, open(f"{root}/pass/words/ES1.json", "w"))
+    json.dump({"terms": ["Keystone", "Acme"]}, open(f"{root}/terms/ES1.json", "w"))
+    json.dump({"terms": ["Zorbex", "Quux"]}, open(f"{root}/terms/ES2.json", "w"))
+    json.dump({"on": [{"meeting": "ES1"}], "neg": [{"out": "ES1__ES2", "meeting": "ES1", "source": "ES2"}]}, open(f"{root}/plan.json", "w"))
+    fixed = list(words); fixed[3] = "Keystones"; fixed[6] = "Acme"
+    json.dump({"transcription": [{"text": w} for w in fixed]}, open(f"{root}/pass/on/ES1.json", "w"))
+    json.dump({"transcription": [{"text": w} for w in words]}, open(f"{root}/pass/empty/ES1.json", "w"))
+    negout = list(words); negout[6] = "Zorbex"
+    json.dump({"transcription": [{"text": w} for w in negout]}, open(f"{root}/pass/neg/ES1__ES2.json", "w"))
+    fx = lambda s, rep, frm: {"start": s, "end": s + 1, "from": [frm], "replacement": rep, "termId": "t", "rule": "fuzzy", "score": 0.9}
+    json.dump([fx(3, "Keystones", "keystone"), fx(6, "Acme", "acne")], open(f"{root}/pass/fixes/on-ES1.json", "w"))
+    json.dump([], open(f"{root}/pass/fixes/empty-ES1.json", "w"))
+    json.dump([fx(6, "Zorbex", "acne")], open(f"{root}/pass/fixes/neg-ES1__ES2.json", "w"))
+
+
+def run(root):
+    sv.parse_ref = lambda ann, m: "we met the keystone team and acme today ok".split()
+    a = types.SimpleNamespace(s2=root, ann="x", calibration="ES0", padding=None)
+    vps.batch_b(a)
+    return json.load(open(f"{root}/pass/batch-b.json"))
+
+with tempfile.TemporaryDirectory() as root:
+    build(root, False)
+    import io, contextlib
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = run(root)
+    m = res["per_meeting"]["ES1"]
+    assert m["own_term_fixes"]["right_to_wrong"] == 1 and m["own_term_fixes"]["good"] == 1  # Keystones is false
+    neg = [x for x in m["controls"] if x["kind"] == "neg"][0]
+    assert neg["false_events"] == 1 and neg["fixes"]["wrong_to_different_wrong"] == 1 and not neg["rejected"]
+    assert res["total"]["heldout"]["false_events"] == 1 and res["total"]["heldout"]["rejected_controls"] == 0
+    # A control whose terms touch the reference is rejected and left out of the false-event total.
+    json.dump({"terms": ["Zorbex", "Acme"]}, open(f"{root}/terms/ES2.json", "w"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = run(root)
+    assert res["total"]["heldout"]["false_events"] == 0 and res["total"]["heldout"]["rejected_controls"] == 1
+    # Missing fix log: refused, never counted as zero.
+    os.remove(f"{root}/pass/fixes/neg-ES1__ES2.json")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            run(root)
+        raise AssertionError("missing log accepted")
+    except SystemExit as e:
+        assert "E_FIX_LOG_MISSING" in str(e)
+
+with tempfile.TemporaryDirectory() as root:
+    build(root, True)  # reconstructed words keep an annotation that the original decode drops
+    try:
+        run(root)
+        raise AssertionError("baseline mismatch accepted")
+    except SystemExit as e:
+        assert "E_BASELINE_MISMATCH" in str(e)
+
 print("ok")

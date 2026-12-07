@@ -49,6 +49,7 @@ export function wordsFromDecode(json: string): MatcherWord[] {
     current = null;
   };
   for (const seg of raw.transcription ?? []) {
+    const segStart = words.length;
     if ((seg.text ?? '').trim() !== '' && !(seg.tokens ?? []).some((t) => (t.text ?? '') !== ''))
       throw new Error('E_DECODE_NO_TOKENS');
     for (const token of seg.tokens ?? []) {
@@ -68,8 +69,33 @@ export function wordsFromDecode(json: string): MatcherWord[] {
       current.ps.push(token.p);
     }
     flush();
+    // Same rule as the scorer's parse_hyp: [..] and (..) annotations are not words, even across several words.
+    const fromSeg = words.splice(segStart);
+    words.push(...stripAnnotations(fromSeg));
   }
   return words;
+}
+
+/** Drops [..] and (..) spans from one segment's words, cutting a word that only partly lies in one. */
+export function stripAnnotations(words: MatcherWord[]): MatcherWord[] {
+  let joined = '';
+  const spans = words.map((w) => {
+    const from = joined.length;
+    joined += `${w.text} `;
+    return { from, to: from + w.text.length };
+  });
+  const removed = new Array<boolean>(joined.length).fill(false);
+  for (const m of joined.matchAll(/\[[^\]]*\]|\([^)]*\)/g))
+    for (let k = m.index; k < m.index + m[0].length; k++) removed[k] = true;
+  const kept: MatcherWord[] = [];
+  words.forEach((w, i) => {
+    const { from, to } = spans[i] as { from: number; to: number };
+    let text = '';
+    for (let k = from; k < to; k++) if (!removed[k]) text += joined[k];
+    text = text.trim();
+    if (text !== '') kept.push(text === w.text ? w : { ...w, text });
+  });
+  return kept;
 }
 
 const out = (path: string, words: readonly { text: string; confidence?: number }[]) =>

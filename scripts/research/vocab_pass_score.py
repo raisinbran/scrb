@@ -43,10 +43,61 @@ def contaminated(ref, terms):
     return [t for t in terms if sv.find_phrase(ref, t)]
 
 
-def fix_is_false(ref, replacement):
-    """A fix from a control list is false unless its replacement phrase is in the reference (excluded terms never are)."""
-    w = sv.norm_words(replacement)
-    return not (w and sv.find_phrase(ref, w))
+def word_offsets(texts):
+    """Start index of every apply word in the normalized word list (a word can normalize to 0, 1 or more words)."""
+    offs, n = [], 0
+    for t in texts:
+        offs.append(n)
+        n += len(sv.norm_words(t))
+    offs.append(n)
+    return offs
+
+
+def ref_interval(ops, lo, hi):
+    """Reference words aligned to baseline words lo..hi-1 (an insertion-only span has none). Returns (a, b) or None."""
+    ris = [o[1] for o in ops if o[2] is not None and lo <= o[2] < hi and o[1] is not None]
+    if ris:
+        return min(ris), max(ris) + 1
+    cursor = 0
+    for o in ops:
+        if o[2] is not None and o[2] >= lo:
+            break
+        if o[1] is not None:
+            cursor = o[1] + 1
+    return cursor, cursor
+
+
+def classify_fix(ref, base, ops, lo, hi, replacement):
+    """Judge one retained fix at its aligned location. good: baseline was wrong, now equals the reference there.
+    noop: baseline already right and unchanged in words. right_to_wrong, wrong_to_different_wrong: false corrections
+    (a plural or other suffix variant of the true term is a different word, so it is false)."""
+    iv = ref_interval(ops, lo, hi)
+    want = ref[iv[0]:iv[1]]
+    new = sv.norm_words(replacement)
+    was_right = base[lo:hi] == want
+    if new == want:
+        return "noop" if was_right else "good"
+    return "right_to_wrong" if was_right else "wrong_to_different_wrong"
+
+
+def load_fixes(a, kind, name):
+    path = f"{a.s2}/pass/fixes/{kind}-{name}.json"
+    if not os.path.exists(path):
+        raise SystemExit(f"E_FIX_LOG_MISSING: {path}")
+    return json.load(open(path))
+
+
+def judge_fixes(a, ref, base, ops, offs, kind, name):
+    tally = {"good": 0, "noop": 0, "right_to_wrong": 0, "wrong_to_different_wrong": 0}
+    examples = []
+    for f in load_fixes(a, kind, name):
+        c = classify_fix(ref, base, ops, offs[f["start"]], offs[f["end"]], f["replacement"])
+        tally[c] += 1
+        if c in ("right_to_wrong", "wrong_to_different_wrong") and len(examples) < 5:
+            examples.append({"kind": c, "from": f["from"], "replacement": f["replacement"]})
+    tally["false"] = tally["right_to_wrong"] + tally["wrong_to_different_wrong"]
+    tally["examples"] = examples
+    return tally
 
 
 def empty_acc():
@@ -102,19 +153,29 @@ def batch_a(a):
     print(json.dumps(res, indent=1))
 
 
-def control_arm(a, ref, off_hyp, kind, name, term_lists):
-    """One control run: contamination check, fixes retained by the pass, false fixes, and WER parts for the arm."""
+def control_arm(a, ref, base, ops_off, offs, kind, name, term_lists):
+    """One control run, judged against the verified baseline. A run whose term list touches the reference is rejected."""
     bad = contaminated(ref, term_lists)
-    path = f"{a.s2}/pass/fixes/{kind}-{name}.json"
-    fixes = json.load(open(path)) if os.path.exists(path) else []
-    false = [f for f in fixes if fix_is_false(ref, f["replacement"])]
+    tally = judge_fixes(a, ref, base, ops_off, offs, kind, name)
     out = sv.parse_hyp(f"{a.s2}/pass/{kind}/{name}.json")
-    ops_off, ops_arm = sv.align(ref, off_hyp), sv.align(ref, out)
+    ops_arm = sv.align(ref, out)
+    if kind == "empty" and (out != base or tally["good"] + tally["noop"] + tally["false"] != 0):
+        raise SystemExit(f"E_EMPTY_CONTROL_CHANGED: {name}")
     return {"kind": kind, "name": name, "terms": len(term_lists), "contaminated_terms": len(bad),
-            "fixes": len(fixes), "false_events": len(false),
-            "false_examples": [{"from": f["from"], "replacement": f["replacement"]} for f in false[:5]],
+            "rejected": bool(bad), "fixes": tally, "false_events": tally["false"],
             "errors_off": sv.wer(ref, ops_off)[1], "errors_arm": sv.wer(ref, ops_arm)[1],
             "ops_off": counts(ops_off), "ops_arm": counts(ops_arm)}
+
+
+def verified_baseline(a, m):
+    """The words the matcher saw, checked equal to the original decode's normalized words before anything is scored."""
+    base, _ = words_with_conf(f"{a.s2}/pass/words/{m}.json")
+    orig = sv.parse_hyp(f"{a.s2}/off/{m}.json")
+    if base != orig:
+        k = next((i for i, (x, y) in enumerate(zip(base, orig)) if x != y), min(len(base), len(orig)))
+        raise SystemExit(f"E_BASELINE_MISMATCH: {m} differs at word {k} ({len(base)} vs {len(orig)} words)")
+    texts = [seg["text"] for seg in json.load(open(f"{a.s2}/pass/words/{m}.json"))["transcription"]]
+    return base, word_offsets(texts)
 
 
 def batch_b(a):
@@ -127,33 +188,40 @@ def batch_b(a):
         if len(pad_terms) < 1000:
             raise SystemExit("E_PADDING_UNDER_1000")
     per = {}
-    zero = lambda: dict(ro=0, rn=0, occ=0, eo=0, en=0, words=0, held=0, false_events=0, fixes=0, worse=0, meetings=0)
+    zero = lambda: dict(ro=0, rn=0, occ=0, eo=0, en=0, words=0, held=0, false_events=0, fixes=0, worse=0, meetings=0,
+                        own_false=0, rejected_controls=0)
     tot = {"calibration": zero(), "heldout": zero()}
     for m in ids:
         ref = sv.parse_ref(a.ann, m)
         terms = [sv.norm_words(t) for t in json.load(open(f"{a.s2}/terms/{m}.json"))["terms"]]
-        off, on = sv.parse_hyp(f"{a.s2}/off/{m}.json"), sv.parse_hyp(f"{a.s2}/pass/on/{m}.json")
+        off, offs = verified_baseline(a, m)
+        on = sv.parse_hyp(f"{a.s2}/pass/on/{m}.json")
         r = sv.score(ref, off, on, terms)
-        arms = [control_arm(a, ref, off, "empty", m, [])]
+        ops_off = r["ops_off"]
+        own = judge_fixes(a, ref, off, ops_off, offs, "on", m)
+        arms = [control_arm(a, ref, off, ops_off, offs, "empty", m, [])]
         for j in plan["neg"]:
             if j["meeting"] == m:
                 src = [sv.norm_words(t) for t in json.load(open(f"{a.s2}/terms/{j['source']}.json"))["terms"]]
-                arms.append(control_arm(a, ref, off, "neg", j["out"], src))
+                arms.append(control_arm(a, ref, off, ops_off, offs, "neg", j["out"], src))
         if pad_terms:
-            arms.append(control_arm(a, ref, off, "padonly", m, pad_terms))
-        false_n = sum(x["false_events"] for x in arms)
-        fixes_n = sum(x["fixes"] for x in arms)
+            arms.append(control_arm(a, ref, off, ops_off, offs, "padonly", m, pad_terms))
+        valid = [x for x in arms if not x["rejected"]]
+        false_n = sum(x["false_events"] for x in valid)
+        fixes_n = sum(sum(x["fixes"][k] for k in ("good", "noop", "false")) for x in valid)
         per[m] = {"group": "calibration" if m in cal else "heldout", "ref_words": r["ref_words"],
                   "occurrences": r["recall_off"]["occurrences"], "recall_off": r["recall_off"]["recalled"],
                   "recall_on": r["recall_on"]["recalled"], "wer_off": r["wer_off"], "wer_on": r["wer_on"],
                   "ops_off": counts(r["ops_off"]), "ops_on": counts(r["ops_on"]),
-                  "heldout_events": len(r["heldout_events"]), "controls": arms,
+                  "heldout_events": len(r["heldout_events"]), "own_term_fixes": own, "own_false": own["false"],
+                  "controls": arms, "rejected_controls": len(arms) - len(valid),
                   "control_fixes": fixes_n, "control_false_events": false_n}
         t = tot[per[m]["group"]]
         t["ro"] += per[m]["recall_off"]; t["rn"] += per[m]["recall_on"]; t["occ"] += per[m]["occurrences"]
         t["eo"] += r["errors_off"]; t["en"] += r["errors_on"]; t["words"] += r["ref_words"]
         t["held"] += per[m]["heldout_events"]; t["false_events"] += false_n; t["fixes"] += fixes_n
         t["worse"] += 1 if r["wer_on"] > r["wer_off"] else 0; t["meetings"] += 1
+        t["own_false"] += own["false"]; t["rejected_controls"] += per[m]["rejected_controls"]
     for t in tot.values():
         t.update(wer_off=t["eo"] / max(1, t["words"]), wer_on=t["en"] / max(1, t["words"]))
     json.dump({"per_meeting": per, "total": tot}, open(f"{a.s2}/pass/batch-b.json", "w"), indent=1)
@@ -162,9 +230,9 @@ def batch_b(a):
         p = per[m]
         print(m, p["group"], f"recall {p['recall_off']}->{p['recall_on']}/{p['occurrences']}",
               f"wer {p['wer_off']*100:.2f}->{p['wer_on']*100:.2f}", f"heldout events {p['heldout_events']}",
-              f"control fixes {p['control_fixes']} false {p['control_false_events']}")
+              f"own false {p['own_false']} control fixes {p['control_fixes']} false {p['control_false_events']} rejected {p['rejected_controls']}")
         for x in p["controls"]:
-            print("   ", x["kind"], x["name"], f"terms {x['terms']} contaminated {x['contaminated_terms']} fixes {x['fixes']} false {x['false_events']}",
+            print("   ", x["kind"], x["name"], f"terms {x['terms']} contaminated {x['contaminated_terms']} {'REJECTED' if x['rejected'] else ''} false {x['false_events']}",
                   f"errors {x['errors_off']}->{x['errors_arm']}", x["ops_off"], "->", x["ops_arm"])
 
 

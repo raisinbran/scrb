@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wordsFromDecode } from './research/vocab_pass_apply.mts';
+import { stripAnnotations, wordsFromDecode } from './research/vocab_pass_apply.mts';
 
 const decode = (segments) => JSON.stringify({ transcription: segments });
 const tok = (text, p, from, to) => ({ text, p, offsets: { from, to } });
@@ -33,5 +33,32 @@ describe('vocabulary pass apply: saved decode input', () => {
 
   it('accepts a silent segment with no text', () => {
     expect(wordsFromDecode(decode([{ text: '', tokens: [] }]))).toEqual([]);
+  });
+
+  it('drops a bracketed annotation spanning several words, as the scorer does', () => {
+    const words = wordsFromDecode(
+      decode([
+        {
+          text: ' hello [ background noise ] world',
+          tokens: [
+            tok(' hello', 0.9, 0, 100),
+            tok(' [', 0.9, 100, 150),
+            tok(' background', 0.9, 150, 250),
+            tok(' noise', 0.9, 250, 350),
+            tok(' ]', 0.9, 350, 400),
+            tok(' world', 0.9, 400, 500),
+          ],
+        },
+      ]),
+    );
+    expect(words.map((w) => w.text)).toEqual(['hello', 'world']);
+  });
+
+  it('cuts a parenthesised part out of a word and keeps the rest', () => {
+    const w = (text) => ({ text, startMs: 0, endMs: 1, confidence: 1 });
+    expect(stripAnnotations([w('a'), w('(laughs)'), w('b(x)c')]).map((x) => x.text)).toEqual([
+      'a',
+      'bc',
+    ]);
   });
 });
