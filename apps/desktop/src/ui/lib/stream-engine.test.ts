@@ -187,6 +187,7 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -201,6 +202,18 @@ describe('StreamEngine', () => {
     const at = f.sources[0]?.buffer.appended.map((a) => a.at);
     // The header goes in at 0, then the two chunks at their own times.
     expect(at).toEqual([0, 0, 5]);
+  });
+
+  it('keeps appending when play() does not settle, as after a seek into the end of a chunk', async () => {
+    // play() settles only once there is data ahead of the playhead; the next chunk supplies it.
+    vi.spyOn(FakeAudio.prototype, 'play').mockImplementation(
+      () => new Promise<void>(() => undefined),
+    );
+    const f = setup();
+    void f.engine.seek(0);
+    await f.settle();
+    expect(f.sources[0]?.buffer.appended.map((a) => a.at)).toEqual([0, 0, 5]);
+    expect(f.errors).toEqual([]);
   });
 
   it('moves the element back to the clock only when it has drifted past the allowance', async () => {

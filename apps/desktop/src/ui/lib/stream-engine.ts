@@ -435,8 +435,10 @@ export class StreamEngine {
     if (!existing && clock !== null) {
       // The first data of a track: begin at the clock, which has moved on while this loaded.
       pipe.audio.currentTime = clock / 1000;
-      await pipe.audio.play().catch((failure: unknown) => {
-        if ((failure as Error).name !== 'AbortError') throw failure;
+      // Not awaited: play() settles only once there is data ahead of the playhead, and a seek into
+      // the last moments of a chunk has none until the next chunk is appended, which waits on this.
+      pipe.audio.play().catch((failure: unknown) => {
+        if (turn === this.turn && (failure as Error).name !== 'AbortError') this.fail(failure);
       });
       void this.ramp(pipe, 1, FADE_IN_MS);
     }
