@@ -68,10 +68,42 @@ describe('LiveScreen', () => {
   });
 
   describe('card spacing', () => {
-    it('keeps the notice slots inside the body, so they add no card gap to the page', async () => {
+    it('has one notice stack in the transcript card, so a recording warning and a transcript notice cannot overlap', async () => {
+      await startMeeting();
+      await trigger('low-disk');
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      const slots = frame.querySelectorAll('[class*="alertsSlot"]');
+      expect(slots).toHaveLength(1);
+      expect(slots[0]?.querySelectorAll('[class*="alerts"]').length).toBeGreaterThan(0);
+      expect(frame.querySelector('[class*="layer"]')).toBeNull();
+      expect(within(frame).getByRole('alert').textContent).toContain('disk');
+    });
+
+    it('shows the stopped notice in the same in-card stack, never in a second slot above the toolbar', async () => {
+      await startMeeting();
+      fireEvent.click(button('Stop'));
+      await advance(1000);
+      const notice = screen.getByText(/Recording stopped/);
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      expect(frame.contains(notice)).toBe(true);
+      expect(document.querySelectorAll('[class*="alertsSlot"]')).toHaveLength(1);
+    });
+
+    it('stacks a recording warning and the stopped notice together without a second layer', async () => {
+      await startMeeting();
+      await trigger('low-disk');
+      fireEvent.click(button('Stop'));
+      await advance(1000);
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      expect(frame.querySelectorAll('[class*="alertsSlot"]')).toHaveLength(1);
+      expect(frame.querySelector('[class*="layer"]')).toBeNull();
+      expect(within(frame).getByText(/Recording stopped/)).toBeTruthy();
+    });
+
+    it('keeps the notice slot inside the transcript card, so it adds no card gap and covers no toolbar button', async () => {
       await startMeeting();
       const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;
-      expect(slot.parentElement?.className).toContain('body');
+      expect(slot.parentElement?.className).toContain('frame');
     });
 
     it('needs no negative margin overrides to hold the standard card gap', () => {

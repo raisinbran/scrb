@@ -24,9 +24,12 @@ describe('banners never move the content under them', () => {
     const stack = rule(css('components/Banner.module.css'), '.stack');
     expect(stack).toMatch(/position: absolute/);
     expect(stack).toMatch(/width: max-content/);
-    expect(stack).toMatch(/max-width: 75%/);
+    expect(stack).toMatch(/max-width: min\(75%, var\(--banner-max-width\)\)/);
     expect(stack).toMatch(/align-items: stretch/);
-    expect(rule(css('screens/LiveScreen.module.css'), '.finished')).toMatch(/position: absolute/);
+    // The stopped notice is a child of the Live stack, not a second floating layer.
+    expect(rule(css('screens/LiveScreen.module.css'), '.finished')).not.toMatch(
+      /position: absolute/,
+    );
     expect(rule(css('screens/recordings/recordings.module.css'), '.floatNote')).toMatch(
       /position: absolute/,
     );
@@ -47,8 +50,8 @@ describe('progress bar', () => {
 describe('one banner look', () => {
   it('is 75% of the panel, centred, and shared by every banner', () => {
     const shared = rule(css('components/Banner.module.css'), '.banner');
-    expect(shared).toMatch(/max-width: 75%/);
-    expect(shared).toMatch(/text-wrap: balance/);
+    expect(shared).toMatch(/max-width: min\(75%, var\(--banner-max-width\)\)/);
+    expect(shared).toMatch(/text-wrap: pretty/);
     expect(shared).toMatch(/margin-inline: auto/);
     for (const file of [
       'components/PopupBanner.module.css',

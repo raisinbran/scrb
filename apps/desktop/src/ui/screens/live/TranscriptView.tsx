@@ -10,6 +10,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 import type { MeetingId } from '@scrb/contracts';
@@ -28,7 +29,7 @@ import {
   type SavedTranscriptView,
 } from './transcript-view-memory.ts';
 import { TranscriptStore, type WordPosition, type WordRef } from './transcript-store.ts';
-import { PopupBanner, PopupLayer } from '../../components/PopupBanner.tsx';
+import { PopupBanner } from '../../components/PopupBanner.tsx';
 import { usePlayback } from './use-playback.ts';
 import { useUndo } from './use-undo.ts';
 import {
@@ -67,6 +68,8 @@ export interface TranscriptViewHandle {
 }
 
 interface TranscriptViewProps {
+  /** Builds the notice stack for this recording, given this view's own notice, so all share one stack. */
+  alerts: (notice: ReactNode) => ReactNode;
   meetingId: MeetingId;
   fontPx: number;
   onFontChange(fontPx: number): void;
@@ -97,7 +100,13 @@ const STYLE_HELP = (
   </span>
 );
 
-export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: TranscriptViewProps) {
+export function TranscriptView({
+  meetingId,
+  fontPx,
+  onFontChange,
+  alerts,
+  ref,
+}: TranscriptViewProps) {
   const backend = useBackend();
   const [density, toggleDensity] = useTranscriptDensity();
   const compact = density === 'compact';
@@ -700,8 +709,8 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
         </div>
       </div>
       <div ref={frameElement} className={styles.frame}>
-        <PopupLayer>
-          {error && error !== dismissedError && (
+        {alerts(
+          error && error !== dismissedError ? (
             <PopupBanner
               role="alert"
               level="warning"
@@ -710,8 +719,8 @@ export function TranscriptView({ meetingId, fontPx, onFontChange, ref }: Transcr
             >
               {error}
             </PopupBanner>
-          )}
-        </PopupLayer>
+          ) : null,
+        )}
 
         <div
           ref={scrollRef}

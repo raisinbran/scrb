@@ -1,5 +1,5 @@
 import { cachedSources, fetchSources, type Sources } from '../lib/sources-cache.ts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { WHOLE_COMPUTER_SOURCE_ID, type DeviceChange, type SourceSelection } from '@scrb/contracts';
 import { isTranscribing } from '../components/RecordingDot.tsx';
 import { useBackend } from '../lib/backend-context.tsx';
@@ -170,6 +170,33 @@ export function LiveScreen() {
   const setupBlocked = useSetupBlocked();
   const openModels = useOpenModels();
 
+  const renderAlerts = (transcriptNotice?: ReactNode) => (
+    <div className={meetingId ? `${styles.alertsSlot} ${styles.alertsInCard}` : styles.alertsSlot}>
+      <LiveAlerts
+        health={health}
+        lag={lag}
+        active={active}
+        meetingId={recording.meetingId}
+        device={device}
+        error={error}
+        switchGroup={switchGroup}
+        onDismissSwitchGroup={dismissSwitchGroup}
+        onUseDevice={(chosen) => {
+          if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
+          setDevice(null);
+        }}
+        onDismissDevice={dismissDevice}
+      >
+        <PrivacyBanner />
+        <TeachingToast />
+        {status === 'idle' && lastMeetingId && (
+          <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
+        )}
+        {transcriptNotice}
+      </LiveAlerts>
+    </div>
+  );
+
   return (
     <div className={styles.live}>
       <div className={styles.headCard}>
@@ -206,31 +233,7 @@ export function LiveScreen() {
         </div>
       </div>
       <div className={styles.body}>
-        <div className={styles.alertsSlot}>
-          <LiveAlerts
-            health={health}
-            lag={lag}
-            active={active}
-            meetingId={recording.meetingId}
-            device={device}
-            error={error}
-            switchGroup={switchGroup}
-            onDismissSwitchGroup={dismissSwitchGroup}
-            onUseDevice={(chosen) => {
-              if (selection) selectSources({ ...selection, micDeviceId: chosen.id });
-              setDevice(null);
-            }}
-            onDismissDevice={dismissDevice}
-          >
-            <PrivacyBanner />
-            <TeachingToast />
-          </LiveAlerts>
-        </div>
-        {status === 'idle' && lastMeetingId && (
-          <div className={styles.alertsSlot}>
-            <FinishedNotice key={lastMeetingId} meetingId={lastMeetingId} />
-          </div>
-        )}
+        {meetingId ? null : renderAlerts()}
         {meetingId ? (
           <TranscriptView
             key={meetingId}
@@ -238,6 +241,7 @@ export function LiveScreen() {
             meetingId={meetingId}
             fontPx={fontPx ?? 15}
             onFontChange={changeFont}
+            alerts={renderAlerts}
           />
         ) : (
           <div className={styles.idle}>
