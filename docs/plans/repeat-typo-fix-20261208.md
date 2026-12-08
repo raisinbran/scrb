@@ -1,6 +1,6 @@
 # Repeat-typo fix: learn from the user's own corrections
 
-**Status:** plan, revision 2 (revision 1 rejected by independent review at 0900905; all three findings accepted, see section 8). Replaces the guessing pass in [vocabulary-correction-pass-20261128.md](vocabulary-correction-pass-20261128.md), which failed its slice 2 bars (held-out recall ceiling 5.6 to 9% against 30%; 3 false fixes from control lists against 0). Owner direction (2026-12-08): no help needed for never-seen typos, but proper nouns and acronyms that are mis-typed the same way across many meetings must stop repeating. This is not a revival of fuzzy matching.
+**Status:** plan, revision 3 (earlier revisions rejected by independent review; every finding accepted, see section 8). Replaces the guessing pass in [vocabulary-correction-pass-20261128.md](vocabulary-correction-pass-20261128.md), which failed its slice 2 bars (held-out recall ceiling 5.6 to 9% against 30%; 3 false fixes from control lists against 0). Owner direction (2026-12-08): no help needed for never-seen typos, but proper nouns and acronyms that are mis-typed the same way across many meetings must stop repeating. This is not a revival of fuzzy matching.
 
 ## 1. What is built
 
@@ -34,7 +34,7 @@ The existing matcher joins words and strips spaces, punctuation and accents. Tha
 4. The guard is present and loaded. If it is missing or fails to load, nothing fixes automatically (fail closed).
 5. The user has not opted the form out (3.6).
 
-A form that fails 1 to 4 is a **suggestion**. The user can switch any suggestion form to "fix automatically" per form (per-form opt-in), which records the choice with the form. Rule 3 is the plan's main safety assumption and is tested with real-looking rare words, names that are also words, multiword collisions and acronyms with punctuation (section 4, slice 1).
+A form that fails any rule is a **suggestion**. Only **rule 3 (the lexical guard) can be overridden**, and only by an explicit per-form opt-in recorded with the form ("this word is mine, fix it automatically"), subject to owner approval of that setting. **Non-overridable, whatever the opt-in says:** a missing or unloaded guard (fail closed), a conflict with another term or form (rule 1), overlap with another form (rule 2), a manual edit of those words, and an explicit rejection of that occurrence or form (3.5). If a new conflicting mapping or overlapping form appears after an opt-in, the opt-in stays stored but the form stops fixing automatically until the conflict is gone, and the user is told in the vocabulary list. Rule 3 is the plan's main safety assumption and is tested with real-looking rare words, names that are also words, multiword collisions and acronyms with punctuation (section 4, slice 1).
 
 ### 3.4 Visible and undoable
 
@@ -42,8 +42,10 @@ Each automatic fix is stored as a correction marked as made by the vocabulary, s
 
 ### 3.5 Undo and learning semantics
 
-- A **first revert** suppresses that occurrence permanently: the fix is stored as rejected for that meeting and span key, and reprocessing, restart, undo and redo never bring it back. Manual edits always win over automatic ones.
-- Rejections are counted **per form, idempotently**, by distinct occurrence (meeting plus span key), never incremented twice for the same occurrence. A form with 2 distinct rejected occurrences switches itself to suggestion only and says so.
+**Durable occurrence key.** Word and segment IDs are random on every model replacement (`toModelReplacement` creates new IDs), so they cannot identify an occurrence. The key is: **meeting, track, the literal normalized form, and the start time of its first token rounded to the nearest 250 ms**, stored when the user reverts. After a reprocess a candidate fix matches a stored rejection if it has the same meeting, track and form and its start lies within **500 ms** of the stored time. If **more than one** stored rejection or more than one candidate falls inside that window, relocation is ambiguous and the occurrence is **not fixed automatically** (it becomes a suggestion). Two real occurrences of the same form within 500 ms on one track cannot be told apart by timing alone and are treated the same way.
+
+- A **first revert** stores that key (rejected), so reprocessing, restart, undo and redo never bring the fix back. **Redo of a revert** does not re-apply the automatic fix; the occurrence stays rejected until the user clears it explicitly. Manual edits always win over automatic ones.
+- Rejections are counted **per form, idempotently**, by distinct key (meeting plus track plus rounded time plus form), never incremented twice for one key. A form with 2 distinct rejected keys switches to suggestion only and says so.
 - Automatic fixes are excluded from the correction-repeat scan that proposes vocabulary suggestions, so the app can never teach itself a mapping.
 
 ### 3.6 Scope and switch
@@ -56,8 +58,8 @@ Old meeting files without the new correction source or rejection data read as be
 
 ## 4. Slices (each under about 800 changed lines; each independently reviewed; tests listed are required)
 
-1. **Matcher + guard** (backend): literal exact-form path, conflict and overlap rules, lexical guard loader with fail-closed behavior, suggestion output. Disabled and unwired. Tests: rare legitimate words, names that are also words, multiword collisions, acronym punctuation, accents, apostrophes, conflicting and overlapping forms, form equal to a term, missing guard.
-2. **Wiring** (backend + contract): run after the final pass; store fixes as vocabulary-made corrections; rejection records. **Needs owner approval for the contract change** (correction `source`, rejection data, the setting; row in `packages/contracts/APPROVALS.md`). Tests: manual wins, restart and re-process, undo and redo, idempotent rejection counts, auto fixes not teaching, export and search, old files.
+1. **Matcher + guard** (backend): literal exact-form path, conflict and overlap rules, lexical guard loader with fail-closed behavior, suggestion output. Disabled and unwired. Tests: opt-in changes only the lexical rule, rare legitimate words, names that are also words, multiword collisions, acronym punctuation, accents, apostrophes, conflicting and overlapping forms, form equal to a term, missing guard.
+2. **Wiring** (backend + contract): run after the final pass; store fixes as vocabulary-made corrections; rejection records. **Needs owner approval for the contract change** (correction `source`, rejection data, the setting; row in `packages/contracts/APPROVALS.md`). Tests: manual wins, restart and re-process, undo and redo, idempotent rejection counts, auto fixes not teaching, export and search, old files; a **reprocess regression with shifted timestamps and fresh word IDs** (rejection survives a shift under 500 ms, an ambiguous or larger shift falls back to a suggestion); two same-form occurrences close together; a revert then redo; opt-in tested with each non-overridable blocker (missing guard, conflict, overlap, manual edit, explicit rejection) and a conflicting mapping added after the opt-in.
 3. **UI** (design guide, screenshots for owner approval): Settings toggle, transcript marker and undo, suggestion list with per-form opt-in, Vocabulary page wording (the remove prompt says "Later meetings will stop using this term", untrue while nothing uses the list).
 4. **Owner check** (section 5, step B).
 
@@ -86,8 +88,10 @@ Old meeting files without the new correction source or rejection data read as be
 
 Fuzzy matching of unseen typos, hints to the speech engine, fine-tuning, cloud, Electron security settings, any reading of the owner's recordings by an agent.
 
-## 8. Review round 1 (rejected at 0900905), what changed
+## 8. Review rounds
 
 1. Safe exact-form rule: word-list absence is no longer enough; literal token matching, conflict and overlap protection, full lexicon guard with fail-closed, mixed forms to suggestions, per-form opt-in (sections 3.2 to 3.3).
 2. Evaluation: the 36% figure is stated as within-meeting; the new plan learns from earlier meetings, scores disjoint later ones, uses real form-to-term controls, reports metrics separately, and uses owner labels (section 5).
 3. Undo and learning: a first revert suppresses the occurrence persistently; idempotent per-form rejection counts; automatic fixes cannot teach; compatibility tests carried forward; import scope stated (sections 3.5 to 3.7).
+
+**Round 2 (rejected at 40c5030), what changed:** per-form opt-in now overrides only the lexical guard, with a list of non-overridable blockers and the behavior when a new conflict appears (3.3); the occurrence key is defined as meeting, track, literal form and rounded start time with a 500 ms relocation window, ambiguous matches fall back to suggestions, and redo behavior and a reprocess regression are specified (3.5, slice 2 tests).
