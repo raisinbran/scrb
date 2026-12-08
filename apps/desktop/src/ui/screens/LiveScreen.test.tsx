@@ -100,6 +100,18 @@ describe('LiveScreen', () => {
       expect(within(frame).getByText(/Recording stopped/)).toBeTruthy();
     });
 
+    it('shows a recording warning and a stopped-transcription notice at once in the one in-card stack', async () => {
+      await startMeeting();
+      await trigger('permission-lost');
+      await trigger('transcription-failed');
+      const frame = document.querySelector('[class*="frame"]') as HTMLElement;
+      const slots = frame.querySelectorAll('[class*="alertsSlot"]');
+      expect(slots).toHaveLength(1);
+      const alerts = within(slots[0] as HTMLElement).getAllByRole('alert');
+      expect(alerts.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(alerts.map((alert) => alert.parentElement)).size).toBe(1);
+    });
+
     it('keeps the notice slot inside the transcript card, so it adds no card gap and covers no toolbar button', async () => {
       await startMeeting();
       const slot = document.querySelector('[class*="alertsSlot"]') as HTMLElement;

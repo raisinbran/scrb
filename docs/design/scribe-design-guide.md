@@ -371,7 +371,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 
 ## Round 9 rules
 
-- Banners hug their text: `fit-content`, centred, at most 75% of the panel and 32rem, `text-wrap: pretty`. Stacked banners keep a gap.
+- Banners hug their text: `fit-content`, centred, at most 75% of the panel and 26rem, `text-wrap: balance`. Stacked banners keep a gap.
 - The playback row is always one row. The seek track flexes and shrinks; below 460 px of player width the transport buttons tighten and volume moves into a popover (it never disappears). The speed button is sized to its widest label and its menu is exactly as wide as the button. A list row shows the speaker count as a person icon and number (tooltip "Speakers") so the Processing row, with its status chip and progress bar, fits the 212 px column without clipping. The window minimum width is 720 px.
 - Deliberate exception to the soft idle fill: media transport icons (play, skip back, skip forward) have no idle fill. A round fill shows on hover, focus and press; the hit target stays 34 px. Speed and Jump to playback keep the normal button fill.
 - The sidebar toggle sits at the bottom; the sidebar is its own card.
@@ -381,7 +381,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 
 - Disabled controls keep the normal default cursor everywhere. Never use `cursor: not-allowed` (the crossed-out circle); greyed text and the faded fill already say it is off.
 - Jump to playback is always in the player row, always an icon with a tooltip and `aria-label`. It is disabled while the transcript tab already follows the playhead, like Jump to Live in the live transcript, and enabled on every other tab.
-- Banners hug their content: `fit-content`, minimum 280 px, at most 75% of the panel and 32rem, 16 px symmetric horizontal padding, wrapped text with a dismiss button after it in the same row. Stacks run vertically with a gap and overlay the content.
+- Banners hug their content: `fit-content`, minimum 280 px, at most 75% of the panel and 26rem, 16 px symmetric horizontal padding, balanced text with a dismiss button after it in the same row. Stacks run vertically with a gap and overlay the content.
 - Settings > Notifications has one checkbox per optional banner category (tips, summary, paused audio, privacy reminder, processing progress), all on by default and saved in the UI's own storage. Errors and anything that affects recording or data safety have no toggle. **Exception (owner decision, 2026-11-30):** the privacy reminder's switch does not remove it. With the switch off, the reminder still shows for about 8 seconds at the start of each new recording, with the usual close button, then hides itself; the switch's help text says so. With the switch on it stays until dismissed, as before.
 - The first dismissal of an optional banner shows one temporary pointer to Settings > Notifications (8 s, once ever). It appears in the popup stack of the panel the person is in (Live, a recording, otherwise the app notices), looks like every other banner and moves nothing.
 - Live transcript toolbar: the title "Live transcript" with the text-styles info icon on the left, only A- and A+ on the right. Undo and redo exist in the Recordings transcript only; live corrections stay on double-click and Ctrl+Z. Jump to Live sits in a fixed strip under the text, always present, and is disabled (default cursor) while the transcript already follows.
