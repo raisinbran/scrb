@@ -178,7 +178,13 @@ function cutOverrides(
   }
   const overrides = spans
     .filter((o) => o.live && o.endMs > o.startMs)
-    .map(({ live: _live, ...o }) => o as SpeakerOverride);
+    .map((o) => ({
+      id: o.id,
+      track: o.track,
+      startMs: o.startMs,
+      endMs: o.endMs,
+      speakerId: o.speakerId,
+    }));
   // Overrides keep their order, so "latest wins" still means the same one.
   let changed = 0;
   const afterWords = new Map(
