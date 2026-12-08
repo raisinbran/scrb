@@ -69,7 +69,7 @@ Owner request (2026-12-08): the Recordings page should be able to remove "um", "
 | ------ | ------- |
 | Settings `hideFillerWords: boolean`, `hideRepeatedWords: boolean` (default false) | Persist switches; validators, preload and main allowlists, mock |
 | `TranscriptExportOptions.keepDisfluencies?: boolean` (absent follows the setting) | Per-export override |
-| Optional `hiddenCounts: { fillers: number; repeats: number }` on the transcript page type | Drives the inline line without the UI re-deriving the rules |
+| Optional `hiddenCounts: { fillers: number; repeats: number }` on the transcript page type, plus `hideableCounts` (same shape, counted even when the switch is off) | Drives the inline line and the discoverability badge without the UI re-deriving the rules |
 
 No new calls or events. The UI never filters text itself; the backend returns the filtered display plus counts, so the rules live in one place.
 
@@ -80,6 +80,12 @@ No new calls or events. The UI never filters text itself; the backend returns th
 3. **Wiring and contract (needs owner approval and APPROVALS rows):** settings, page builder, search, export, summary input, `hiddenCounts`, mock backend. Tests: switch off is identical to today; search, export and summary agree with the screen; re-process and trim keep stored words; old files without the setting.
 4. **UI:** toolbar switches, inline count line, Settings card, export checkbox; owner screenshot approval.
 5. **Owner check** on one of their own meetings.
+
+## Owner answers (2026-12-08)
+
+1. Text only is acceptable.
+2. Both switches default off, **but they must be easy to find and obviously present**: the transcript toolbar control is always visible (not buried in a menu or only in Settings), labelled in plain words, and the first time a meeting with detected fillers or repeats is opened the control shows a small count badge ("38 can be hidden") so users learn the feature exists. The badge uses `hiddenCounts`-style counts computed even while the switch is off (add a `hideableCounts` field to the contract row below). Screenshots must show the control in its default state.
+3. Owner found the plan sensible at a glance; independent review still required before approval.
 
 ## Open questions for the owner
 
