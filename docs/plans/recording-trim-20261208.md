@@ -144,8 +144,8 @@ Slices 1 to 3 touch only `packages/storage` and `packages/app-core` (backend sid
 ## Open questions
 
 1. **Time shift record.** Is `timeShiftNs` in the manifest plus `trim` in `meeting.json` enough for stamp-based rebuild, or should interior chunk tags be rewritten? (Plan recommends the former.)
-2. **One saved copy or many.** Only the state before the latest trim is kept. Stacking would let the user step back through several trims but multiplies kept data. Recommend one.
-3. **Meeting start time.** Should `startedAt` and the shown date-time move forward by `S`? Recommend yes for `startedAt` (the meeting started later than recording did) while the user-edited `date` field is left alone. Owner to confirm.
+2. **Decided (owner, 2026-12-08):** keep one saved copy, the state before the latest trim, with an Undo trim button for the most recent trim. Stacking is not wanted for now; the owner was unsure about more copies.
+3. **Decided (owner, 2026-12-08):** yes, `startedAt` and the shown start time move forward by `S`. The user-edited `date` field is left alone. Undo trim restores the original start time.
 4. **Progress.** Is a 4-hour trim fast enough to skip a progress event? The plan expects seconds (two re-encodes, about 100 MB copied). A measurement in slice 2 decides.
 5. **Voice refresh.** The plan only offers Re-process after a trim. If the owner wants remaining speakers refreshed automatically, that slice adds an automatic voice-only rebuild.
 6. **Audio-less meetings.** Text-only trim is out of V1. Confirm the owner is fine with a disabled button and tooltip.
