@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Correction, TranscriptFile } from '../src/formats/transcript.ts';
+import { frozenWordIds, resolveDisplay } from '../src/corrections.ts';
 import { previewTranscriptTrim, trimTranscript } from '../src/trim.ts';
 import { segment, speaker, transcript, words } from './helpers.ts';
 
@@ -33,6 +34,11 @@ function fixture(): TranscriptFile {
     revision: 4,
   };
 }
+
+const shown = (t: TranscriptFile): string =>
+  resolveDisplay(t)
+    .flatMap((seg) => seg.tokens.map((token) => token.text))
+    .join(' ');
 
 const text = (t: TranscriptFile): string[] => t.segments.flatMap((s) => s.words.map((w) => w.text));
 
@@ -167,5 +173,72 @@ describe('trimTranscript', () => {
     const source = fixture();
     const window = { startMs: 10 * SEC, endMs: 15 * SEC };
     expect(previewTranscriptTrim(source, window)).toEqual(trimTranscript(source, window).report);
+  });
+});
+
+describe('trimTranscript, review regressions', () => {
+  it('unwinds a whole supersession chain when its last link is cut', () => {
+    const source = fixture();
+    const b = source.segments[1]!.words;
+    source.corrections = [
+      correction('A', [b[0]!.id], { state: 'superseded', supersededBy: 'B' }),
+      correction('B', [b[0]!.id, b[1]!.id], { state: 'superseded', supersededBy: 'C' }),
+      correction('C', [b[0]!.id, b[1]!.id, b[9]!.id]),
+    ];
+    const { transcript: out } = trimTranscript(source, { startMs: 10 * SEC, endMs: 14_100 });
+    expect(out.corrections).toEqual([]);
+    expect(frozenWordIds(out).size).toBe(0);
+    expect(shown(out)).toContain('alpha beta');
+  });
+
+  it('keeps a three-level chain whole when nothing in it is cut', () => {
+    const source = fixture();
+    const b = source.segments[1]!.words;
+    source.corrections = [
+      correction('A', [b[0]!.id], { state: 'superseded', supersededBy: 'B' }),
+      correction('B', [b[0]!.id, b[1]!.id], { state: 'superseded', supersededBy: 'C' }),
+      correction('C', [b[0]!.id, b[1]!.id, b[2]!.id]),
+    ];
+    const { transcript: out } = trimTranscript(source, { startMs: 9 * SEC, endMs: 16 * SEC });
+    expect(out.corrections.map((c) => c.id)).toEqual(['A', 'B', 'C']);
+    expect(frozenWordIds(out).size).toBe(3);
+  });
+
+  it('keeps a manual speaker assignment on a boundary word whose midpoint moves', () => {
+    const w = [
+      { id: 'x1', text: 'one', startMs: 900, endMs: 1500 },
+      { id: 'x2', text: 'two', startMs: 2000, endMs: 2400 },
+    ];
+    const source = transcript([segment('s1', 'a', w)], [speaker('a'), speaker('b')]);
+    source.speakerOverrides = [
+      { id: 'o1', track: 'meeting', startMs: 1100, endMs: 1220, speakerId: 'b' },
+    ];
+    const { transcript: out, report } = trimTranscript(source, { startMs: 1000, endMs: 5000 });
+    const shownSpeakers = resolveDisplay(out).map((s) => [s.speakerId, s.tokens[0]?.text]);
+    expect(shownSpeakers).toEqual([
+      ['b', 'one'],
+      ['a', 'two'],
+    ]);
+    expect(report.attributionChanged).toBe(0);
+  });
+
+  it('counts a named speaker as emptied from effective words, not raw segments', () => {
+    const w = [
+      { id: 'x1', text: 'one', startMs: 900, endMs: 1500 },
+      { id: 'x2', text: 'two', startMs: 3000, endMs: 3400 },
+    ];
+    const source = transcript([segment('s1', 'a', w)], [speaker('a'), speaker('b')]);
+    source.speakers[1] = { ...speaker('b'), userNamed: true, name: 'Bo' };
+    source.speakerOverrides = [
+      { id: 'o1', track: 'meeting', startMs: 1100, endMs: 1220, speakerId: 'b' },
+    ];
+    // Cut to 2.5 s onward: the word manually given to Bo is gone, so Bo is emptied.
+    expect(
+      previewTranscriptTrim(source, { startMs: 2500, endMs: 5000 }).namedSpeakersEmptied,
+    ).toEqual(['b']);
+    // Cut to 1 s onward: Bo still owns the boundary word.
+    expect(
+      previewTranscriptTrim(source, { startMs: 1000, endMs: 5000 }).namedSpeakersEmptied,
+    ).toEqual([]);
   });
 });

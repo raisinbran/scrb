@@ -1,3 +1,4 @@
+import { resolveSpeakerId } from './corrections.ts';
 import type {
   Correction,
   Gap,
@@ -26,6 +27,8 @@ export interface TrimReport {
   namedSpeakersEmptied: string[];
   correctionsRemoved: number;
   overridesRemoved: number;
+  /** Kept words whose manual speaker assignment could not be preserved (overlapping overrides). */
+  attributionChanged: number;
 }
 
 export interface TrimmedTranscript {
@@ -83,12 +86,16 @@ function cutCorrections(
   window: TrimWindow,
 ): Correction[] {
   // A correction with any removed word goes whole, so none half-survives.
-  const whole = corrections.filter((c) => c.wordIds.every((id) => survivingWords.has(id)));
-  const keptIds = new Set(whole.map((c) => c.id));
-  // A hidden correction whose wider replacement was removed has nothing left to hide behind.
-  return whole
-    .filter((c) => c.supersededBy === null || keptIds.has(c.supersededBy))
-    .map((c) => ({ ...c, original: shiftSpan(c.original, window) }));
+  let kept = corrections.filter((c) => c.wordIds.every((id) => survivingWords.has(id)));
+  // A hidden correction whose replacement was removed has nothing left to hide behind. Chains
+  // (A hidden by B hidden by C) unwind one link per pass until nothing more changes.
+  for (;;) {
+    const ids = new Set(kept.map((c) => c.id));
+    const next = kept.filter((c) => c.supersededBy === null || ids.has(c.supersededBy));
+    if (next.length === kept.length) break;
+    kept = next;
+  }
+  return kept.map((c) => ({ ...c, original: shiftSpan(c.original, window) }));
 }
 
 function keepSpeakers(
@@ -112,12 +119,83 @@ function keepSpeakers(
   return speakers.filter((speaker) => keep.has(speaker.id));
 }
 
-function wordsBySpeaker(segments: Segment[]): Map<string, number> {
+const middleOf = (word: Word): number => (word.startMs + word.endMs) / 2;
+
+/** Same rule as display: the latest override covering the word's midpoint wins, ends included. */
+function overrideIndexFor(overrides: SpeakerOverride[], track: string, word: Word): number {
+  for (let i = overrides.length - 1; i >= 0; i -= 1) {
+    const o = overrides[i] as SpeakerOverride;
+    const at = middleOf(word);
+    if (o.track === track && at >= o.startMs && at <= o.endMs) return i;
+  }
+  return -1;
+}
+
+/** Words per speaker as shown: manual assignments first, then merges followed. */
+function wordsBySpeaker(transcript: TranscriptFile): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const segment of segments) {
-    counts.set(segment.speakerId, (counts.get(segment.speakerId) ?? 0) + segment.words.length);
+  for (const segment of transcript.segments) {
+    for (const word of segment.words) {
+      const at = overrideIndexFor(transcript.speakerOverrides, segment.track, word);
+      const id = transcript.speakerOverrides[at]?.speakerId ?? segment.speakerId;
+      const shown = resolveSpeakerId(transcript, id);
+      counts.set(shown, (counts.get(shown) ?? 0) + 1);
+    }
   }
   return counts;
+}
+
+/**
+ * Clips overrides to the window, then widens each to cover every kept word it governed before the
+ * cut, because clamping a boundary word moves its midpoint. Returns the overrides and how many
+ * kept words still end up under a different override than before.
+ */
+function cutOverrides(
+  source: TranscriptFile,
+  segments: Segment[],
+  window: TrimWindow,
+): { overrides: SpeakerOverride[]; changed: number } {
+  const duration = window.endMs - window.startMs;
+  const spans = source.speakerOverrides.map((o) => ({
+    ...o,
+    startMs: shiftTime(o.startMs, window),
+    endMs: shiftTime(o.endMs, window),
+    live: o.endMs > window.startMs && o.startMs < window.endMs,
+  }));
+  const governed: { index: number; word: Word }[] = [];
+  for (const segment of source.segments) {
+    for (const word of segment.words) {
+      if (!keepsWord(word, window)) continue;
+      const index = overrideIndexFor(source.speakerOverrides, segment.track, word);
+      if (index >= 0) governed.push({ index, word: shiftSpan(word, window) });
+    }
+  }
+  for (const { index, word } of governed) {
+    const span = spans[index] as (typeof spans)[number];
+    span.live = true;
+    span.startMs = Math.min(span.startMs, Math.max(0, Math.floor(middleOf(word))));
+    span.endMs = Math.max(span.endMs, Math.min(duration, Math.ceil(middleOf(word))));
+  }
+  const overrides = spans
+    .filter((o) => o.live && o.endMs > o.startMs)
+    .map(({ live: _live, ...o }) => o as SpeakerOverride);
+  // Overrides keep their order, so "latest wins" still means the same one.
+  let changed = 0;
+  const afterWords = new Map(
+    segments.flatMap((s) => s.words.map((w) => [w.id, [s.track, w] as const])),
+  );
+  for (const segment of source.segments) {
+    for (const original of segment.words) {
+      const placed = afterWords.get(original.id);
+      if (!placed) continue;
+      const before = overrideIndexFor(source.speakerOverrides, segment.track, original);
+      const now = overrideIndexFor(overrides, placed[0], placed[1]);
+      const wasId = source.speakerOverrides[before]?.id ?? null;
+      const nowId = overrides[now]?.id ?? null;
+      if (wasId !== nowId) changed += 1;
+    }
+  }
+  return { overrides, changed };
 }
 
 /**
@@ -129,19 +207,28 @@ export function trimTranscript(source: TranscriptFile, window: TrimWindow): Trim
   const segments = cutSegments(source.segments, window);
   const survivingWords = new Set(segments.flatMap((s) => s.words.map((w) => w.id)));
   const corrections = cutCorrections(source.corrections, survivingWords, window);
-  const speakerOverrides = source.speakerOverrides.flatMap((override) => {
-    const clipped = clipSpan(override, window);
-    return clipped ? [clipped] : [];
-  });
+  const cut = cutOverrides(source, segments, window);
+  const speakerOverrides = cut.overrides;
   const gaps = source.gaps.flatMap((gap: Gap) => {
     const clipped = clipSpan(gap, window);
     return clipped ? [clipped] : [];
   });
   const speakers = keepSpeakers(source.speakers, segments, speakerOverrides);
 
-  const before = wordsBySpeaker(source.segments);
-  const after = wordsBySpeaker(segments);
   const keptSpeakerIds = new Set(speakers.map((speaker) => speaker.id));
+  const result: TranscriptFile = {
+    ...source,
+    revision: source.revision + 1,
+    speakers,
+    segments,
+    gaps,
+    corrections,
+    speakerOverrides,
+    undoStack: [],
+    redoStack: [],
+  };
+  const before = wordsBySpeaker(source);
+  const after = wordsBySpeaker(result);
   const report: TrimReport = {
     keptDurationMs: window.endMs - window.startMs,
     removedWords: source.segments.reduce((n, s) => n + s.words.length, 0) - survivingWords.size,
@@ -152,21 +239,9 @@ export function trimTranscript(source: TranscriptFile, window: TrimWindow): Trim
       .map((s) => s.id),
     correctionsRemoved: source.corrections.length - corrections.length,
     overridesRemoved: source.speakerOverrides.length - speakerOverrides.length,
+    attributionChanged: cut.changed,
   };
-  return {
-    transcript: {
-      ...source,
-      revision: source.revision + 1,
-      speakers,
-      segments,
-      gaps,
-      corrections,
-      speakerOverrides,
-      undoStack: [],
-      redoStack: [],
-    },
-    report,
-  };
+  return { transcript: result, report };
 }
 
 /** What a trim would remove, for the confirm dialog. Does not change anything. */
