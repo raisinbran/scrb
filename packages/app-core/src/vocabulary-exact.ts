@@ -52,6 +52,8 @@ export interface LearnedForm {
 /** The broad licensed lexicon; slice 1 only fixes the interface and a loader for a word list. */
 export interface LexiconGuard {
   isWord(token: string): boolean;
+  /** Optional: true when the whole token sequence is an everyday phrase (checked after the words). */
+  isPhrase?(tokens: readonly string[]): boolean;
 }
 
 /** One stored rejection: the user undid an automatic fix here. */
@@ -238,6 +240,8 @@ interface Candidate {
   end: number;
   entry: FormEntry;
   key: OccurrenceKey;
+  /** The first token's actual start; relocation compares this, never the rounded key. */
+  startMs: number;
   track: string;
   reason: SuggestionReason | null;
   /** A blocked form: found only so that it keeps overlapping matches from fixing. */
@@ -246,7 +250,10 @@ interface Candidate {
 
 function lexicalReason(index: ExactIndex, entry: FormEntry): SuggestionReason | null {
   if (!index.guard) return 'no-lexicon'; // fail closed, even with an opt-in
-  const real = entry.tokens.filter((t) => (index.guard as LexiconGuard).isWord(t)).length;
+  const guard = index.guard as LexiconGuard;
+  const real = entry.tokens.filter((t) => guard.isWord(t)).length;
+  // A phrase guard can mark a sequence of non-words (or a multiword name) as an everyday phrase.
+  if (guard.isPhrase?.(entry.tokens) && !entry.optIn) return 'real-word';
   if (real === 0 || entry.optIn) return null;
   return real === entry.tokens.length ? 'real-word' : 'mixed';
 }
@@ -284,6 +291,7 @@ function spans(words: readonly ExactWord[], index: ExactIndex): Candidate[] {
         end: i + len,
         entry,
         key: occurrenceKey(first.track, form, first.startMs),
+        startMs: first.startMs,
         track: first.track ?? '',
         reason: blocked ? null : lexicalReason(index, entry),
         blocked,
@@ -319,7 +327,7 @@ export function findExactFixes(
   const near = (c: Candidate, r: OccurrenceKey) =>
     r.form === c.entry.form &&
     r.track === c.track &&
-    Math.abs(c.key.startMs - r.startMs) <= EXACT_FORM_LIMITS.relocationMs;
+    Math.abs(c.startMs - r.startMs) <= EXACT_FORM_LIMITS.relocationMs;
   const dropped = new Set<Candidate>();
   const unresolvedForms = new Set<string>();
   for (const r of rejections) {

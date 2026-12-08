@@ -289,6 +289,31 @@ describe('exact-form matcher', () => {
     expect(findExactFixes(say('we met Zorbex'), idx, other).fixes).toHaveLength(1);
   });
 
+  it('relocates by the actual start, not the rounded one, on both sides of 500 ms', () => {
+    const idx = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex' }])], lexicon);
+    const at = (...starts: number[]): ExactWord[] =>
+      starts.map((startMs) => ({ text: 'Zorbex', startMs, endMs: startMs + 300 }));
+    const stored = [occurrenceKey(undefined, 'zorbex', 1_000)];
+    // 1,510 ms is 510 ms away: it rounds to 1,500 but is outside the window, so the rejection stays
+    // unresolved and the far second candidate is not fixed either.
+    const outside = findExactFixes(at(1_510, 5_000), idx, stored);
+    expect(outside.fixes).toEqual([]);
+    expect(outside.suggestions.map((s) => s.reason)).toEqual([
+      'unresolved-rejection',
+      'unresolved-rejection',
+    ]);
+    // 1,500 ms is exactly 500 ms away: inside the window, so it is the rejected occurrence and the far one fixes.
+    const inside = findExactFixes(at(1_500, 5_000), idx, stored);
+    expect(inside.fixes.map((f) => f.start)).toEqual([1]);
+  });
+
+  it('treats a phrase from the guard as a real phrase', () => {
+    const base = createLexiconGuard(['we', 'met'], { minWords: 1 })!;
+    const guard = { ...base, isPhrase: (t: readonly string[]) => t.join(' ') === 'blat zork' };
+    const idx = buildExactIndex([term('a', 'Alpha', [{ text: 'blat zork' }])], guard);
+    expect(findExactFixes(say('we met blat zork'), idx).suggestions[0]?.reason).toBe('real-word');
+  });
+
   it('stops fixing a form after two distinct rejected occurrences', () => {
     const idx = buildExactIndex(
       [
