@@ -47,6 +47,8 @@ dup = judge(RC, "we called coordinator aera erea representative today", (3, 4, "
 assert sorted(dup) == ["good", "wrong_to_different_wrong"]  # which one the alignment owns does not matter
 # A single correct expansion over a deleted reference word is good.
 assert judge(RC, "we called coordinator representative today", (3, 4, "area representative")) == ["good"]
+# A fix cannot steal a reference word from unchanged speech: the new "area" duplicates the untouched one.
+assert judge(RC, RC, (4, 5, "area representative")) == ["right_to_wrong"]
 # The rebuilt pass-on words and an overlap are checked.
 assert vps.apply_spans("a b c".split(), [(0, 2, "x y z")]) == ("x y z c".split(), [(0, 3)])
 

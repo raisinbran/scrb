@@ -102,7 +102,10 @@ def classify_fixes(ref, base, spans):
     baseline words were right there, else wrong_to_different_wrong. A plural is a different word, so it is false."""
     on, outs = apply_spans(base, spans)
     ops_off, ops_on = sv.align(ref, base), sv.align(ref, on)
-    owned, res = set(), []
+    # Reference words still represented by unchanged baseline speech belong to that speech; no fix may claim them.
+    changed = lambda h: any(lo <= h < hi for lo, hi, _ in spans)
+    owned = {o[1] for o in ops_off if o[0] == "M" and not changed(o[2])}
+    res = []
     for (lo, hi, rep), (os_, oe) in zip(spans, outs):
         new, old = sv.norm_words(rep), base[lo:hi]
         if new == old:
