@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EXACT_FORM_LIMITS,
+  REPEAT_TYPO_FIX_ENABLED,
+  applyExactFixes,
+  buildExactIndex,
+  createLexiconGuard,
+  findExactFixes,
+  normalizeForm,
+  normalizeToken,
+  occurrenceKey,
+  type ExactWord,
+  type LearnedTerm,
+} from './vocabulary-exact.ts';
+
+/** Invented words one after another, 300 ms each with 50 ms between. */
+function say(text: string, track?: string): ExactWord[] {
+  return text.split(' ').map((w, i) => ({
+    text: w,
+    startMs: i * 350,
+    endMs: i * 350 + 300,
+    ...(track ? { track } : {}),
+  }));
+}
+
+const lexicon = createLexiconGuard([
+  'the',
+  'we',
+  'met',
+  'with',
+  'there',
+  'pen',
+  'new',
+  'york',
+  'times',
+  'a',
+  'about',
+  'cafe',
+  'plan',
+  'today',
+  'use',
+  'key',
+  'stone',
+  'say',
+  'is',
+  'good',
+]);
+
+const term = (
+  id: string,
+  spelling: string,
+  forms: LearnedTerm['forms'],
+  enabled = true,
+): LearnedTerm => ({
+  id,
+  term: spelling,
+  enabled,
+  forms,
+});
+const ids = (r: { fixes: { termId: string }[] }) => r.fixes.map((f) => f.termId);
+
+describe('exact-form matcher', () => {
+  it('is off', () => expect(REPEAT_TYPO_FIX_ENABLED).toBe(false));
+
+  it('fixes a form that is not a real word, with no confidence gate', () => {
+    const index = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex' }])], lexicon);
+    const words = say('we met with Zorbex, today');
+    const r = findExactFixes(words, index);
+    expect(r.fixes).toHaveLength(1);
+    expect(r.fixes[0]).toMatchObject({ start: 3, end: 4, replacement: 'Zorbax', form: 'zorbex' });
+    expect(r.suggestions).toEqual([]);
+    expect(applyExactFixes(words, r.fixes).map((w) => w.text)).toEqual([
+      'we',
+      'met',
+      'with',
+      'Zorbax',
+      'today',
+    ]);
+  });
+
+  it('keeps accents, inner punctuation and apostrophes literal', () => {
+    expect(normalizeToken('“Café,')).toBe('café');
+    expect(normalizeToken('O’Neil.')).toBe("o'neil");
+    expect(normalizeForm('U.S.A  Today')).toEqual(['u.s.a', 'today']);
+    const index = buildExactIndex(
+      [term('u', 'USA', [{ text: 'u.s.a' }]), term('c', 'Kafe', [{ text: 'café' }])],
+      lexicon,
+    );
+    // "usa" is not the learned "u.s.a", and "cafe" is not the learned "café".
+    expect(findExactFixes(say('we say usa and cafe'), index).fixes).toEqual([]);
+    expect(ids(findExactFixes(say('we say u.s.a and café'), index))).toEqual(['u', 'c']);
+  });
+
+  it('sends a real-word form to suggestions, never an automatic fix', () => {
+    const index = buildExactIndex([term('p', 'Penn', [{ text: 'pen' }])], lexicon);
+    const r = findExactFixes(say('we met with pen today'), index);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions).toMatchObject([{ termId: 'p', reason: 'real-word' }]);
+  });
+
+  it('sends a mixed form to suggestions and tests rare legitimate words as real', () => {
+    const mixed = buildExactIndex([term('s', 'Skystone', [{ text: 'key stonee' }])], lexicon);
+    expect(findExactFixes(say('we say key stonee'), mixed).suggestions[0]?.reason).toBe('mixed');
+    const rare = createLexiconGuard(['quokka', 'syzygy']);
+    const idx = buildExactIndex([term('q', 'Quokka Inc', [{ text: 'quokkas' }])], rare);
+    // A plural of a listed word is a word.
+    expect(findExactFixes(say('we saw quokkas'), idx).suggestions[0]?.reason).toBe('real-word');
+  });
+
+  it('fails closed without a lexicon, even with an opt-in', () => {
+    const index = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex', optIn: true }])], null);
+    const r = findExactFixes(say('we met Zorbex'), index);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions[0]?.reason).toBe('no-lexicon');
+  });
+
+  it('lets an opt-in override only the lexical rule', () => {
+    const forms = [{ text: 'pen', optIn: true }];
+    const ok = buildExactIndex([term('p', 'Penn', forms)], lexicon);
+    expect(ids(findExactFixes(say('we met with pen'), ok))).toEqual(['p']);
+    // Conflict: a second term learned the same form.
+    const conflict = buildExactIndex(
+      [term('p', 'Penn', forms), term('q', 'Pen & Co', [{ text: 'pen' }])],
+      lexicon,
+    );
+    expect(findExactFixes(say('we met with pen'), conflict)).toEqual({
+      fixes: [],
+      suggestions: [],
+    });
+    expect(conflict.blocked.get('pen')).toBe('ambiguous-form');
+    // Overlap with another form.
+    const over = buildExactIndex(
+      [term('p', 'Penn', forms), term('x', 'Pen Pals', [{ text: 'pen pal' }])],
+      lexicon,
+    );
+    const r = findExactFixes(say('we met pen pal'), over);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions.map((s) => s.reason)).toEqual(['overlap', 'mixed']);
+    // Explicit rejection of this occurrence.
+    const idx = buildExactIndex([term('p', 'Penn', forms)], lexicon);
+    const words = say('we met with pen');
+    const rej = [occurrenceKey(undefined, 'pen', words[3]!.startMs)];
+    expect(findExactFixes(words, idx, rej)).toEqual({ fixes: [], suggestions: [] });
+    // Manual edit.
+    const frozen = say('we met with pen').map((w, i) => (i === 3 ? { ...w, frozen: true } : w));
+    expect(findExactFixes(frozen, idx).fixes).toEqual([]);
+  });
+
+  it('fixes neither of two overlapping forms that are not real words', () => {
+    const index = buildExactIndex(
+      [term('a', 'Alpha', [{ text: 'zork' }]), term('b', 'Beta', [{ text: 'zork blat' }])],
+      lexicon,
+    );
+    const r = findExactFixes(say('we met zork blat'), index);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions.map((s) => s.reason)).toEqual(['overlap', 'overlap']);
+  });
+
+  it('blocks a form equal to a term spelling and ignores disabled terms', () => {
+    const index = buildExactIndex(
+      [term('a', 'Acme', [{ text: 'acme' }]), term('b', 'Acme', [{ text: 'zork' }], false)],
+      lexicon,
+    );
+    expect(index.blocked.get('acme')).toBe('equals-term');
+    expect(findExactFixes(say('we met zork'), index).fixes).toEqual([]);
+  });
+
+  it('handles multiword forms, a gap, another track and a form already spelled as the term', () => {
+    const index = buildExactIndex([term('k', 'Keystone', [{ text: 'kee stoan' }])], lexicon);
+    expect(ids(findExactFixes(say('we met kee stoan today'), index))).toEqual(['k']);
+    const gap = say('we met kee stoan');
+    gap[3] = { ...gap[3]!, startMs: gap[3]!.startMs + 600, endMs: gap[3]!.endMs + 600 };
+    expect(findExactFixes(gap, index).fixes).toEqual([]);
+    const tracks = say('we met kee stoan');
+    tracks[3] = { ...tracks[3]!, track: 'mic' };
+    expect(findExactFixes(tracks, index).fixes).toEqual([]);
+    expect(
+      findExactFixes(
+        say('we met Keystone'),
+        buildExactIndex(
+          [term('k', 'Keystone', [{ text: 'keystone ' }, { text: 'kee stoan' }])],
+          lexicon,
+        ),
+      ).fixes,
+    ).toEqual([]);
+  });
+
+  it('suppresses a rejected occurrence after a small shift and keeps the others as new', () => {
+    const idx = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex' }])], lexicon);
+    const words = say('we met Zorbex and then we all met Zorbex');
+    const rejected = [occurrenceKey(undefined, 'zorbex', words[2]!.startMs + 300)]; // reprocess shifted it by 300 ms
+    const r = findExactFixes(words, idx, rejected);
+    expect(r.fixes.map((f) => f.start)).toEqual([8]);
+  });
+
+  it('falls back to suggestions when a rejection cannot be tied to one occurrence', () => {
+    const idx = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex' }])], lexicon);
+    // Larger shift: the old rejection finds no candidate, so the form on that track is held back.
+    const words = say('we met Zorbex and Zorbex');
+    const far = [occurrenceKey(undefined, 'zorbex', 20_000)];
+    const r = findExactFixes(words, idx, far);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions.map((s) => s.reason)).toEqual([
+      'unresolved-rejection',
+      'unresolved-rejection',
+    ]);
+    // Two close occurrences inside one window cannot be told apart.
+    const close = say('Zorbex Zorbex');
+    const one = [occurrenceKey(undefined, 'zorbex', close[0]!.startMs)];
+    const rc = findExactFixes(close, idx, one);
+    expect(rc.fixes).toEqual([]);
+    expect(rc.suggestions.map((s) => s.reason)).toEqual([
+      'ambiguous-relocation',
+      'ambiguous-relocation',
+    ]);
+    // A rejection on another track does not affect this one.
+    const other = [{ ...occurrenceKey('mic', 'zorbex', 700) }];
+    expect(findExactFixes(say('we met Zorbex'), idx, other).fixes).toHaveLength(1);
+  });
+
+  it('stops fixing a form after two distinct rejected occurrences', () => {
+    const idx = buildExactIndex(
+      [
+        term('z', 'Zorbax', [
+          { text: 'zorbex', rejectedOccurrences: EXACT_FORM_LIMITS.formRejectionLimit },
+        ]),
+      ],
+      lexicon,
+    );
+    const r = findExactFixes(say('we met Zorbex'), idx);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions[0]?.reason).toBe('form-rejected');
+  });
+
+  it('rounds the occurrence key to 250 ms', () => {
+    expect(occurrenceKey('mic', 'a b', 1_110).startMs).toBe(1_000);
+    expect(occurrenceKey(undefined, 'a', 1_130).startMs).toBe(1_250);
+  });
+
+  it('never invents speech: unmatched words and counts are unchanged', () => {
+    const idx = buildExactIndex([term('z', 'Zorbax', [{ text: 'zorbex' }])], lexicon);
+    const words = say('the plan is good');
+    const r = findExactFixes(words, idx);
+    expect(applyExactFixes(words, r.fixes)).toEqual(words);
+  });
+});
