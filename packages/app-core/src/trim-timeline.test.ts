@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { SealedChunk, SealedTrack } from './recovery.ts';
 import {
   cutTrack,
+  type ManifestChunk,
+  type ManifestTrack,
   rebaseSessionEvents,
   stampShiftNs,
   type SessionLine,
@@ -10,7 +11,7 @@ import {
 
 const SEC = 1e9;
 
-function chunk(seq: number, startS: number, endS: number): SealedChunk {
+function chunk(seq: number, startS: number, endS: number): ManifestChunk {
   return {
     file: `${String(seq).padStart(6, '0')}.opus`,
     seq,
@@ -25,7 +26,7 @@ function chunk(seq: number, startS: number, endS: number): SealedChunk {
 }
 
 /** Five-second chunks, 0 to 30 s. */
-function track(): SealedTrack {
+function track(): ManifestTrack {
   return {
     schemaVersion: 2,
     origin: 'recorded',
@@ -101,6 +102,75 @@ describe('cutTrack', () => {
   it('rejects a bad window', () => {
     expect(() => cutTrack(track(), { startNs: 5, endNs: 5 }, 1)).toThrow(RangeError);
     expect(() => cutTrack(track(), { startNs: -1, endNs: 5 }, 1)).toThrow(RangeError);
+  });
+});
+
+describe('meeting end and imported audio', () => {
+  it('keeps a paused tail after both tracks end, without inventing a stop', () => {
+    // Both tracks end at 20 s; the meeting stays paused until 40 s; trim keeps [10, 30).
+    const ended: ManifestTrack = {
+      ...track(),
+      endNs: 20 * SEC,
+      chunks: track().chunks.slice(0, 4),
+      gaps: [{ kind: 'paused', track: 'both', startNs: 20 * SEC, endNs: 40 * SEC }],
+    };
+    const { track: out } = cutTrack(ended, { startNs: 10 * SEC, endNs: 30 * SEC }, 1, 40 * SEC);
+    expect(out.endNs).toBe(10 * SEC);
+    expect(out.meetingEndNs).toBe(20 * SEC);
+    expect(out.gaps).toEqual([
+      { kind: 'paused', track: 'both', startNs: 10 * SEC, endNs: 20 * SEC },
+    ]);
+    expect(out.endedBy).toBe('stop');
+  });
+
+  it('carries the meeting end through a second trim', () => {
+    const first = cutTrack(track(), { startNs: 5 * SEC, endNs: 25 * SEC }, 1, 40 * SEC).track;
+    expect(first.meetingEndNs).toBe(20 * SEC);
+    const second = cutTrack(first, { startNs: 5 * SEC, endNs: 100 * SEC }, 2).track;
+    expect(second.meetingEndNs).toBe(15 * SEC);
+  });
+
+  it('gives a no-audio window a meeting end but no chunks', () => {
+    const ended: ManifestTrack = {
+      ...track(),
+      endNs: 12 * SEC,
+      chunks: track().chunks.slice(0, 2),
+    };
+    const { track: out, actions } = cutTrack(
+      ended,
+      { startNs: 20 * SEC, endNs: 30 * SEC },
+      1,
+      40 * SEC,
+    );
+    expect(actions).toEqual([]);
+    expect(out.chunks).toEqual([]);
+    expect(out.endNs).toBe(0);
+    expect(out.meetingEndNs).toBe(10 * SEC);
+  });
+
+  it('trims an imported manifest, keeps its origin, and survives two trims', () => {
+    const imported: ManifestTrack = {
+      schemaVersion: 2,
+      origin: 'imported',
+      endedBy: 'stop',
+      endNs: 30 * SEC,
+      gaps: [],
+      chunks: [0, 5, 10, 15, 20, 25].map((s, i) => ({
+        ...chunk(i, s, s + 5),
+        openReason: 'imported',
+        closeReason: 'imported',
+      })),
+    };
+    const first = cutTrack(imported, { startNs: 7 * SEC, endNs: 22 * SEC }, 1).track;
+    const second = cutTrack(first, { startNs: 4 * SEC, endNs: 12 * SEC }, 2).track;
+    expect(first.origin).toBe('imported');
+    expect(second.origin).toBe('imported');
+    expect(second.endNs).toBe(8 * SEC);
+    expect(second.meetingEndNs).toBe(8 * SEC);
+    expect(second.chunks.map((c) => [c.startNs / SEC, c.endNs / SEC, c.generation])).toEqual([
+      [0, 4, 2],
+      [4, 8, 2],
+    ]);
   });
 });
 

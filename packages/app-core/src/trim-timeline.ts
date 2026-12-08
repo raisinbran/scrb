@@ -1,4 +1,4 @@
-import type { AudioSpan, SealedChunk, SealedTrack } from './recovery.ts';
+import type { AudioSpan } from './recovery.ts';
 
 /** Pure timeline math for trimming a recording. See docs/plans/recording-trim-20261208.md. */
 
@@ -7,8 +7,31 @@ export interface TrimWindowNs {
   endNs: number;
 }
 
-/** A sealed chunk plus the trim that last wrote its stamps (0 for an untouched original). */
-export interface TrimmedChunk extends SealedChunk {
+/** The fields of a sealed chunk that a trim reads. Recorded and imported chunks both have them. */
+export interface ManifestChunk {
+  file: string;
+  seq: number;
+  startNs: number;
+  endNs: number;
+  rate: number;
+  preSkip: number;
+  openReason: string;
+  closeReason: string;
+  state: 'complete' | 'recovered';
+}
+
+/** A `chunks.json` as written by capture, recovery or import (`origin` tells which). */
+export interface ManifestTrack {
+  schemaVersion: 2;
+  origin: 'recorded' | 'imported';
+  endedBy: 'stop' | 'crash';
+  endNs: number;
+  gaps: readonly AudioSpan[];
+  chunks: readonly ManifestChunk[];
+}
+
+/** A chunk plus the trim that last wrote its stamps (0 for an untouched original). */
+export interface TrimmedChunk extends ManifestChunk {
   generation: number;
 }
 
@@ -18,8 +41,15 @@ export type ChunkAction =
   /** Crosses a boundary: decode, cut to `[fromNs, toNs)` on the old timeline, and re-encode. */
   | { action: 'reencode'; chunk: TrimmedChunk; fromNs: number; toNs: number };
 
-export interface TrimmedTrack extends Omit<SealedTrack, 'chunks'> {
+export interface TrimmedTrack extends Omit<ManifestTrack, 'chunks' | 'gaps'> {
   chunks: TrimmedChunk[];
+  gaps: AudioSpan[];
+  /**
+   * Where the whole meeting ends on this timeline. A track can end earlier, for instance when
+   * both tracks stop at 20 s and the meeting stays paused until 40 s. Recovery must use this value
+   * rather than the last chunk, and a trim never invents a recorder stop to carry it.
+   */
+  meetingEndNs: number;
 }
 
 export interface TrackCut {
@@ -52,9 +82,11 @@ function clipGap(gap: AudioSpan, window: TrimWindowNs): AudioSpan | null {
  * because its stamps are rewritten on the new timeline.
  */
 export function cutTrack(
-  track: SealedTrack | TrimmedTrack,
+  track: ManifestTrack | TrimmedTrack,
   window: TrimWindowNs,
   generation: number,
+  /** The meeting's end before the cut. Defaults to the one a previous trim recorded, else the track's. */
+  meetingEndNs?: number,
 ): TrackCut {
   checkWindow(window);
   const actions: ChunkAction[] = [];
@@ -78,8 +110,16 @@ export function cutTrack(
     const clipped = clipGap(gap, window);
     return clipped ? [clipped] : [];
   });
-  const endNs = Math.max(0, Math.min(track.endNs, window.endNs) - window.startNs);
-  return { track: { ...track, chunks, gaps, endNs }, actions };
+  const rebase = (ns: number): number => Math.max(0, Math.min(ns, window.endNs) - window.startNs);
+  const previousEnd = meetingEndNs ?? ('meetingEndNs' in track ? track.meetingEndNs : track.endNs);
+  const cut: TrimmedTrack = {
+    ...track,
+    chunks,
+    gaps,
+    endNs: rebase(track.endNs),
+    meetingEndNs: rebase(Math.max(previousEnd, track.endNs)),
+  };
+  return { track: cut, actions };
 }
 
 /**
