@@ -12,8 +12,6 @@ export const REPEAT_TYPO_FIX_ENABLED = false;
 export const EXACT_FORM_LIMITS = {
   /** Most tokens in one form. */
   maxTokens: 4,
-  /** Most tokens of a term spelling that is watched as an overlap blocker. */
-  maxTermTokens: 8,
   /** Largest silence between two tokens of one span (exclusive). */
   gapMs: 500,
   /** A stored rejection and a new candidate are the same occurrence within this distance. */
@@ -101,8 +99,11 @@ export interface ExactIndex {
   byForm: ReadonlyMap<string, FormEntry>;
   /** Forms that can neither fix nor be suggested, with the reason. They still block overlapping matches. */
   blocked: ReadonlyMap<string, BlockedReason>;
-  /** Token counts of blocked forms, so their spans are still found. */
-  blockedForms: ReadonlyMap<string, FormEntry>;
+  /**
+   * Token sequences no fix may touch: every enabled term's own spelling (any length) and every blocked
+   * form, keyed by first token. They are found in the text independently of fix eligibility.
+   */
+  blockers: ReadonlyMap<string, readonly (readonly string[])[]>;
   guard: LexiconGuard | null;
   maxTokens: number;
 }
@@ -217,7 +218,7 @@ export function buildExactIndex(
   }
   const byForm = new Map<string, FormEntry>();
   const blocked = new Map<string, BlockedReason>();
-  const blockedForms = new Map<string, FormEntry>();
+  const blockerTokens: string[][] = [];
   for (const [form, list] of found) {
     // Aliases of one mapping merge so the result never depends on their order: an opt-in needs every
     // alias to agree, and the larger rejection count wins.
@@ -228,30 +229,25 @@ export function buildExactIndex(
     };
     if (new Set(list.map((e) => e.termId)).size > 1) {
       blocked.set(form, 'ambiguous-form');
-      blockedForms.set(form, merged);
+      blockerTokens.push(merged.tokens);
     } else if (spellings.has(form)) {
       blocked.set(form, 'equals-term');
-      blockedForms.set(form, merged);
+      blockerTokens.push(merged.tokens);
     } else byForm.set(form, merged);
   }
-  // Every enabled term's own spelling is a non-overridable overlap blocker, whether or not it has learned
-  // forms: a learned form must never change part of a term that is already right.
+  // Every enabled term's own spelling, of any length, is a non-overridable blocker, whether or not it has
+  // learned forms: a learned form must never change part of a term that is already right.
   for (const t of enabled) {
     const tokens = normalizeForm(t.term);
-    const form = tokens.join(' ');
-    if (tokens.length === 0 || tokens.length > EXACT_FORM_LIMITS.maxTermTokens) continue;
-    if (byForm.has(form) || blockedForms.has(form)) continue;
-    maxTokens = Math.max(maxTokens, tokens.length);
-    blockedForms.set(form, {
-      termId: t.id,
-      term: t.term,
-      form,
-      tokens,
-      optIn: false,
-      rejectedOccurrences: 0,
-    });
+    if (tokens.length > 0) blockerTokens.push(tokens);
   }
-  return { byForm, blocked, blockedForms, guard, maxTokens };
+  const blockers = new Map<string, string[][]>();
+  for (const tokens of blockerTokens) {
+    const list = blockers.get(tokens[0] as string) ?? [];
+    list.push(tokens);
+    blockers.set(tokens[0] as string, list);
+  }
+  return { byForm, blocked, blockers, guard, maxTokens };
 }
 
 interface Candidate {
@@ -263,8 +259,6 @@ interface Candidate {
   startMs: number;
   track: string;
   reason: SuggestionReason | null;
-  /** A blocked form: found only so that it keeps overlapping matches from fixing. */
-  blocked: boolean;
 }
 
 function lexicalReason(index: ExactIndex, entry: FormEntry): SuggestionReason | null {
@@ -296,15 +290,14 @@ function spans(words: readonly ExactWord[], index: ExactIndex): Candidate[] {
       const token = normalizeToken(w.text);
       if (token === '') break;
       form = len === 1 ? token : `${form} ${token}`;
-      const entry = index.byForm.get(form) ?? index.blockedForms.get(form);
+      const entry = index.byForm.get(form);
       if (!entry) continue;
-      const blocked = !index.byForm.has(form);
       // Already spelled as the term: nothing to fix or suggest.
       const spelled = words
         .slice(i, i + len)
         .map((x) => x.text)
         .join(' ');
-      if (!blocked && spelled === entry.term) continue;
+      if (spelled === entry.term) continue;
       out.push({
         start: i,
         end: i + len,
@@ -312,12 +305,51 @@ function spans(words: readonly ExactWord[], index: ExactIndex): Candidate[] {
         key: occurrenceKey(first.track, form, first.startMs),
         startMs: first.startMs,
         track: first.track ?? '',
-        reason: blocked ? null : lexicalReason(index, entry),
-        blocked,
+        reason: lexicalReason(index, entry),
       });
     }
   }
   return out;
+}
+
+interface Span {
+  start: number;
+  end: number;
+}
+
+/**
+ * Where protected token sequences sit in the text. Frozen words, gaps and tracks are ignored on purpose:
+ * a term that is already right stays protected whatever else is true of its words.
+ */
+function protectedSpans(words: readonly ExactWord[], index: ExactIndex): Span[] {
+  const tokens = words.map((w) => normalizeToken(w.text));
+  const out: Span[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    for (const seq of index.blockers.get(tokens[i] as string) ?? []) {
+      if (i + seq.length > tokens.length) continue;
+      if (seq.every((t, k) => tokens[i + k] === t)) out.push({ start: i, end: i + seq.length });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/** True if any protected span overlaps [start, end); protected spans are sorted by start. */
+function touchesProtected(
+  spans: readonly Span[],
+  longest: number,
+  start: number,
+  end: number,
+): boolean {
+  let lo = 0;
+  let hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((spans[mid] as Span).start < start - longest + 1) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < spans.length && (spans[i] as Span).start < end; i++)
+    if ((spans[i] as Span).end > start) return true;
+  return false;
 }
 
 export interface ExactResult {
@@ -336,7 +368,10 @@ export function findExactFixes(
   rejections: readonly OccurrenceKey[] = [],
 ): ExactResult {
   const cands = spans(words, index);
+  const guarded = protectedSpans(words, index);
+  const longest = guarded.reduce((m, g) => Math.max(m, g.end - g.start), 1);
   const overlapping = new Set<Candidate>();
+  for (const c of cands) if (touchesProtected(guarded, longest, c.start, c.end)) overlapping.add(c);
   // Sweep in start order: a span only overlaps the few spans that start before it ends.
   const ordered = [...cands].sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 0; i < ordered.length; i++) {
@@ -360,7 +395,6 @@ export function findExactFixes(
   }
   const reasons = new Map<Candidate, SuggestionReason>();
   for (const c of cands) {
-    if (c.blocked) continue;
     const rs = rejections.filter((r) => near(c, r));
     if (rs.length === 1 && cands.filter((o) => near(o, rs[0] as OccurrenceKey)).length === 1) {
       dropped.add(c); // the user undid this exact occurrence
@@ -379,7 +413,7 @@ export function findExactFixes(
   const fixes: ExactFix[] = [];
   const suggestions: ExactSuggestion[] = [];
   for (const c of cands) {
-    if (dropped.has(c) || c.blocked) continue;
+    if (dropped.has(c)) continue;
     const reason = reasons.get(c);
     const base = {
       start: c.start,

@@ -206,6 +206,29 @@ describe('exact-form matcher', () => {
     const s2 = findExactFixes(say('we met zork blat'), shorter);
     expect(s2.fixes).toEqual([]);
     expect(s2.suggestions.map((s) => s.reason)).toEqual(['overlap']);
+    // A term longer than eight words, and a term with a frozen word, are protected too.
+    const long = 'Zork Blat Regional Airport Automated People Mover Control System';
+    const withLong = buildExactIndex(
+      [term('a', 'Alpha', [{ text: 'zork', optIn: true }]), term('l', long, [])],
+      lexicon,
+    );
+    const lr = findExactFixes(say(`we met ${long}`), withLong);
+    expect(lr.fixes).toEqual([]);
+    expect(lr.suggestions.map((s) => s.reason)).toEqual(['overlap']);
+    const frozen = say('we met Zork Blat').map((w, i) => (i === 3 ? { ...w, frozen: true } : w));
+    const fr = findExactFixes(frozen, longer);
+    expect(fr.fixes).toEqual([]);
+    expect(fr.suggestions.map((s) => s.reason)).toEqual(['overlap']);
+    // The same holds for a blocked learned form whose last word is frozen.
+    const conflicted = buildExactIndex(
+      [
+        term('a', 'Alpha', [{ text: 'zork', optIn: true }]),
+        term('b', 'Beta', [{ text: 'zork blat' }]),
+        term('c', 'Gamma', [{ text: 'zork blat' }]),
+      ],
+      lexicon,
+    );
+    expect(findExactFixes(frozen, conflicted).fixes).toEqual([]);
     // A disabled term does not block.
     const off = buildExactIndex(
       [term('a', 'Alpha', [{ text: 'zork', optIn: true }]), term('z', 'Zork Blat', [], false)],
