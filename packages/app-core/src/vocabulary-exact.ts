@@ -12,6 +12,8 @@ export const REPEAT_TYPO_FIX_ENABLED = false;
 export const EXACT_FORM_LIMITS = {
   /** Most tokens in one form. */
   maxTokens: 4,
+  /** Most tokens of a term spelling that is watched as an overlap blocker. */
+  maxTermTokens: 8,
   /** Largest silence between two tokens of one span (exclusive). */
   gapMs: 500,
   /** A stored rejection and a new candidate are the same occurrence within this distance. */
@@ -232,6 +234,23 @@ export function buildExactIndex(
       blockedForms.set(form, merged);
     } else byForm.set(form, merged);
   }
+  // Every enabled term's own spelling is a non-overridable overlap blocker, whether or not it has learned
+  // forms: a learned form must never change part of a term that is already right.
+  for (const t of enabled) {
+    const tokens = normalizeForm(t.term);
+    const form = tokens.join(' ');
+    if (tokens.length === 0 || tokens.length > EXACT_FORM_LIMITS.maxTermTokens) continue;
+    if (byForm.has(form) || blockedForms.has(form)) continue;
+    maxTokens = Math.max(maxTokens, tokens.length);
+    blockedForms.set(form, {
+      termId: t.id,
+      term: t.term,
+      form,
+      tokens,
+      optIn: false,
+      rejectedOccurrences: 0,
+    });
+  }
   return { byForm, blocked, blockedForms, guard, maxTokens };
 }
 
@@ -318,12 +337,17 @@ export function findExactFixes(
 ): ExactResult {
   const cands = spans(words, index);
   const overlapping = new Set<Candidate>();
-  for (const a of cands)
-    for (const b of cands)
-      if (a !== b && a.start < b.end && b.start < a.end) {
-        overlapping.add(a);
-        overlapping.add(b);
-      }
+  // Sweep in start order: a span only overlaps the few spans that start before it ends.
+  const ordered = [...cands].sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 0; i < ordered.length; i++) {
+    const a = ordered[i] as Candidate;
+    for (let j = i + 1; j < ordered.length; j++) {
+      const b = ordered[j] as Candidate;
+      if (b.start >= a.end) break;
+      overlapping.add(a);
+      overlapping.add(b);
+    }
+  }
   const near = (c: Candidate, r: OccurrenceKey) =>
     r.form === c.entry.form &&
     r.track === c.track &&

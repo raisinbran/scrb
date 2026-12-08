@@ -187,6 +187,33 @@ describe('exact-form matcher', () => {
     expect(ids(findExactFixes(say('we met zork today'), equal))).toEqual(['a']);
   });
 
+  it('never changes part of an already-correct term, with or without learned forms', () => {
+    // Longer term without learned forms, short form opted in.
+    const longer = buildExactIndex(
+      [term('a', 'Alpha', [{ text: 'zork', optIn: true }]), term('z', 'Zork Blat', [])],
+      lexicon,
+    );
+    const r = findExactFixes(say('we met Zork Blat'), longer);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions.map((s) => s.reason)).toEqual(['overlap']);
+    // Alone, the short form still fixes.
+    expect(ids(findExactFixes(say('we met zork today'), longer))).toEqual(['a']);
+    // Shorter term without learned forms, longer learned form that contains it.
+    const shorter = buildExactIndex(
+      [term('k', 'Zork', []), term('b', 'Beta', [{ text: 'zork blat', optIn: true }])],
+      lexicon,
+    );
+    const s2 = findExactFixes(say('we met zork blat'), shorter);
+    expect(s2.fixes).toEqual([]);
+    expect(s2.suggestions.map((s) => s.reason)).toEqual(['overlap']);
+    // A disabled term does not block.
+    const off = buildExactIndex(
+      [term('a', 'Alpha', [{ text: 'zork', optIn: true }]), term('z', 'Zork Blat', [], false)],
+      lexicon,
+    );
+    expect(ids(findExactFixes(say('we met Zork Blat'), off))).toEqual(['a']);
+  });
+
   it('fails closed on an empty or tiny lexicon and honors listed abbreviations and numbers', () => {
     expect(createLexiconGuard([])).toBeNull();
     expect(createLexiconGuard(['', '  ', '...'])).toBeNull();
