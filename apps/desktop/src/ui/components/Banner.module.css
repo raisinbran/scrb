@@ -18,7 +18,7 @@
   font-size: var(--text-sm);
   color: var(--color-text);
   text-align: center;
-  text-wrap: pretty;
+  text-wrap: balance;
   background: var(--color-banner);
   border-radius: var(--radius-control);
   box-shadow: var(--shadow-banner);
