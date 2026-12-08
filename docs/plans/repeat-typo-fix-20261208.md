@@ -1,52 +1,93 @@
 # Repeat-typo fix: learn from the user's own corrections
 
-**Status:** plan for review. Replaces the guessing pass in [vocabulary-correction-pass-20261128.md](vocabulary-correction-pass-20261128.md), which failed its slice 2 bars (held-out recall ceiling 5.6 to 9% against 30%; 3 false fixes from control lists against 0). Owner direction (2026-12-08): no help needed for never-seen typos, but proper nouns and acronyms that are mis-typed the same way across many meetings must stop repeating.
+**Status:** plan, revision 2 (revision 1 rejected by independent review at 0900905; all three findings accepted, see section 8). Replaces the guessing pass in [vocabulary-correction-pass-20261128.md](vocabulary-correction-pass-20261128.md), which failed its slice 2 bars (held-out recall ceiling 5.6 to 9% against 30%; 3 false fixes from control lists against 0). Owner direction (2026-12-08): no help needed for never-seen typos, but proper nouns and acronyms that are mis-typed the same way across many meetings must stop repeating. This is not a revival of fuzzy matching.
 
 ## 1. What is built
 
-When a user has taught the app that a spelling X means term Y (a vocabulary term with a learned misheard form, saved from the user's own corrections), later meetings fix X to Y on their own, **only when X is not an ordinary word**. When X is an ordinary word ("there", "pen"), nothing changes by itself; the app offers a fix the user accepts.
+When a user has taught the app that a spelling X means term Y (a learned misheard form, saved from the user's own corrections), later meetings fix X to Y on their own **only when X passes every safety test in section 3**. Everything else (real words, mixed forms, anything uncertain) is offered as a suggestion the user accepts. No guessing, no fuzzy matching, no confidence gate.
 
-No guessing, no fuzzy matching, no confidence gate. The user's own correction is the evidence.
+## 2. Evidence and its limits (public AMI meetings, 13 meetings, 90 term occurrences heard wrong; counts in `~/scrb-dev-assets/eval-vocab/s2/pass/repeat-forms.json`)
 
-## 2. Evidence (public AMI meetings, 13 meetings, 90 term occurrences heard wrong; counts only, in `~/scrb-dev-assets/eval-vocab/s2/pass/repeat-forms.json`)
-
-- 36% of the wrong occurrences repeated a form that had already appeared in the same meeting or series, so a learned fix has something to catch.
-- 88% of those repeats were confident (token probability 0.85 or higher). The old "only unsure words" gate would have blocked them, so this plan has no such gate.
-- 74 of 90 wrong forms were ordinary words. Replacing every learned form changed about 200 correct words to fix about 30 wrong ones. Hence ordinary words are never auto-replaced.
-- Non-ordinary forms: 11 forms still broke 2 correct places, because the test dictionary treated some real words as rare. The common-word list in section 3 must be broad, and the bar in section 5 is zero.
-- Limit: the test terms were invented and their mishearings came out mostly as ordinary words. The user's real names and acronyms may differ. The app cannot read the user's recordings from here, so the owner measures on their own meetings (section 5, step 4).
+- 32 of the 90 (36%) repeated a form already seen **earlier in the same meeting**. Adding earlier meetings of the series raised that only to 33. So this data shows within-meeting repeats; it does **not** show a benefit in later meetings (about 1 extra catch in 90). The benefit across meetings is unmeasured and section 5 measures it before anything ships.
+- 88% of the repeats were confident, so the old "only unsure words" gate would have blocked them; there is no such gate here.
+- 74 of 90 wrong forms were ordinary words; replacing every learned form changed about 200 correct words to fix about 30 wrong ones. Even among the 11 non-ordinary forms, 2 broke correct places because the test dictionary was too small. **Absence from a word list does not make a form a typo**, so the rule below is deliberately narrower than "not common".
+- Limit: the test terms were invented and mostly misheard as ordinary words. The user's real names and acronyms may differ; the agent cannot read the user's recordings.
 
 ## 3. Design
 
-1. **Source:** accepted `vocabulary_misheard` forms only (user-confirmed; `preserved` forms included). A form mapped to two terms is ignored. Disabled terms are ignored.
-2. **Rule:** a transcript span (1 to 4 adjacent words, same track, gaps under 500 ms, none edited by the user) whose normalized text equals a learned form is replaced by the term, if the form is not in the common-word list. The matcher's `misheard` exact path already does this; this plan removes the confidence gate for non-common forms and turns the common-form path into suggestions.
-3. **Common-word list:** a bundled frequency list (about 10,000 English words plus common phrases) with a compatible license, checked in under `packages/app-core/` with source and license noted. A form is common if every word is on the list.
-4. **Visible and undoable:** each automatic fix is recorded as a correction marked as made by the vocabulary, shown in the transcript like other corrections, and revertible with the existing revert action. Reverting a fix twice for one form turns that form off automatically (the user disagreed with it).
-5. **Suggestions:** ordinary-word forms appear in a short per-meeting review list ("Accept" applies to this meeting and keeps the rule off for other meetings unless the user opts in). Reuses the existing apply-to-all flow.
-6. **Timing:** runs once after the final pass and after re-process, on text only (no audio). Existing user corrections are never overwritten.
-7. **Switch:** a Settings toggle "Fix repeated typos from my vocabulary", **off by default until the owner measures it**, then proposed default on.
+### 3.1 Which forms exist
 
-## 4. Slices (each under about 800 changed lines; each independently reviewed)
+Only accepted learned forms of **enabled** terms (user-confirmed corrections). Forms created by an automatic fix never teach (3.7).
 
-1. **Matcher + list** (backend, `packages/app-core`): common-word list, exact-form rule without the gate, suggestion output for common forms, tests. Disabled and unwired.
-2. **Wiring** (backend + contract): run after the final pass; store fixes as vocabulary-made corrections; revert counters. **Needs owner approval for a contract change** (a correction `source` field and the setting), recorded in `packages/contracts/APPROVALS.md`.
-3. **UI** (design guide, screenshots for owner approval): Settings toggle, transcript marker and undo, review list, and the Vocabulary page wording. The remove prompt currently says "Later meetings will stop using this term", which is untrue while nothing uses the list; slice 3 makes the page say what actually happens.
-4. **Owner measurement:** a local-only script that counts, on the owner's own meetings, how many learned forms would fix and how many correct words would change, printing numbers only (never text).
+### 3.2 Literal matching, not the existing letter key
 
-## 5. Bars (fixed before running)
+The existing matcher joins words and strips spaces, punctuation and accents. That is too loose here. Slice 1 adds a separate **exact-form path** that compares token sequences:
 
-- Public AMI held-out controls: **0 false automatic fixes** (any correct word changed, including wrong-to-different-wrong), using forms learned in other meetings of the same series and the 1,000+ invented terms from slice 2.
-- Fixes caught must be reported but are not a pass bar: the value depends on the user's own meetings.
-- Step 4 on the owner's meetings: **0 correct words changed** among a spot check of the owner's own choosing. Any change stops the default-on proposal.
-- WER not higher in any meeting. Run time per meeting under 50 ms.
+- Each transcript token and each form token is normalized only by Unicode NFC, lower case, curly to straight apostrophe, and trimming leading and trailing punctuation of that token. Internal characters are kept: `u.s.a` and `usa`, `e-mail` and `email`, `café` and `cafe` are different tokens, each its own learned form.
+- A span is 1 to 4 adjacent tokens on one track with gaps under 500 ms; tokens the user edited are never used.
+
+### 3.3 When a form may fix automatically (all must hold)
+
+1. The form maps to **one** enabled term, and is not equal to any term's spelling or any other term's learned form (conflict, either direction).
+2. No other learned form overlaps the same span; if two forms could match overlapping spans, neither fixes automatically.
+3. **Every token** of the form fails a broad lexical guard: the guard is a licensed full-lexicon word list (a large dictionary-size list with inflections, not a 10,000-word frequency list) plus a hand-kept list of everyday multiword phrases. A form with any real word in it (mixed) is suggestion only.
+4. The guard is present and loaded. If it is missing or fails to load, nothing fixes automatically (fail closed).
+5. The user has not opted the form out (3.6).
+
+A form that fails 1 to 4 is a **suggestion**. The user can switch any suggestion form to "fix automatically" per form (per-form opt-in), which records the choice with the form. Rule 3 is the plan's main safety assumption and is tested with real-looking rare words, names that are also words, multiword collisions and acronyms with punctuation (section 4, slice 1).
+
+### 3.4 Visible and undoable
+
+Each automatic fix is stored as a correction marked as made by the vocabulary, shown in the transcript like other corrections.
+
+### 3.5 Undo and learning semantics
+
+- A **first revert** suppresses that occurrence permanently: the fix is stored as rejected for that meeting and span key, and reprocessing, restart, undo and redo never bring it back. Manual edits always win over automatic ones.
+- Rejections are counted **per form, idempotently**, by distinct occurrence (meeting plus span key), never incremented twice for the same occurrence. A form with 2 distinct rejected occurrences switches itself to suggestion only and says so.
+- Automatic fixes are excluded from the correction-repeat scan that proposes vocabulary suggestions, so the app can never teach itself a mapping.
+
+### 3.6 Scope and switch
+
+Runs once after the final pass and after re-process, on text only. Applies to meetings Scribe itself transcribes or imports as audio; transcripts imported as files are not touched. A Settings toggle "Fix repeated typos from my vocabulary" is **off by default** until the owner measures it, then default on is proposed.
+
+### 3.7 Compatibility
+
+Old meeting files without the new correction source or rejection data read as before; export, search and the transcript view treat vocabulary-made corrections like other corrections.
+
+## 4. Slices (each under about 800 changed lines; each independently reviewed; tests listed are required)
+
+1. **Matcher + guard** (backend): literal exact-form path, conflict and overlap rules, lexical guard loader with fail-closed behavior, suggestion output. Disabled and unwired. Tests: rare legitimate words, names that are also words, multiword collisions, acronym punctuation, accents, apostrophes, conflicting and overlapping forms, form equal to a term, missing guard.
+2. **Wiring** (backend + contract): run after the final pass; store fixes as vocabulary-made corrections; rejection records. **Needs owner approval for the contract change** (correction `source`, rejection data, the setting; row in `packages/contracts/APPROVALS.md`). Tests: manual wins, restart and re-process, undo and redo, idempotent rejection counts, auto fixes not teaching, export and search, old files.
+3. **UI** (design guide, screenshots for owner approval): Settings toggle, transcript marker and undo, suggestion list with per-form opt-in, Vocabulary page wording (the remove prompt says "Later meetings will stop using this term", untrue while nothing uses the list).
+4. **Owner check** (section 5, step B).
+
+## 5. Evaluation, fixed before any run
+
+### A. Public data, cross-meeting (before slice 2 ships)
+
+- **Learn only from earlier source meetings** of a series (for example ES2004a and b), freeze the learned forms and all rules, then score **disjoint later target meetings** of the same series (c and d). Series with no later meeting are not scored for benefit.
+- Forms come from the reference word-alignment of the earlier meetings (what a user would have corrected), not from the targets.
+- **Negative controls use real mappings**: (i) forms learned in other series applied to the target, (ii) forms from the same series applied to a different series, (iii) a synthetic set of 1,000+ form-to-term mappings built from real mis-hearings paired with other terms. Bare synthetic terms are not used, because they do not exercise this matcher.
+- Report separately: exposure (occurrences of learned forms in the targets), learned forms, fixes made, false fixes (any correct word changed, including wrong-to-different-wrong), recall (wrong occurrences fixed), suggestions made.
+- **Bar: 0 false automatic fixes** in every control and every target, WER not higher in any meeting, under 50 ms per meeting. Recall is reported, not a pass bar.
+
+### B. The owner's own meetings (before default on)
+
+- A local-only report that lists each automatic fix in context for the owner to label **correct or incorrect themselves** (a text script cannot know which real utterances were right). Labels stay local; only counts leave the machine. Any incorrect fix stops the default-on proposal and starts a rule fix.
 
 ## 6. Decisions the owner holds
 
 - Contract change in slice 2 (approval row required).
-- Whether the feature may become default on after step 4.
-- List source and license (default: a permissively licensed English frequency list, reviewed in slice 1).
-- Whether accepted ordinary-word suggestions may apply to later meetings.
+- Whether the feature may become default on after step B.
+- Lexicon source and license (default: a permissively licensed full word list, reviewed in slice 1).
+- Whether accepted ordinary-word suggestions apply to later meetings.
 
 ## 7. Not in scope
 
-Fuzzy matching of unseen typos, hints to the speech engine, fine-tuning, cloud, changes to Electron settings, any reading of the owner's recordings by the agent.
+Fuzzy matching of unseen typos, hints to the speech engine, fine-tuning, cloud, Electron security settings, any reading of the owner's recordings by an agent.
+
+## 8. Review round 1 (rejected at 0900905), what changed
+
+1. Safe exact-form rule: word-list absence is no longer enough; literal token matching, conflict and overlap protection, full lexicon guard with fail-closed, mixed forms to suggestions, per-form opt-in (sections 3.2 to 3.3).
+2. Evaluation: the 36% figure is stated as within-meeting; the new plan learns from earlier meetings, scores disjoint later ones, uses real form-to-term controls, reports metrics separately, and uses owner labels (section 5).
+3. Undo and learning: a first revert suppresses the occurrence persistently; idempotent per-form rejection counts; automatic fixes cannot teach; compatibility tests carried forward; import scope stated (sections 3.5 to 3.7).
