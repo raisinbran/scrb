@@ -34,3 +34,14 @@ Per meeting (ES2006a, ES2002a, ES2006c, ES2002d): seconds 25, 21, 37, 115; claim
 ## 27B status
 
 `Qwen_Qwen3.5-27B-IQ4_XS.gguf` is downloaded to Regiurn and its sha256 matches. Three earlier load attempts did not complete (two of the 27B, one of the 14B with file mapping); see A-1541. With `--load-mode none` it is estimated to need about 10 GB of free RAM.
+
+## 27B: one try with typical apps open (14:41 PT, same day)
+
+The 27B did not load, so there is no 27B result. No recording or processing was running.
+
+- Free before the load: 7,815 MiB RAM and 8,317 MiB VRAM (of 12,288).
+- Settings: the 14B settings, which fitted 39 layers (9,815 MiB) on the GPU and about 6,400 MiB of model and cache in RAM.
+- The server stopped after about 54 seconds with a CUDA error, shared object initialization failed. VRAM peaked at 11,945 MiB and available RAM fell to 1,078 MiB. The memory guard did not trigger.
+- Likely cause, not confirmed: the GPU was full. llama.cpp counted more VRAM as free than was physically free, so this split went past the plan's 1 to 1.5 GB headroom.
+- A split that keeps that headroom would put about 28 layers on the GPU and need about 9.3 GB of free RAM (estimate), more than was free.
+- No repeat without the owner's approval.
