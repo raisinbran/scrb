@@ -29,7 +29,7 @@ None of it is user-visible, so shipping it first carries no product risk and no 
 | # | Slice | Needs from the owner | Gate |
 |---|-------|----------------------|------|
 | A | Route-independent backend (items 1 to 4 above), disabled and unwired, tests on invented text only | Nothing | Independent review |
-| B | Measure the manual route: dev script prints the app's parts for the four public AMI meetings; owner (or a Claude session on a PC with the ChatGPT chat open, if the owner allows) pastes them into the paid-plan chat and pastes the replies back; score with the existing protocol and a second judge | About 30 minutes of pasting, or permission for a session to do it; the chat's data-controls setting stated by the owner | Result recorded; decides whether the manual route can be called agenda notes |
+| B | Measure the manual route: dev script prints the app's parts for the four public AMI meetings; a Claude session on a PC where the owner is signed in to the paid-plan chat pastes them into the chat and pastes the replies back (standing owner rule: tests longer than a couple of simple clicks go to a session on that machine, not the owner); score with the existing protocol and a second judge | Permission to use the signed-in chat on a named PC, and the chat's data-controls setting stated once; no owner pasting | Result recorded; decides whether the manual route can be called agenda notes |
 | C | Contract proposal and handoff note: build prompt, ingest pasted answer, store notes (manual route); availability, preview with one-use consent token, start, cancel, result (Codex route). Mock backend matches | Contract approval and a row in `packages/contracts/APPROVALS.md` | Owner approval |
 | D | Manual route UI: Prepare for ChatGPT, privacy line before every first Copy, line and speaker exclusion, numbered parts, paste-back, labelled "Drafted by ChatGPT, pasted by you, checked against the transcript" | Screenshot approval; privacy wording re-confirmed | Slice B result: if the bars are met, offer as agenda notes; if not, only as an unchecked draft and only on the owner's decision |
 | E | Codex route backend: detection, account-mode check, isolated run with tools and connectors off, consent token, attested billing consent, usage rule, fake-`codex` tests for every failure row | Decision on the strict-recall shortfall (below) | All consent and containment rules in the hybrid plan; adapter live refusal stays until attested consent is built and reviewed |
@@ -39,7 +39,7 @@ Slices A, B and C can run in parallel. D waits for B and C. E waits for C. F wai
 
 ## What each route needs from the owner
 
-- Manual route: the slice B pasting (or permission for a session to do it), privacy wording, screenshot approval, and the decision whether an unchecked draft is acceptable if the bars are missed.
+- Manual route: permission for a session to run the slice B pasting in the signed-in chat on a named PC (the owner does not paste), privacy wording, screenshot approval, and the decision whether an unchecked draft is acceptable if the bars are missed.
 - Codex route: the decision whether lenient recall (23 of 28, 0 invented) is acceptable for a first release given the strict bar was missed, or whether to refine the prompt first; the attested billing consent wording; screenshot approval. Usage meters are not readable on every setup; the standing usage rule (warn once, never block on missing telemetry) already applies.
 - Local route: nothing now. Revisit only if a new model is proposed; any model download needs the owner's OK first.
 
