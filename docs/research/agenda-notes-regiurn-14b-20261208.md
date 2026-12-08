@@ -1,10 +1,10 @@
-# Agenda notes: Qwen3-14B local test on Regiurn (2026-12-08)
+# Agenda notes: local model tests on Regiurn (2026-12-08)
 
 Dev-only research note for the plan in `docs/plans/agenda-regiurn-local-test-20261207.md`. Public AMI meetings only; numbers only. Nothing ships.
 
 ## Result
 
-The 14B fallback misses both bars. The 27B first choice has not run.
+Neither local model reaches the recall bar. The 14B fallback also invents too much; the 27B first choice invented nothing (see the last section). The table below is the 14B.
 
 | Measure (28 annotated decisions) | Qwen3-14B Q4_K_M | Strong-model claims, same judge | Bar       |
 | -------------------------------- | ---------------- | ------------------------------- | --------- |
@@ -45,3 +45,19 @@ The 27B did not load, so there is no 27B result. No recording or processing was 
 - Likely cause, not confirmed: the GPU was full. llama.cpp counted more VRAM as free than was physically free, so this split went past the plan's 1 to 1.5 GB headroom.
 - A split that keeps that headroom would put about 28 layers on the GPU and need about 9.3 GB of free RAM (estimate), more than was free.
 - No repeat without the owner's approval.
+
+## 27B result (15:15 PT, Chrome and ChatGPT closed, owner approved)
+
+| Measure (28 annotated decisions) | Qwen3.5-27B IQ4_XS | Strong-model claims, same judge | Bar      |
+| -------------------------------- | ------------------ | ------------------------------- | -------- |
+| Decisions found, strict          | 15                 | 18                              | 23       |
+| Decisions found, lenient         | 19                 | 22                              | 23       |
+| Claims                           | 54                 | 48                              |          |
+| Invented                         | 0                  | 0                               | under 5% |
+| Partly supported                 | 1                  | 3                               |          |
+| Duplicates                       | 0                  | 1                               |          |
+
+- Per meeting (same order): seconds 77, 86, 189, 191; claims 8, 9, 19, 18; labelled decisions 2, 2, 12, 14; strict 1, 1, 9, 4; lenient 1, 1, 11, 6. No parse errors and no dropped claims.
+- Settings: `--load-mode none --fit off -ngl 39 -c 32768`, q8_0 cache, one slot; otherwise as for the 14B.
+- Measured peak, on top of what was in use: about 7.7 GB of RAM (available fell from 13,919 to 6,211 MiB) and 9.8 GB of VRAM (used rose from 1,027 to 10,790 MiB). The guard did not trigger.
+- A second judging pass, again unlabelled and with the strong-model claims as the anchor. The anchor scored 18 and 22 here against 18 and 23 in the 14B pass. The judge puts its matching at about plus or minus 2.
