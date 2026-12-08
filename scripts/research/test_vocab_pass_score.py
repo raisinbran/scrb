@@ -12,38 +12,43 @@ sv = vps.sv
 assert not vps.eligible([0.4, 0.95], 0.8) and vps.eligible([0.4, 0.7], 0.8)
 assert not vps.eligible([0.85, 0.9], 0.9) and not vps.eligible([], 0.8)
 
-# Fix correctness is judged at the aligned place, not anywhere in the reference.
-ref = "we met the keystone team and acme today".split()
-base = "we met the keystone team and acne today".split()
-ops = sv.align(ref, base)
-cls = lambda lo, hi, rep: vps.classify_fix(ref, base, ops, lo, hi, rep)
-assert cls(6, 7, "Acme,") == "good"
-assert cls(6, 7, "Zorbex") == "wrong_to_different_wrong"
-assert cls(3, 4, "Keystones") == "right_to_wrong"  # plural of a right term is false
-assert cls(3, 4, "Keystone") == "noop"
-# The same phrase existing elsewhere in the reference does not excuse a fix at another place.
-assert cls(1, 2, "acme") == "right_to_wrong"
+# Fix correctness is judged at the aligned place in the pass-on output, not anywhere in the reference.
+def judge(refs, bases, *spans):
+    return vps.classify_fixes(refs.split(), bases.split(), list(spans))[0]
+
+R1 = "we met the keystone team and acme today"
+B1 = "we met the keystone team and acne today"
+assert judge(R1, B1, (6, 7, "Acme,")) == ["good"]
+assert judge(R1, B1, (6, 7, "Zorbex")) == ["wrong_to_different_wrong"]
+assert judge(R1, B1, (3, 4, "Keystones")) == ["right_to_wrong"]  # plural of a right term is false
+assert judge(R1, B1, (3, 4, "Keystone")) == ["noop"]
+assert judge(R1, B1, (1, 2, "acme")) == ["right_to_wrong"]  # the phrase exists elsewhere in the reference
 
 # Insertion-only baseline span has an empty reference interval.
 ops2 = sv.align("a b".split(), "a x b".split())
 assert vps.ref_interval(ops2, 1, 2) == (1, 1)
 
 # Contaminated terms are reported.
-assert vps.contaminated(ref, [["acme"], ["zorbex"], ["met", "the"]]) == [["acme"], ["met", "the"]]
+assert vps.contaminated(R1.split(), [["acme"], ["zorbex"], ["met", "the"]]) == [["acme"], ["met", "the"]]
 assert vps.counts([("M", 0, 0), ("S", 1, 1), ("D", 2, None), ("I", None, 2), ("I", None, 3)]) == {"S": 1, "D": 1, "I": 2}
 assert vps.CALIBRATION == ("ES2003c", "ES2015c")
 
 
 # Split and glued words: one-to-many and many-to-one fixes that are exact are good, not false.
-def judge(refs, bases, lo, hi, rep):
-    r, b = refs.split(), bases.split()
-    return vps.classify_fix(r, b, sv.align(r, b), lo, hi, rep)
+assert judge("we use key stone today", "we use keystone today", (2, 3, "Key Stone")) == ["good"]
+assert judge("we use keystone today", "we use key stone today", (2, 4, "Keystone")) == ["good"]
+assert judge("we use key stone today", "we use keystone today", (2, 3, "Keystones")) == ["wrong_to_different_wrong"]
+assert judge("we use keystone today", "we use keystone today", (2, 3, "Keystones")) == ["right_to_wrong"]
+assert judge("we use key stone today", "we use key stone today", (2, 4, "Key Stone")) == ["noop"]
 
-assert judge("we use key stone today", "we use keystone today", 2, 3, "Key Stone") == "good"
-assert judge("we use keystone today", "we use key stone today", 2, 4, "Keystone") == "good"
-assert judge("we use key stone today", "we use keystone today", 2, 3, "Keystones") == "wrong_to_different_wrong"
-assert judge("we use keystone today", "we use keystone today", 2, 3, "Keystones") == "right_to_wrong"
-assert judge("we use key stone today", "we use key stone today", 2, 4, "Key Stone") == "noop"
+# Two fixes cannot own the same reference word: the second "area" is a duplicate, so false.
+RC = "we called coordinator area representative today"
+dup = judge(RC, "we called coordinator aera erea representative today", (3, 4, "area"), (4, 5, "area"))
+assert sorted(dup) == ["good", "wrong_to_different_wrong"]  # which one the alignment owns does not matter
+# A single correct expansion over a deleted reference word is good.
+assert judge(RC, "we called coordinator representative today", (3, 4, "area representative")) == ["good"]
+# The rebuilt pass-on words and an overlap are checked.
+assert vps.apply_spans("a b c".split(), [(0, 2, "x y z")]) == ("x y z c".split(), [(0, 3)])
 
 # Confidence gate over the contiguous span, including a word inserted between the heard ones.
 ref2, hyp2 = "key stone".split(), "key a stone".split()

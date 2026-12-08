@@ -80,19 +80,44 @@ def interval_candidates(ops, iv, reach=2):
     return [(x, y) for x in lefts for y in rights]
 
 
-def classify_fix(ref, base, ops, lo, hi, replacement):
-    """Judge one retained fix at its aligned location. good: baseline was wrong, now equals the reference there.
-    noop: baseline already right. right_to_wrong, wrong_to_different_wrong: false corrections (a plural or other
-    suffix variant of the true term is a different word, so it is false). The new and the old words are each
-    compared exactly with the reference over the aligned interval and over versions widened across adjacent
-    reference deletions, so a split or glued word ('key stone' / 'keystone') is judged by its real words."""
-    cands = interval_candidates(ops, ref_interval(ops, lo, hi))
-    new = sv.norm_words(replacement)
-    old = base[lo:hi]
-    was_right = any(ref[c[0]:c[1]] == old for c in cands)
-    if any(ref[c[0]:c[1]] == new for c in cands):
-        return "noop" if was_right else "good"
-    return "right_to_wrong" if was_right else "wrong_to_different_wrong"
+def apply_spans(base, spans):
+    """The pass-on words rebuilt from the baseline and the retained fixes, and each fix's span in that output."""
+    out, outs, i = [], [], 0
+    for lo, hi, rep in spans:
+        if lo < i:
+            raise SystemExit("E_FIXES_OVERLAP")
+        out += base[i:lo]
+        new = sv.norm_words(rep)
+        outs.append((len(out), len(out) + len(new)))
+        out += new
+        i = hi
+    return out + base[i:], outs
+
+
+def classify_fixes(ref, base, spans):
+    """Judge every retained fix of one run at its place in the real pass-on alignment, in order, with each reference
+    word owned by at most one fix. spans: (lo, hi, replacement) in baseline word coordinates.
+    noop: the normalized text did not change. good: the new words equal the reference words there (aligned interval,
+    or widened over adjacent reference deletions that no other fix owns). Otherwise false: right_to_wrong if the
+    baseline words were right there, else wrong_to_different_wrong. A plural is a different word, so it is false."""
+    on, outs = apply_spans(base, spans)
+    ops_off, ops_on = sv.align(ref, base), sv.align(ref, on)
+    owned, res = set(), []
+    for (lo, hi, rep), (os_, oe) in zip(spans, outs):
+        new, old = sv.norm_words(rep), base[lo:hi]
+        if new == old:
+            res.append("noop")
+            continue
+        cands = [c for c in interval_candidates(ops_on, ref_interval(ops_on, os_, oe))
+                 if c[1] > c[0] and not owned.intersection(range(*c))]
+        hit = next((c for c in cands if ref[c[0]:c[1]] == new), None)
+        if hit:
+            owned.update(range(*hit))
+            res.append("good")
+            continue
+        was_right = any(ref[c[0]:c[1]] == old for c in interval_candidates(ops_off, ref_interval(ops_off, lo, hi)))
+        res.append("right_to_wrong" if was_right else "wrong_to_different_wrong")
+    return res, on
 
 
 def load_fixes(a, kind, name):
@@ -102,11 +127,16 @@ def load_fixes(a, kind, name):
     return json.load(open(path))
 
 
-def judge_fixes(a, ref, base, ops, offs, kind, name):
+def judge_fixes(a, ref, base, offs, kind, name, expected):
+    """Tally one run's retained fixes. The rebuilt pass-on words must equal the run's written output."""
+    fixes = load_fixes(a, kind, name)
+    spans = [(offs[f["start"]], offs[f["end"]], f["replacement"]) for f in fixes]
+    classes, on = classify_fixes(ref, base, spans)
+    if on != expected:
+        raise SystemExit(f"E_OUTPUT_MISMATCH: {kind}-{name}")
     tally = {"good": 0, "noop": 0, "right_to_wrong": 0, "wrong_to_different_wrong": 0}
     examples = []
-    for f in load_fixes(a, kind, name):
-        c = classify_fix(ref, base, ops, offs[f["start"]], offs[f["end"]], f["replacement"])
+    for f, c in zip(fixes, classes):
         tally[c] += 1
         if c in ("right_to_wrong", "wrong_to_different_wrong") and len(examples) < 5:
             examples.append({"kind": c, "from": f["from"], "replacement": f["replacement"]})
@@ -181,8 +211,8 @@ def batch_a(a):
 def control_arm(a, ref, base, ops_off, offs, kind, name, term_lists):
     """One control run, judged against the verified baseline. A run whose term list touches the reference is rejected."""
     bad = contaminated(ref, term_lists)
-    tally = judge_fixes(a, ref, base, ops_off, offs, kind, name)
     out = sv.parse_hyp(f"{a.s2}/pass/{kind}/{name}.json")
+    tally = judge_fixes(a, ref, base, offs, kind, name, out)
     ops_arm = sv.align(ref, out)
     if kind == "empty" and (out != base or tally["good"] + tally["noop"] + tally["false"] != 0):
         raise SystemExit(f"E_EMPTY_CONTROL_CHANGED: {name}")
@@ -223,7 +253,7 @@ def batch_b(a):
         on = sv.parse_hyp(f"{a.s2}/pass/on/{m}.json")
         r = sv.score(ref, off, on, terms)
         ops_off = r["ops_off"]
-        own = judge_fixes(a, ref, off, ops_off, offs, "on", m)
+        own = judge_fixes(a, ref, off, offs, "on", m, on)
         arms = [control_arm(a, ref, off, ops_off, offs, "empty", m, [])]
         for j in plan["neg"]:
             if j["meeting"] == m:
