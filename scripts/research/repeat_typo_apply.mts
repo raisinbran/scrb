@@ -13,6 +13,7 @@
 // The lexicon is a plain word list, one word per line, used only here. No audio is read.
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { wordsFromDecode, writeWords } from './vocab_pass_apply.mts';
 import {
   applyExactFixes,
@@ -191,4 +192,5 @@ function main() {
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// Compare as file URLs: on Windows argv[1] is a drive path, not a file:// URL.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
