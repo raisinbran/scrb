@@ -95,8 +95,10 @@ export interface ExactSuggestion {
 
 export interface ExactIndex {
   byForm: ReadonlyMap<string, FormEntry>;
-  /** Forms that can neither fix nor be suggested, with the reason. */
+  /** Forms that can neither fix nor be suggested, with the reason. They still block overlapping matches. */
   blocked: ReadonlyMap<string, BlockedReason>;
+  /** Token counts of blocked forms, so their spans are still found. */
+  blockedForms: ReadonlyMap<string, FormEntry>;
   guard: LexiconGuard | null;
   maxTokens: number;
 }
@@ -138,19 +140,33 @@ export function occurrenceKey(
 const SUFFIXES = ['s', 'es', 'ed', 'd', 'ing', 'ly', 'er', 'est', "'s"];
 
 /**
- * A guard over a plain word list. A token counts as a real word if it, or a simple inflection of it
- * (plural, past, -ing, -ly, -er, -est, possessive), is on the list. A token with a digit or an inner
- * dot is never a word, so acronyms stay eligible.
+ * A guard over a plain word list, or null when the list is empty or too small to trust (callers then
+ * fail closed). A token counts as a real word if it, or a simple inflection of it (plural, past, -ing,
+ * -ly, -er, -est, possessive), is on the list. An unlisted token with a digit or an inner dot is never
+ * a word, so acronyms stay eligible; a listed abbreviation such as "e.g" is a word.
  */
-export function createLexiconGuard(words: Iterable<string>): LexiconGuard {
+export const LEXICON_MIN_WORDS = 1_000;
+
+export function createLexiconGuard(
+  words: Iterable<string>,
+  options: { minWords?: number } = {},
+): LexiconGuard | null {
   const set = new Set<string>();
-  for (const w of words) set.add(normalizeToken(w));
+  for (const w of words) {
+    if (typeof w !== 'string') continue;
+    const t = normalizeToken(w);
+    if (t !== '') set.add(t);
+  }
+  // An empty or tiny list would call every token a non-word and let real words through: no guard at all.
+  if (set.size < (options.minWords ?? LEXICON_MIN_WORDS)) return null;
   const has = (w: string) => set.has(w);
   return {
     isWord(token) {
       const t = normalizeToken(token);
-      if (t === '' || /[\p{N}.]/u.test(t)) return false;
+      if (t === '') return false;
+      // A listed word, abbreviation or digit-containing word is a word, before any acronym heuristic.
       if (has(t)) return true;
+      if (/[\p{N}.]/u.test(t)) return false;
       for (const suffix of SUFFIXES) {
         if (!t.endsWith(suffix) || t.length <= suffix.length + 1) continue;
         const root = t.slice(0, -suffix.length);
@@ -197,12 +213,24 @@ export function buildExactIndex(
   }
   const byForm = new Map<string, FormEntry>();
   const blocked = new Map<string, BlockedReason>();
+  const blockedForms = new Map<string, FormEntry>();
   for (const [form, list] of found) {
-    if (new Set(list.map((e) => e.termId)).size > 1) blocked.set(form, 'ambiguous-form');
-    else if (spellings.has(form)) blocked.set(form, 'equals-term');
-    else byForm.set(form, list[0] as FormEntry);
+    // Aliases of one mapping merge so the result never depends on their order: an opt-in needs every
+    // alias to agree, and the larger rejection count wins.
+    const merged: FormEntry = {
+      ...(list[0] as FormEntry),
+      optIn: list.every((e) => e.optIn),
+      rejectedOccurrences: Math.max(...list.map((e) => e.rejectedOccurrences)),
+    };
+    if (new Set(list.map((e) => e.termId)).size > 1) {
+      blocked.set(form, 'ambiguous-form');
+      blockedForms.set(form, merged);
+    } else if (spellings.has(form)) {
+      blocked.set(form, 'equals-term');
+      blockedForms.set(form, merged);
+    } else byForm.set(form, merged);
   }
-  return { byForm, blocked, guard, maxTokens };
+  return { byForm, blocked, blockedForms, guard, maxTokens };
 }
 
 interface Candidate {
@@ -212,6 +240,8 @@ interface Candidate {
   key: OccurrenceKey;
   track: string;
   reason: SuggestionReason | null;
+  /** A blocked form: found only so that it keeps overlapping matches from fixing. */
+  blocked: boolean;
 }
 
 function lexicalReason(index: ExactIndex, entry: FormEntry): SuggestionReason | null {
@@ -240,21 +270,23 @@ function spans(words: readonly ExactWord[], index: ExactIndex): Candidate[] {
       const token = normalizeToken(w.text);
       if (token === '') break;
       form = len === 1 ? token : `${form} ${token}`;
-      const entry = index.byForm.get(form);
+      const entry = index.byForm.get(form) ?? index.blockedForms.get(form);
       if (!entry) continue;
+      const blocked = !index.byForm.has(form);
       // Already spelled as the term: nothing to fix or suggest.
       const spelled = words
         .slice(i, i + len)
         .map((x) => x.text)
         .join(' ');
-      if (spelled === entry.term) continue;
+      if (!blocked && spelled === entry.term) continue;
       out.push({
         start: i,
         end: i + len,
         entry,
         key: occurrenceKey(first.track, form, first.startMs),
         track: first.track ?? '',
-        reason: lexicalReason(index, entry),
+        reason: blocked ? null : lexicalReason(index, entry),
+        blocked,
       });
     }
   }
@@ -296,6 +328,7 @@ export function findExactFixes(
   }
   const reasons = new Map<Candidate, SuggestionReason>();
   for (const c of cands) {
+    if (c.blocked) continue;
     const rs = rejections.filter((r) => near(c, r));
     if (rs.length === 1 && cands.filter((o) => near(o, rs[0] as OccurrenceKey)).length === 1) {
       dropped.add(c); // the user undid this exact occurrence
@@ -314,7 +347,7 @@ export function findExactFixes(
   const fixes: ExactFix[] = [];
   const suggestions: ExactSuggestion[] = [];
   for (const c of cands) {
-    if (dropped.has(c)) continue;
+    if (dropped.has(c) || c.blocked) continue;
     const reason = reasons.get(c);
     const base = {
       start: c.start,
@@ -340,8 +373,10 @@ export function applyExactFixes<W extends ExactWord>(
     while (i < fix.start) out.push(words[i++] as W);
     const first = words[fix.start] as W;
     const last = words[fix.end - 1] as W;
+    const lead = /^[^\p{L}\p{N}]*/u.exec(first.text)?.[0] ?? '';
+    const trail = /[^\p{L}\p{N}]*$/u.exec(last.text)?.[0] ?? '';
     out.push({
-      text: fix.replacement,
+      text: `${lead}${fix.replacement}${trail}`,
       startMs: first.startMs,
       endMs: last.endMs,
       ...(first.track !== undefined ? { track: first.track } : {}),

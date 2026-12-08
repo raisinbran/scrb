@@ -23,28 +23,31 @@ function say(text: string, track?: string): ExactWord[] {
   }));
 }
 
-const lexicon = createLexiconGuard([
-  'the',
-  'we',
-  'met',
-  'with',
-  'there',
-  'pen',
-  'new',
-  'york',
-  'times',
-  'a',
-  'about',
-  'cafe',
-  'plan',
-  'today',
-  'use',
-  'key',
-  'stone',
-  'say',
-  'is',
-  'good',
-]);
+const lexicon = createLexiconGuard(
+  [
+    'the',
+    'we',
+    'met',
+    'with',
+    'there',
+    'pen',
+    'new',
+    'york',
+    'times',
+    'a',
+    'about',
+    'cafe',
+    'plan',
+    'today',
+    'use',
+    'key',
+    'stone',
+    'say',
+    'is',
+    'good',
+  ],
+  { minWords: 1 },
+);
 
 const term = (
   id: string,
@@ -73,7 +76,7 @@ describe('exact-form matcher', () => {
       'we',
       'met',
       'with',
-      'Zorbax',
+      'Zorbax,',
       'today',
     ]);
   });
@@ -101,7 +104,7 @@ describe('exact-form matcher', () => {
   it('sends a mixed form to suggestions and tests rare legitimate words as real', () => {
     const mixed = buildExactIndex([term('s', 'Skystone', [{ text: 'key stonee' }])], lexicon);
     expect(findExactFixes(say('we say key stonee'), mixed).suggestions[0]?.reason).toBe('mixed');
-    const rare = createLexiconGuard(['quokka', 'syzygy']);
+    const rare = createLexiconGuard(['quokka', 'syzygy'], { minWords: 1 });
     const idx = buildExactIndex([term('q', 'Quokka Inc', [{ text: 'quokkas' }])], rare);
     // A plural of a listed word is a word.
     expect(findExactFixes(say('we saw quokkas'), idx).suggestions[0]?.reason).toBe('real-word');
@@ -154,6 +157,74 @@ describe('exact-form matcher', () => {
     const r = findExactFixes(say('we met zork blat'), index);
     expect(r.fixes).toEqual([]);
     expect(r.suggestions.map((s) => s.reason)).toEqual(['overlap', 'overlap']);
+  });
+
+  it('keeps a blocked form as an overlap blocker, so it cannot turn into a wrong replacement', () => {
+    const forms = [{ text: 'zork' }];
+    const conflict = buildExactIndex(
+      [
+        term('a', 'Alpha', forms),
+        term('b', 'Beta', [{ text: 'zork blat' }]),
+        term('c', 'Gamma', [{ text: 'zork blat' }]),
+      ],
+      lexicon,
+    );
+    expect(conflict.blocked.get('zork blat')).toBe('ambiguous-form');
+    const r = findExactFixes(say('we met zork blat'), conflict);
+    expect(r.fixes).toEqual([]);
+    expect(r.suggestions.map((s) => [s.termId, s.reason])).toEqual([['a', 'overlap']]);
+    // Same with a form equal to a term spelling, and with an opt-in on the short form.
+    const equal = buildExactIndex(
+      [
+        term('a', 'Alpha', [{ text: 'zork', optIn: true }]),
+        term('k', 'Zork Blat', [{ text: 'zork blat' }]),
+      ],
+      lexicon,
+    );
+    expect(equal.blocked.get('zork blat')).toBe('equals-term');
+    expect(findExactFixes(say('we met zork blat'), equal).fixes).toEqual([]);
+    // Alone, the short form still fixes.
+    expect(ids(findExactFixes(say('we met zork today'), equal))).toEqual(['a']);
+  });
+
+  it('fails closed on an empty or tiny lexicon and honors listed abbreviations and numbers', () => {
+    expect(createLexiconGuard([])).toBeNull();
+    expect(createLexiconGuard(['', '  ', '...'])).toBeNull();
+    expect(createLexiconGuard(['the', 'we'])).toBeNull(); // below the default minimum
+    const bad = buildExactIndex(
+      [term('z', 'Zorbax', [{ text: 'zorbex', optIn: true }])],
+      createLexiconGuard([]),
+    );
+    expect(findExactFixes(say('we met Zorbex'), bad).fixes).toEqual([]);
+    const guard = createLexiconGuard(['e.g.', '3d', 'plan'], { minWords: 1 })!;
+    expect(guard.isWord('e.g.')).toBe(true);
+    expect(guard.isWord('3D')).toBe(true);
+    expect(guard.isWord('u.s.a')).toBe(false);
+    expect(guard.isWord('q9x')).toBe(false);
+  });
+
+  it('merges aliases of one form so order does not matter', () => {
+    const a = buildExactIndex(
+      [
+        term('p', 'Penn', [
+          { text: 'pen', optIn: true },
+          { text: 'PEN.', rejectedOccurrences: 1 },
+        ]),
+      ],
+      lexicon,
+    );
+    const b = buildExactIndex(
+      [
+        term('p', 'Penn', [
+          { text: 'PEN.', rejectedOccurrences: 1 },
+          { text: 'pen', optIn: true },
+        ]),
+      ],
+      lexicon,
+    );
+    expect(a.byForm.get('pen')).toEqual(b.byForm.get('pen'));
+    // Only one alias opted in: the lexical rule still applies.
+    expect(a.byForm.get('pen')?.optIn).toBe(false);
   });
 
   it('blocks a form equal to a term spelling and ignores disabled terms', () => {
