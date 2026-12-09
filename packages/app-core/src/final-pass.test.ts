@@ -753,4 +753,135 @@ describe('final pass after Stop', () => {
       transcriptionFailure: NOT_ENABLED_MESSAGE,
     });
   });
+
+  describe('recording priority', () => {
+    /** A run that waits for its signal and reports how it ended. */
+    const blockingRun = (started: () => void, ended: string[]): RunFinalPass =>
+      (({ signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          started();
+          signal.addEventListener('abort', () => {
+            ended.push('aborted');
+            reject(signal.reason);
+          });
+        })) as unknown as RunFinalPass;
+
+    it('defers the running pass when a recording starts, publishes nothing, and runs it again after', async () => {
+      const { id } = await sealedMeeting();
+      const ended: string[] = [];
+      let calls = 0;
+      const reports: FinalPassReport[] = [];
+      let release = (): void => undefined;
+      const started = new Promise<void>((resolve) => (release = resolve));
+      const run: RunFinalPass = async (options) => {
+        calls += 1;
+        if (calls === 1) return blockingRun(release, ended)(options);
+        return TRANSCRIPT;
+      };
+      const queue = new FinalPassQueue(library, run, undefined, undefined, undefined, (report) =>
+        reports.push(report),
+      );
+      queue.enqueue(id);
+      await started;
+      queue.pauseForRecording();
+      await vi.waitFor(() => expect(ended).toEqual(['aborted']));
+      await vi.waitFor(() => expect(queue.currentProgress(id)?.stage).toBe('queued'));
+      // Deferred, not failed: status unchanged, still busy, nothing written, nothing started.
+      expect((await library.getMeeting(id)).status).toBe('finalPassRunning');
+      expect((await library.getMeeting(id)).transcriptionFailure ?? null).toBeNull();
+      expect(queue.isBusy(id)).toBe(true);
+      expect(calls).toBe(1);
+      queue.resumeAfterRecording();
+      await queue.idle();
+      expect(calls).toBe(2);
+      expect((await library.getMeeting(id)).status).toBe('ready');
+    });
+
+    it('starts nothing while a recording is active, then runs the queue in order', async () => {
+      const first = await sealedMeeting('First');
+      const second = await sealedMeeting('Second');
+      const order: string[] = [];
+      const run: RunFinalPass = async ({ workDir }) => {
+        order.push(workDir);
+        return TRANSCRIPT;
+      };
+      const queue = new FinalPassQueue(library, run);
+      queue.pauseForRecording();
+      queue.enqueue(first.id);
+      queue.enqueue(second.id);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(order).toEqual([]);
+      queue.resumeAfterRecording();
+      await queue.idle();
+      expect(order).toHaveLength(2);
+      expect(order[0]).toContain(first.id);
+      expect(order[1]).toContain(second.id);
+    });
+
+    it('survives repeated recordings and still finishes once', async () => {
+      const { id } = await sealedMeeting();
+      let calls = 0;
+      let release = (): void => undefined;
+      let started = new Promise<void>((resolve) => (release = resolve));
+      const run: RunFinalPass = async (options) => {
+        calls += 1;
+        if (calls <= 2) return blockingRun(release, [])(options);
+        return TRANSCRIPT;
+      };
+      const queue = new FinalPassQueue(library, run);
+      queue.enqueue(id);
+      for (let cycle = 0; cycle < 2; cycle += 1) {
+        await started;
+        started = new Promise<void>((resolve) => (release = resolve));
+        queue.pauseForRecording();
+        await vi.waitFor(() => expect(queue.currentProgress(id)?.stage).toBe('queued'));
+        queue.resumeAfterRecording();
+      }
+      await queue.idle();
+      expect(calls).toBe(3);
+      expect((await library.getMeeting(id)).status).toBe('ready');
+    });
+
+    it('does not turn a normal failure into a deferral', async () => {
+      const { id } = await sealedMeeting();
+      const queue = new FinalPassQueue(library, async () => {
+        throw new Error('boom');
+      });
+      queue.enqueue(id);
+      await queue.idle();
+      expect((await library.getMeeting(id)).status).toBe('transcriptionFailed');
+    });
+
+    it('shutdown during a pause or a deferral ends the queue and leaves the status for next launch', async () => {
+      const { id } = await sealedMeeting();
+      const ended: string[] = [];
+      let release = (): void => undefined;
+      const started = new Promise<void>((resolve) => (release = resolve));
+      const queue = new FinalPassQueue(library, blockingRun(release, ended));
+      queue.enqueue(id);
+      await started;
+      queue.pauseForRecording();
+      await vi.waitFor(() => expect(queue.currentProgress(id)?.stage).toBe('queued'));
+      await queue.shutdown();
+      await queue.idle();
+      expect((await library.getMeeting(id)).status).toBe('finalPassRunning');
+      expect(queue.hasWork()).toBe(false);
+    });
+
+    it('a recording starting while the result is being written does not cut it in half', async () => {
+      const { id } = await sealedMeeting();
+      const queue = new FinalPassQueue(library, async () => TRANSCRIPT);
+      const original = library.applyFinalPass.bind(library);
+      let paused = false;
+      library.applyFinalPass = (async (...args: Parameters<typeof original>) => {
+        queue.pauseForRecording();
+        paused = true;
+        return original(...args);
+      }) as typeof library.applyFinalPass;
+      queue.enqueue(id);
+      await queue.idle();
+      expect(paused).toBe(true);
+      expect((await library.getMeeting(id)).status).toBe('ready');
+    });
+  });
 });
