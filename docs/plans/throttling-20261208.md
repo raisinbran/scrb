@@ -131,3 +131,16 @@ Cooler is a Noctua NH-D15S with an NF-A15 PWM 140 mm fan: already high-end air.
 - Sourced: TechPowerUp's 14900K review tested a Noctua NH-D15 for this class of chip and raised the BIOS temperature limit from 100 C to 115 C so throttling would not skew results, with the chip at its 253 W limit (techpowerup.com/review/intel-core-i9-14900k/24.html). That suggests even a strong air cooler is near the limit at full power. The chart numbers were not readable, and I found no sourced NH-D15S figure at 130-190 W for the 14700K.
 - Inference: 100 C at a 188 W peak with a high-end cooler is plausible for this chip, but a mount or paste problem is somewhat more plausible than on a typical cooler; the 84 C average at 133 W is the number to judge. Not proven either way.
 - Cheap check for the owner (optional): re-seat the cooler with fresh paste, or compare against a long all-core test (e.g. Cinebench) outside Scribe. Scribe's quiet default is the fix that does not depend on the answer.
+
+## Temperatures per workload (Regiurn, 5 min each, public meeting audio, Chrome open)
+
+|                             | Live recording | Final, 4 threads | Final, 2 threads |
+| --------------------------- | -------------- | ---------------- | ---------------- |
+| CPU temperature, avg / peak | 84 / 100 C     | 91 / 100 C       | 75 / 88 C        |
+| CPU package power, avg      | 133 W          | 158 W            | 99 W             |
+| CPU fan setting, avg        | 91%            | 97%              | 88%              |
+| CPU fan speed, avg          | 1,335 RPM      | 1,406 RPM        | 1,317 RPM        |
+| Time at full fan            | about 60%      | about 90%        | about 10%        |
+
+- 2 threads stops the overheating but the fan stays near full speed even at 75 C, so thread count alone does not make the PC quiet. The 2-thread run started one minute after the 4-thread run, so leftover heat may count against it. GPU fan off throughout.
+- Temperatures with the shorter live window are not yet measured. Next measurement: shorter window plus 2 threads, and a 1-thread / lower-power option, to find the budget where the fan stays below full.
