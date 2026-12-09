@@ -1,0 +1,1 @@
+| 2026-12-08 | Claude Code / Regiurn (Remote Control) | Follow-up: live transcription CPU and power, 2 vs 4 threads; report delivered | 14:41 | 15:00 | 94% -> 84% | 35% -> 34% | 10 / 1 | measurement / Sonnet 5.5 / Medium | 0 | pending owner | app usage card; 5h resets 18:50 PT, week 2026-12-11 03:00 PT; other sessions on the account may overlap |
