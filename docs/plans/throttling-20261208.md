@@ -144,3 +144,7 @@ Cooler is a Noctua NH-D15S with an NF-A15 PWM 140 mm fan: already high-end air.
 
 - 2 threads stops the overheating but the fan stays near full speed even at 75 C, so thread count alone does not make the PC quiet. The 2-thread run started one minute after the 4-thread run, so leftover heat may count against it. GPU fan off throughout.
 - Temperatures with the shorter live window are not yet measured. Next measurement: shorter window plus 2 threads, and a 1-thread / lower-power option, to find the budget where the fan stays below full.
+
+## Where the raw data is
+
+Raw sensor logs and the four Regiurn reports are not in the repo. They sit on Regiurn at `C:\Users\brand\AppData\Local\Temp\scrb-throttle-measure\` (`REPORT-2026-12-08.md`, `-followup.md`, `-window.md`, `-thermal.md`), with 19 LibreHardwareMonitor CSV logs in its `sensor-logs\` subfolder. The temporary monitor tool and its PawnIO driver were removed and verified gone on 2026-12-08. A cooler fault is unproven: the earlier "likeliest cause" wording was an overclaim (incident A-1563).
