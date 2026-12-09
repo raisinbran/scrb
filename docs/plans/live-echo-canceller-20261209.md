@@ -11,7 +11,9 @@ Remote voices play through the speakers and the mic re-captures them. The live t
 - The WebRTC canceller in `native/apm-filter` (the helper the final pass already uses with `--aec on --ns off --agc off`) cost 0.5 to 0.8% of one core and about 5 MB at real-time feed. Chunked output equalled offline output at every chunk size down to 10 ms. Its own delay is 8 ms.
 - AMI audio with an artificial echo: remote-only leaks 41 to 0 and 32 to 0; the user alone 58 of 58 kept; both talking 38 of 43 kept (43 of 43 without it). Earlier real meeting, offline: leaked words 33 to 1, final words 4 to 4.
 - Works when the echo trails the meeting audio by 12 to 292 ms (this setup: 42 ms); mostly fails if the meeting audio arrives late or more than about 0.5 s early. Drift up to 500 ppm cost under 4 dB.
-- Not tested: a real room, device switches, full app under load. A repeat on the real 2026-12-02 recording (copies, numbers only) is in progress; its numbers go into this plan before review ends.
+- Real meeting (Regiurn, owner's 20-minute call, copies only, numbers only): chunked output at 0.5 s and 2 s was bit-identical to the whole-file run. CPU 0.8 to 0.9% of one core, 5.4 MB peak. Remote-only window 30 raw words to 11 cleaned (the 11 are one repeated word, none from the remote side; with speech detection first, 0). Owner's last words 4 to 4. Overlap window 13 to 9; the 4 dropped also occur on the meeting track, so likely echo, but 5 of the 9 kept also match the meeting track, so some echo may survive or the user said similar words.
+- Echo delay between the tracks: 53.7 ms at the start, 54.6 ms mid-call, 60.1 ms at the end; 52 to 60 ms across 19 one-per-minute windows, no steady drift. (The earlier 42 ms figure ignored the tracks' different start times.)
+- Not tested: a real room beyond this one, device switches, full app under load.
 
 ## Design
 
