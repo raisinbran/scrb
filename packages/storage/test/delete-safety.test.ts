@@ -113,9 +113,12 @@ describe('delete safety follow-up (#597)', () => {
       await fs.writeFile(path.join(old.files.audio, 'writer.lock'), 'invented owner');
     });
     expect(run.results).toMatchObject([{ meetingId: old.id, ok: false }]);
-    expect(store.listMeetings().map((row) => row.id).sort()).toEqual(
-      [old.id, kept.id].sort(),
-    );
+    expect(
+      store
+        .listMeetings()
+        .map((row) => row.id)
+        .sort(),
+    ).toEqual([old.id, kept.id].sort());
     await expect(fs.access(old.files.audio)).resolves.toBeUndefined();
     await fs.rm(path.join(old.files.audio, 'writer.lock'));
     expect((await store.runAutoDelete()).results).toEqual([
