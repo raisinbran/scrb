@@ -469,7 +469,6 @@ describe('screens', () => {
       const ordered = [
         testMic,
         profile,
-        within(section).getByRole('combobox', { name: 'Noise suppression' }),
         within(section).getByRole('checkbox', { name: /Echo cancellation/ }),
         within(section).getByRole('checkbox', { name: /Automatic gain control/ }),
         within(section).getByRole('checkbox', { name: /Bypass system audio/ }),
@@ -593,11 +592,9 @@ describe('screens', () => {
       });
       const saved = (await backend.call('getSettings')).audio;
       renderScreen(backend, <SettingsScreen />);
-      const noiseSuppression = await screen.findByRole('combobox', {
-        name: 'Noise suppression',
-      });
+      await screen.findByRole('checkbox', { name: /Automatic gain control/ });
+      expect(screen.queryByRole('combobox', { name: 'Noise suppression' })).toBeNull();
       const controls = [
-        noiseSuppression,
         screen.getByRole('checkbox', { name: /Automatic gain control/ }),
         screen.getByLabelText('Input sensitivity'),
         screen.getByRole('checkbox', { name: /^Automatic$/ }),
@@ -609,9 +606,7 @@ describe('screens', () => {
         expect((control as HTMLInputElement).disabled).toBe(true);
         expect(control.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
       }
-      expect(
-        (screen.getByRole('combobox', { name: 'Noise suppression' }) as HTMLSelectElement).value,
-      ).toBe('strong');
+      expect((await backend.call('getSettings')).audio.noiseSuppression).toBe('strong');
       expect((screen.getByLabelText('Input sensitivity') as HTMLInputElement).value).toBe('-27');
       const echo = screen.getByRole('checkbox', {
         name: /Echo cancellation/,
