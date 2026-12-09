@@ -4,9 +4,9 @@ Dev-only research note. It gathers all local-model results for the agenda-notes 
 
 ## Conclusion
 
-No local model tried so far reaches the product bars: **at least 23 of 28 decisions found and under 5% invented claims**. The best local result is Qwen3.5-27B (15 strict, 19 lenient, 0 invented), which still misses recall and needs about 10 GB of GPU memory and 8 GB of free RAM. Models of 8B and below are clearly unusable: the three newest small models tried here found between 0 and 5 of 28 decisions. A strong hosted model, reading the whole meeting, is the only thing that has come near the bars (18 strict, 21 to 23 lenient under the same judge).
+No local model tried so far reaches the product bars: **at least 23 of 28 decisions found and under 5% invented claims**. The best local result is Qwen3.5-27B (15 strict, 19 lenient, 0 invented), which still misses recall and needs about 10 GB of GPU memory and 8 GB of free RAM. Of the three newest models of 8B and below tried here, two found 3 and 5 of 28 decisions and the third (Qwen3-8B) produced no parseable output, so its ability is unmeasured. A strong hosted model, reading the whole meeting, is the only thing that has come near the bars (18 strict, 21 to 23 lenient under the same judge).
 
-Recommendation: do not spend more effort on small local models for decisions. Keep the plan already merged (PR 686): the app's local model for private, low-stakes work, plus the opt-in route through the user's own account for decision extraction. Revisit local models only when a model that fits in about 6 GB of VRAM shows 15 or more strict decisions on this same test.
+These conclusions apply only to the tested configuration (one-pass whole-meeting prompt, no format enforcement, temperature 0) and four meetings. Recommendation: do not spend more effort on small local models for decisions unless a cheap repair shows the failures are mostly setup (see the fixes below). Keep the plan already merged (PR 686): the app's local model for private, low-stakes work, plus the opt-in route through the user's own account for decision extraction. Revisit local models only when a model that fits in about 6 GB of VRAM shows 15 or more strict decisions on this same test.
 
 ## Test set and bars
 
@@ -16,18 +16,29 @@ Recommendation: do not spend more effort on small local models for decisions. Ke
 
 ## Results by model
 
-| Model                        | Size on disk | Where run | Pipeline                     | Decisions strict / lenient (of 28)                                            | Claims                | Invented                                   | Verdict                         |
-| ---------------------------- | ------------ | --------- | ---------------------------- | ----------------------------------------------------------------------------- | --------------------- | ------------------------------------------ | ------------------------------- |
-| Strong hosted model (anchor) | n/a          | hosted    | whole meeting                | 18 / 21 to 23 (judge passes differ)                                           | 48                    | 0                                          | Near the bars                   |
-| Qwen3.5-27B IQ4_XS           | 15.8 GB      | Regiurn   | whole meeting                | 15 / 19                                                                       | 54                    | 0                                          | No recall                       |
-| Qwen3-14B Q4_K_M             | about 9 GB   | Regiurn   | whole meeting                | 12 / 15                                                                       | 73                    | 9 (12.3%)                                  | Fails both                      |
-| Qwen3.5-9B Q4_K_M            | n/a          | Mac       | two-pass, then whole meeting | 0 (original scorer) / 2 (span coverage) in two-pass; whole meeting not judged | 17; 12                | not judged                                 | JSON unreliable, under-extracts |
-| Qwen3.5-4B Q4_K_M            | n/a          | W10       | two-pass                     | 0 (original scorer) / 10 (span coverage)                                      | 131; 54 after hygiene | 16.8%; 18.5% unsupported by lexical scorer | Fails both                      |
-| LFM2-2.6B-Transcript Q4_K_M  | 1.56 GB      | Regiurn   | whole meeting                | 5 / 6                                                                         | 35                    | 6 (17%)                                    | Fails both                      |
-| Gemma 4 E4B QAT q4_0         | 5.15 GB      | Regiurn   | whole meeting                | 3 / 3                                                                         | 17                    | 1 (6%)                                     | Fails both                      |
-| Qwen3-8B Q4_K_M              | 5.03 GB      | Regiurn   | whole meeting                | 0 / 0                                                                         | 0 parsed              | n/a                                        | Output unusable                 |
+### A. Meaning-level judge (comparable rows)
 
-The 4B and 9B rows use an earlier lexical scorer and a two-pass pipeline, so they show direction, not an exact gap. The other rows use the whole-meeting prompt and a meaning-level judge. Sources for earlier rows: `agenda-notes-upper-bound-20261206.md` (strong model, 9B), `agenda-notes-ami-4b-run-20261205.md` and `agenda-notes-ami-hygiene-run-20261206.md` (4B), and `agenda-notes-regiurn-14b-20261208.md` (14B, 27B; PR 707).
+| Model                        | Size on disk | Where run | Pipeline      | Decisions strict / lenient (of 28)  | Claims                              | Invented     | Verdict                              |
+| ---------------------------- | ------------ | --------- | ------------- | ----------------------------------- | ----------------------------------- | ------------ | ------------------------------------ |
+| Strong hosted model (anchor) | n/a          | hosted    | whole meeting | 18 / 21 to 23 (judge passes differ) | 48                                  | 0            | Near the bars                        |
+| Qwen3.5-27B IQ4_XS           | 15.8 GB      | Regiurn   | whole meeting | 15 / 19                             | 54                                  | 0            | Misses recall                        |
+| Qwen3-14B Q4_K_M             | about 9 GB   | Regiurn   | whole meeting | 12 / 15                             | 73                                  | 9 (12.3%)    | Fails both                           |
+| LFM2-2.6B-Transcript Q4_K_M  | 1.56 GB      | Regiurn   | whole meeting | 5 / 6                               | 35                                  | 6 (17%)      | Fails both                           |
+| Gemma 4 E4B QAT q4_0         | 5.15 GB      | Regiurn   | whole meeting | 3 / 3                               | 17                                  | 1 (6%)       | Fails both                           |
+| Qwen3-8B Q4_K_M              | 5.03 GB      | Regiurn   | whole meeting | not measured: no output parsed      | 0 parsed (75 salvageable, unjudged) | not measured | Output broken; understanding unknown |
+
+### B. Earlier runs with the lexical scorer (not comparable with table A)
+
+These used a two-pass pipeline and a lexical scorer. "Unsupported" is what the scorer could not match, not a measured invention rate. "Span coverage" counts kept decisions whose cited lines overlap an annotated decision; it is not semantic recall.
+
+| Run                                      | Where | Claims kept                            | Unsupported by scorer                         | Original-scorer recall | Span coverage | Meaning-level read                                                                      |
+| ---------------------------------------- | ----- | -------------------------------------- | --------------------------------------------- | ---------------------- | ------------- | --------------------------------------------------------------------------------------- |
+| Qwen3.5-4B Q4_K_M, first run             | W10   | 131                                    | 22 (16.8%, strict); 24 (18.3%, kind-agnostic) | 0/28                   | 10/28         | Independent spot check of the 10 span matches: 5 state the decision, 2 partly, 3 do not |
+| Qwen3.5-4B Q4_K_M, with hygiene filter   | W10   | 54                                     | 8 (14.8%, strict); 10 (18.5%, kind-agnostic)  | 0/28                   | 5/28          | Not done                                                                                |
+| Qwen3.5-9B Q4_K_M, two-pass with hygiene | Mac   | 17                                     | 29% (strict)                                  | 0/28                   | 2/28          | Not done                                                                                |
+| Qwen3.5-9B Q4_K_M, whole meeting         | Mac   | 12 (two meetings gave no usable reply) | not judged                                    | not judged             | not judged    | At most 12 of 28 even if all were right                                                 |
+
+Sources: `agenda-notes-upper-bound-20261206.md` (strong model, 9B), `agenda-notes-ami-4b-run-20261205.md` and `agenda-notes-ami-hygiene-run-20261206.md` (4B), and `agenda-notes-regiurn-14b-20261208.md` (14B, 27B; PR 707). The hygiene-run figures above are as reported in those notes; check them there before quoting.
 
 ## The 2026-12-08 bake-off in detail
 
