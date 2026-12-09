@@ -40,7 +40,15 @@ E. (Replaces a separate toggle, per owner) Fold into the existing Performance se
 - Summaries and auto-titles yield: they refuse to start during a recording and stop themselves if one begins (summary.ts lines 249, 314-323; auto-title.ts 139-142). Imports are refused with "Recording took priority" (imports.ts 143).
 - The final pass does NOT yield. Starting a recording never pauses, slows or aborts it (recording.ts only enqueues passes; nothing in final-pass.ts or live-feed.ts checks for a recording). The queue runs one meeting at a time at below-normal CPU priority, but with full GPU use and benchmark-chosen threads, while live whisper and capture start up beside it.
 - Risk: live text can fall behind and the PC can stutter; capture runs in its own process, so recordings should survive, but this is unmeasured.
-- Fix (add to slice 1/2): while a recording is active, the queue pauses between stages (or suspends the helper) or runs with a minimal thread/GPU budget, and resumes after Stop. Measurement step also tests this overlap once.
+- Fix: see "Preemption design" below (revised after independent review of 2e527a39).
+
+### Preemption design (recording always wins)
+
+- Capture is never delayed for a background worker. Pausing only between stages is not enough (a long transcription would keep competing), and suspending a helper keeps its RAM/VRAM, so neither is used.
+- Per-job cooperative deferral: each queued job gets its own AbortController linked to the queue-wide shutdown signal, with a distinct reason `deferred-for-recording`. When a recording starts, the current job's helper (whisper or sherpa) is killed. `process()` in `final-pass.ts` (around lines 509-590) must treat that reason as a deferral, not a failure: no transcription-failed status, no partial transcript or speaker data published, the job's work directory is cleaned of partials, the meeting stays `finalPassRunning`, progress reports `queued`, and the job is put back at the front of the queue.
+- The queue does not start any job while a recording is active; it resumes on Stop (and after the recording's own sealing finishes). Shutdown keeps its existing queue-wide abort. A bounded retry counter prevents a job from restarting forever; at the limit it waits for the next idle period instead of failing.
+- Cost of killing: partial work is lost and the pass restarts, which is acceptable because it only happens when the user starts a new recording; a later slice may add stage checkpoints if measurement shows long losses.
+- Tests required: recording starts during transcription; during diarization; between stages; repeated start/stop cycles; shutdown during a deferral; no partial publication and no leftover files; capture unaffected (timing of frames); a normal failure is still reported as a failure.
 
 ## Priority order when work competes (proposed)
 
@@ -52,13 +60,22 @@ E. (Replaces a separate toggle, per owner) Fold into the existing Performance se
 6. Model downloads and benchmarks (only when idle).
    While a recording is active, levels 4-6 wait or drop to a minimal budget. Without a recording, they run at the Performance level's budget.
 
-## Recommendation
+## Recommendation (revised)
 
-1. Measure first (Claude session on Regiurn, about 1 hour, read-only, installs nothing): owner's normal apps stay open; record what else was running; start only after the agenda-notes model test there has finished so the two do not collide. Watch CPU, GPU, VRAM, RAM (typeperf / nvidia-smi) through one final pass and one summary, and note fan noise by owner report.
-2. Slice 1 (about 300 lines, backend, no contract change): lower priority for llama-server; partial GPU offload, smaller batch/context; final-pass and sherpa thread caps; confirm models unload when jobs end.
-3. Slice 2 (about 400 lines): free-memory guard before starting a model; benchmark targets a quiet level, not the fastest.
-4. Slice 3 (about 300 lines, UI text only if no contract change): map the three Performance levels to budgets, make Balanced the quiet default, update the setting's help text (screenshots for owner). Pausing under system load (D) only if measurement shows contention remains.
+Keep the quieter Performance-preset approach; no new setting. Order slices around the measured contention (live transcription and the final pass on the CPU), not the unmeasured summary model.
+
+1. Slice 1: recording-priority preemption of the final pass (design above), with its tests. This changes no defaults.
+2. Slice 2: quiet Performance budgets: shorter live audio context and fewer final-pass threads (2 or 3) at the quiet default, mapped onto Fast / Balanced / Accurate; benchmark targets a quiet level, not the fastest. Behind the acceptance criteria below.
+3. Slice 3: free-memory guard before starting a model; summary llama-server priority, partial GPU offload and batch settings (unmeasured, lowest priority). A smaller summary context must never silently truncate the transcript input: if the input does not fit, chunk it or keep the current context.
+4. Slice 4: Performance help text and screenshots for the owner (UI text only, no contract change expected).
    Trade-off: background jobs take about 1.5-2.5x longer at the quiet default.
+
+## Acceptance and rollback criteria for changing any default
+
+- Comparable conditions: same public audio, same machine, Chrome open as in typical use, a 2-minute idle warm-up and a cool-down back to idle temperature between runs, runs in randomized order, at least 3 repeats per setting (the earlier numbers are single runs and the 2-thread run followed the 4-thread run by one minute).
+- Targets (proposed, owner may adjust): CPU peak below 90 C and average below 80 C; CPU fan at full speed less than 25% of the time; CPU package power average below 100 W; free RAM stays above 4 GB; live text delay under 3 s with no dropped audio; word error rate no worse than the current setting by more than 2 points on the same set; final-pass transcript identical in quality bars already used by the repo; recording integrity checks pass.
+- Known gap: 2 threads still averaged an 88% fan setting, and the shorter live window has no thermal measurement yet. Slice 2 must measure these on Regiurn (owner approval and a monitoring tool each time) before any default changes.
+- Stop and rollback: any target missed, any recording-integrity or accuracy regression, or a user-visible latency regression means the budget is rejected; the defaults stay as they are today and the previous values stay selectable. Because a default is only a mapping in Performance settings, rollback is a one-line mapping revert.
 
 ## Decisions made (owner, 2026-12-08)
 
