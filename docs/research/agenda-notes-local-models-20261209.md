@@ -83,6 +83,60 @@ Qwen3-8B was not judged because no meeting produced parseable claims.
 
 Small models are fast, but speed was never the limit. The earlier 4B run used 3,569 MiB of video memory on the W10 PC.
 
+## Why the small models did so badly
+
+Found by reading the saved replies and server logs from the bake-off; no model was run for this. Each cause is marked SHOWN (from saved files) or GUESS. Short answer: partly the models, and partly our one-pass test, which asks a small model to read up to about 20,000 tokens and write strict JSON with line citations, with no format enforcement, temperature 0 and no repetition penalty.
+
+### Ruled out (SHOWN)
+
+- **Context window.** The largest prompt was 20,750 tokens, plus the 3,000 token reply cap, inside the 32,768 window. Nothing was truncated. Trained contexts are 40,960 (Qwen3-8B), 131,072 (Gemma 4) and 128,000 (LFM2).
+- **Thinking mode.** None appears in the Qwen3-8B replies, and each model used its own chat template.
+- **Quantization.** No warning in the logs points to it. This is not proven either way.
+
+### Reply tokens per meeting (cap 3,000)
+
+| Model       | ES2006a | ES2002a | ES2006c | ES2002d |
+| ----------- | ------- | ------- | ------- | ------- |
+| Qwen3-8B    | 629     | 3,000   | 3,000   | 3,000   |
+| Gemma 4 E4B | 492     | 267     | 77      | 3,000   |
+| LFM2-2.6B   | 512     | 541     | 903     | 1,018   |
+| Qwen3-14B   | 500     | 424     | 472     | 1,578   |
+| Qwen3.5-27B | 441     | 507     | 1,001   | 941     |
+
+### Qwen3-8B (SHOWN)
+
+- ES2006a: 18 well-formed rows, but the closing bracket was missing, so the whole reply failed to parse.
+- The other three meetings looped, starting near token 1,015, 635 and 555. Rows against distinct claims: 101/37, 79/18, 83/18.
+- Citations degraded into a counter: on ES2006c, 77 of 79 rows cite lines past the end of the transcript.
+- 75 claims could be salvaged (18, 37, 2, 18 by meeting) but have not been judged, so 0 of 28 reflects broken output, not necessarily poor understanding.
+- Likely contributors (GUESS): greedy decoding with no repetition penalty and no schema enforcement.
+
+### Gemma 4 E4B
+
+- SHOWN: it extracts very little (10, 6 and 1 claims; 77 reply tokens on a 1,246-line meeting), and 12 of its 17 claims are not really decisions. Its citations are good.
+- GUESS: the last meeting looped until the cap. That reply was not saved.
+
+### LFM2-2.6B-Transcript
+
+- SHOWN: 17 of 35 claims cite lines 120 to 131, which is the example range written in our prompt (14B: 2 of 73; 27B and Gemma: none). All 14 claims on the longest meeting do this. 32 of 35 claims share almost no wording with the lines they cite.
+- SHOWN (model card): it is built for meeting summaries with its own prompt, transcript layout and temperature 0.3. The card mentions no JSON or line citations, and the test used none of its layout.
+- GUESS: the 17 rows the harness dropped on ES2006c were duplicates or bad line numbers; that reply was not saved.
+
+### Cheap fixes, not run
+
+Minutes are for all four meetings on one model; each scored variant also needs a judging pass.
+
+| #   | Fix                                                            | Cost                                  |
+| --- | -------------------------------------------------------------- | ------------------------------------- |
+| 0   | Judge the 75 salvaged Qwen3-8B claims (no model run)           | about 2 minutes plus one judging pass |
+| 1   | Force a JSON schema with a maximum row count; save raw replies | 0.5 to 3 minutes                      |
+| 2   | Remove the example line range from the prompt                  | same run as 1                         |
+| 3   | Temperature 0.3 with a mild repeat penalty                     | 0.5 to 3 minutes                      |
+| 4   | Split meetings into windows of about 200 lines                 | 1 to 5 minutes                        |
+| 5   | Use LFM2's own prompt layout                                   | about 1 minute plus some code         |
+
+Estimate (GUESS): fixes 1 to 4 would likely give usable output from the 8B and the Gemma, but not lift a model this small to the bar. The 14B shows a milder form of the same citation weakness, and the 27B remains the best local result. Recommendation: run fix 0 only, since it needs no model load and shows whether Qwen3-8B understands the task once its output is repaired; run fixes 1 to 4 only if the owner wants a final bounded try.
+
 ## Hardware and settings
 
 - **Regiurn:** RTX 3080 12 GB, 32 GB RAM, Windows. llama.cpp b12854 CUDA 12, `--fit off -ngl 99 -c 32768`, q8_0 key and value cache, one slot, `--cache-ram 0`, `--load-mode none` (Gemma's scored run used `--load-mode mmap`; with `none` its first load dropped free RAM to about 400 MiB and was stopped). Chrome and other apps were open, as in normal use, apart from the 27B run (Chrome and ChatGPT closed).
