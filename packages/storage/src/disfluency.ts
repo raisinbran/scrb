@@ -125,7 +125,10 @@ function plain(token: DisplayToken): FilteredToken {
 function continuesRun(last: FilteredToken, next: DisplayToken): boolean {
   const key = repeatKey(last);
   if (key === null || key !== repeatKey(next)) return false;
-  if (endsSentence(last.text)) return false;
+  // A hidden filler can end a sentence too ("I um. I agree"); the boundary must survive.
+  if (endsSentence(last.text) || last.hiddenAfter.some((hidden) => endsSentence(hidden.text))) {
+    return false;
+  }
   return next.startMs - last.endMs <= MAX_REPEAT_GAP_MS;
 }
 

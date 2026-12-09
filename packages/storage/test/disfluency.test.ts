@@ -150,6 +150,32 @@ describe('repeats', () => {
   });
 });
 
+describe('sentence boundaries through hidden fillers', () => {
+  it('does not collapse across a hidden sentence-ending filler', () => {
+    const r = applyDisfluencyFilter([seg('I um. I agree')], BOTH);
+    expect(shown(r)).toEqual(['I I agree']);
+    expect(r.counts).toEqual({ fillers: 1, repeats: 0 });
+  });
+
+  it('keeps the boundary with a closing quote and other terminators', () => {
+    for (const filler of ['um."', 'um?', 'um!)', 'um\u2026']) {
+      const r = applyDisfluencyFilter([seg(`I ${filler} I agree`)], BOTH);
+      expect(shown(r)).toEqual(['I I agree']);
+    }
+  });
+
+  it('still collapses when the hidden filler has no sentence end', () => {
+    expect(shown(applyDisfluencyFilter([seg('I um, I agree')], BOTH))).toEqual(['I agree']);
+  });
+
+  it('behaves the same with each switch alone', () => {
+    const only = (o: { fillers: boolean; repeats: boolean }) =>
+      shown(applyDisfluencyFilter([seg('I um. I agree')], o));
+    expect(only({ fillers: true, repeats: false })).toEqual(['I I agree']);
+    expect(only({ fillers: false, repeats: true })).toEqual(['I um. I agree']);
+  });
+});
+
 describe('edit preview data for collapsed runs', () => {
   it('lets the UI list every hidden word an edit across the run would cover', () => {
     const kept = applyDisfluencyFilter([seg('the um the the plan')], BOTH).segments[0]!.tokens[0]!;
