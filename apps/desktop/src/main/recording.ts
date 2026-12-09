@@ -269,6 +269,15 @@ export class RecordingController {
   }
 
   private async finish(meetingId: string, end: SessionEnd): Promise<void> {
+    try {
+      await this.finishRecording(meetingId, end);
+    } finally {
+      // Whatever went wrong while sealing, held final passes must not stay held.
+      this.finalPasses?.resumeAfterRecording();
+    }
+  }
+
+  private async finishRecording(meetingId: string, end: SessionEnd): Promise<void> {
     clearInterval(this.ticker);
     this.session = null;
     const live = this.live;
@@ -312,18 +321,29 @@ export class RecordingController {
       throw new ContractError({ code: 'conflict', message: 'A recording is already running.' });
     }
     this.starting = true;
-    this.micCheck.stop('recordingStarted');
+    // Capture is never delayed for a final pass: stop the one running and hold the rest. The hold
+    // belongs to a recording that exists. If Start fails in any way, including a failing cleanup,
+    // the `finally` releases it; a recording that began keeps it until its own Stop.
+    let began = false;
+    this.finalPasses?.pauseForRecording();
     try {
+      this.micCheck.stop('recordingStarted');
       await this.beforeCaptureStart();
-      return await this.begin(title);
+      const started = await this.begin(title);
+      began = true;
+      return started;
     } catch (failure) {
       this.session = null;
-      await this.live?.stop();
-      this.live = null;
-      this.update(IDLE);
+      try {
+        await this.live?.stop();
+      } finally {
+        this.live = null;
+        this.update(IDLE);
+      }
       throw failure;
     } finally {
       this.starting = false;
+      if (!began) this.finalPasses?.resumeAfterRecording();
     }
   };
 
