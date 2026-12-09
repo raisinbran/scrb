@@ -77,3 +77,40 @@ I hand-read a seeded random sample of 200 collapsed runs from the reference (the
 **What this says about the rule.** Stopping a run at a comma would protect about 46 legitimate repeats (estimated from 42 of 99 across 108) and leave about 62 real stammers visible, out of about 8,100 collapsible runs in the reference: 0.6% legitimate hides avoided against 0.8% stammers left. It is a small trade either way; the owner can choose it in slice 3. No rule change is made in this PR.
 
 **Remaining gap.** Only one meeting has model output. The model's filler and repeat rate, comma frequency and punctuation behavior on other meetings, and on the owner's real recordings, remain unmeasured.
+
+## Update 2: three meetings on the model side
+
+**Runs (all public AMI, the app's own whole-file speech stage, installed `whisper-cli.exe`, `ggml-large-v3-turbo-q5_0`, CPU, 2 threads, below-normal priority, no GPU, on Regiurn; no recording or Scribe processing at any start; the PC did not sleep; every run finished inside its cap):**
+
+| Meeting | Audio | Start to finish (PT, 2026-12-08/09) | Wall | Wall per audio second | Model words |
+| --- | --- | --- | --- | --- | --- |
+| IS1009a | 839 s | 23:30:03 to 23:38:38 | 514 s | 0.61 | 1,628 |
+| ES2004a | 1,049 s | 00:10:20 to 00:19:57 | 576 s | 0.55 | 2,049 |
+| TS3003a | 1,506 s | 00:19:58 to 00:30:29 | 631 s | 0.42 | 2,103 |
+
+All model words are treated as one speaker (no speaker splits), which can only over-count collapses. Still a small sample: 5,780 model words, about 96 minutes of audio, three meetings.
+
+**Combined model side against the AMI reference on the same three meetings:**
+
+| Measure | Model output | AMI reference |
+| --- | --- | --- |
+| Words | 5,780 | 7,118 |
+| Filler tokens on the list | 10 (1.7 per 1000 words) | 298 (41.9 per 1000) |
+| Collapsible repeat runs, each one hides one word | 5 (0.9 per 1000) | 22 (3.1 per 1000) |
+| Immediate repeats of any non-filler word | 14 | 55 |
+
+- The model keeps about 3% of the reference fillers (10 of 298) and about 23% of the collapsible repeats (5 of 22). Per meeting, fillers kept: 1 of 87 (ES2004a), 6 of 77 (IS1009a), 3 of 134 (TS3003a). The repeat rule would hide 0, 2 and 3 words in those meetings.
+- **Practical reading:** on the model's own output the filler switch would hide about 2 words per 1000 and the repeat switch about 1 per 1000, so about 3 per 1000 in total. The model already removes nearly all of what the switches target.
+
+**Collapses checked against the reference (all 5 hand-read, with the reference speakers' words beside each):**
+- 2 were real spoken stammers present in the reference.
+- 2 were duplicates the model produced that the reference does not have (the speaker said the word once); collapsing restored what was said.
+- 1 was a restart the speaker made with a broken-off fragment between the two copies, which the model did not transcribe; collapsing gives the clean version.
+- **0 of 5 were legitimate repeats.** (The 200-case reference sample above still stands: 1 legitimate in 200.)
+
+**The two tracked cases on all three model meetings (5,780 words):**
+- (a) Filler ending in a sentence mark between two copies of the same eligible word: **0 cases.** Reference, all 171 meetings: 1 case, collapse correct.
+- (b) Comma between two repeated eligible words: **0 cases.** Reference, all 171 meetings: 108 cases, 42 of 99 hand-read legitimate (about 42%).
+- Both stay rare or absent in the model's own output here; they would matter mainly if a later model or setting emits more punctuation or more stammers.
+
+**Conclusion for slice 3 (owner decision, no rule change here):** with the model emitting about 3 hideable words per 1000, the two switches change very little of a transcript from this pipeline. The reference counts show what the rule would do on text that keeps its disfluencies, and the rule behaves well there (1 legitimate hide in 200). Whether to ship the switches anyway, or wait for evidence on real meetings and other models, is the owner's call. Open items: the owner's own recordings (not read here), non-English or noisy audio, and any model or setting change that makes the transcript more verbatim.
