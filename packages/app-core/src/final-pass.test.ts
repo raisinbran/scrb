@@ -797,6 +797,38 @@ describe('final pass after Stop', () => {
       expect((await library.getMeeting(id)).status).toBe('ready');
     });
 
+    it('a recording starting during speaker work aborts the run signal and requeues', async () => {
+      const { id } = await sealedMeeting();
+      let calls = 0;
+      let seen: AbortSignal | undefined;
+      let release = (): void => undefined;
+      const started = new Promise<void>((resolve) => (release = resolve));
+      const run: RunFinalPass = async ({ signal, onProgress }) => {
+        calls += 1;
+        if (calls > 1) return TRANSCRIPT;
+        seen = signal;
+        onProgress?.({ phase: 'transcribing', fraction: 1 });
+        onProgress?.({ phase: 'diarizing', fraction: 0.4 });
+        release();
+        await new Promise<void>((_resolve, reject) =>
+          signal?.addEventListener('abort', () => reject(signal.reason)),
+        );
+        return TRANSCRIPT;
+      };
+      const queue = new FinalPassQueue(library, run);
+      queue.enqueue(id);
+      await started;
+      expect(seen?.aborted).toBe(false);
+      queue.pauseForRecording();
+      await vi.waitFor(() => expect(queue.currentProgress(id)?.stage).toBe('queued'));
+      expect(seen?.aborted).toBe(true);
+      expect((await library.getMeeting(id)).status).toBe('finalPassRunning');
+      queue.resumeAfterRecording();
+      await queue.idle();
+      expect(calls).toBe(2);
+      expect((await library.getMeeting(id)).status).toBe('ready');
+    });
+
     it('starts nothing while a recording is active, then runs the queue in order', async () => {
       const first = await sealedMeeting('First');
       const second = await sealedMeeting('Second');

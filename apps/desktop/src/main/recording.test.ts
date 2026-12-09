@@ -402,6 +402,35 @@ describe('Start while the previous recording is finishing', () => {
     expect(order).toEqual(['pause', 'enqueue', 'resume']);
   });
 
+  it('releases held final passes when Start fails and the live cleanup also fails', async () => {
+    const library = libraryStub();
+    const queue = {
+      enqueue: vi.fn(),
+      pauseForRecording: vi.fn(),
+      resumeAfterRecording: vi.fn(),
+    } as unknown as FinalPassQueue;
+    const controller = new RecordingController(
+      library as unknown as Library,
+      'capture-helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'whole-computer', micDeviceId: null }), save: vi.fn() },
+      queue,
+      undefined,
+      null,
+      vi.fn().mockRejectedValue(new Error('cleanup failed')),
+    );
+    (controller as unknown as { live: unknown }).live = {
+      stop: vi.fn().mockRejectedValue(new Error('live cleanup failed')),
+    };
+    await expect(controller.handlers.startRecording!({})).rejects.toThrow('live cleanup failed');
+    expect(queue.pauseForRecording).toHaveBeenCalledTimes(1);
+    expect(queue.resumeAfterRecording).toHaveBeenCalledTimes(1);
+    expect(controller.isBusy()).toBe(false);
+    expect(library.createMeeting).not.toHaveBeenCalled();
+    expect(fake.adapterArgs).toEqual([]);
+    await controller.shutdown();
+  });
+
   it('refuses Start after onEnded clears the session but before Stop finishes sealing', async () => {
     const library = libraryStub();
     const sealing = completion();
