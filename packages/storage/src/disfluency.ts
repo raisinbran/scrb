@@ -97,7 +97,8 @@ export function normalizeWord(text: string): string {
 }
 
 function endsSentence(text: string): boolean {
-  return /[.?!…]["')\]]*$/u.test(text.trim());
+  // Closers may be ASCII or typographic quotes and brackets (Unicode Pe and Pf).
+  return /[.?!\u2026][\p{Pe}\p{Pf}"']*$/u.test(text.trim());
 }
 
 function isFiller(token: DisplayToken): boolean {

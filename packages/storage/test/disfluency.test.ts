@@ -164,6 +164,17 @@ describe('sentence boundaries through hidden fillers', () => {
     }
   });
 
+  it('recognises typographic closing quotes and brackets', () => {
+    for (const filler of ['um.\u201D', 'um?\u2019', 'um!\u00BB', 'um.\u3009']) {
+      const r = applyDisfluencyFilter([seg(`I ${filler} I agree`)], BOTH);
+      expect(shown(r)).toEqual(['I I agree']);
+    }
+    // visible repeat: the kept token ends the sentence
+    expect(shown(applyDisfluencyFilter([seg('I.\u201D I agree')], BOTH))).toEqual([
+      'I.\u201D I agree',
+    ]);
+  });
+
   it('still collapses when the hidden filler has no sentence end', () => {
     expect(shown(applyDisfluencyFilter([seg('I um, I agree')], BOTH))).toEqual(['I agree']);
   });
