@@ -60,26 +60,35 @@ it('rejects a changed release asset that exceeds the original pin by one byte', 
     const response = new Response(`${body}!`, {
       headers: { 'content-length': String(bytes + 1) },
     });
-    await rejects(download(dir, async () => response, oldUrl), {
-      code: 'size',
-      message: 'Speaker embedding model exceeds its allowed download size.',
-    });
+    await rejects(
+      download(dir, async () => response, oldUrl),
+      {
+        code: 'size',
+        message: 'Speaker embedding model exceeds its allowed download size.',
+      },
+    );
     deepEqual(await readdir(dir), []);
   });
 });
 
 it('still rejects oversized streamed bytes without a content-length header', async () => {
   await withDownload(async (dir) => {
-    await rejects(download(dir, async () => new Response(`${body}!`)), { code: 'size' });
+    await rejects(
+      download(dir, async () => new Response(`${body}!`)),
+      { code: 'size' },
+    );
     deepEqual(await readdir(dir), []);
   });
 });
 
 it('still rejects different bytes of the exact pinned size', async () => {
   await withDownload(async (dir) => {
-    await rejects(download(dir, async () => new Response(`!${body.slice(1)}`)), {
-      code: 'checksum',
-    });
+    await rejects(
+      download(dir, async () => new Response(`!${body.slice(1)}`)),
+      {
+        code: 'checksum',
+      },
+    );
     deepEqual(await readdir(dir), []);
   });
 });
