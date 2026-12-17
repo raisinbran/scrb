@@ -109,10 +109,12 @@ Assert-Exit 'git rev-parse'
 if ($branch -ne 'main') {
     throw "The scrb folder is on branch '$branch'. Switch to main first (git switch main)."
 }
-$changes = & git -C $repo status --porcelain --untracked-files=no
+# Untracked files count too: packaging could pick one up while the record names main's commit.
+# Build output is listed in .gitignore, so it does not show here.
+$changes = & git -C $repo status --porcelain --untracked-files=all
 Assert-Exit 'git status'
 if ($changes) {
-    throw "The scrb folder has uncommitted changes, so the build would not match main:`n$($changes -join "`n")"
+    throw "The scrb folder has changes or untracked files, so the build might not match main. Commit, move or delete these first:`n$($changes -join "`n")"
 }
 if ($CheckOnly) {
     Write-Host ''

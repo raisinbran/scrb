@@ -8,7 +8,7 @@ From the scrb folder on Regiurn, in a normal (not administrator) window:
 scripts\build-win-installer.cmd
 ```
 
-The scrb folder must already be on `main` with no uncommitted changes, or the script stops. It then updates to the latest `main`, runs `npm ci`, builds both native helpers, stages the eight runtime tools, builds and checks the app and the per-user installer, and verifies the installer against its source commit. It never installs, launches or uploads anything. The installer, its candidate manifest, `PROVENANCE.json`, `DEPENDENCY-AUDIT.json` and a `build-record.json` with every hash land in a new folder under `%USERPROFILE%\Scribe installers`, and the window prints the installer's SHA-256.
+The scrb folder must already be on `main` with no uncommitted changes and no untracked files, or the script stops. It then updates to the latest `main`, runs `npm ci`, builds both native helpers, stages the eight runtime tools, builds and checks the app and the per-user installer, and verifies the installer against its source commit. It never installs, launches or uploads anything. The installer, its candidate manifest, `PROVENANCE.json`, `DEPENDENCY-AUDIT.json` and a `build-record.json` with every hash land in a new folder under `%USERPROFILE%\Scribe installers`, and the window prints the installer's SHA-256.
 
 The first run creates `%USERPROFILE%\scrb-win-build-tools.json` and stops. Fill in where Regiurn keeps the prebuilt whisper.cpp, sherpa-onnx and FFmpeg files, Node 22 and the Meson Python (each entry's help text says which). Later runs need nothing else. `scripts\build-win-installer.cmd -CheckOnly` checks that setup without building.
 

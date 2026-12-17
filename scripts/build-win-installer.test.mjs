@@ -16,7 +16,8 @@ const code = script
 describe('one-command Windows installer build', () => {
   it('builds only from a clean main fast-forwarded to origin/main', () => {
     expect(script).toContain("if ($branch -ne 'main')");
-    expect(script).toContain('status --porcelain --untracked-files=no');
+    expect(script).toContain('status --porcelain --untracked-files=all');
+    expect(script).not.toMatch(/--untracked-files=no/);
     expect(script).toContain('merge --ff-only origin/main');
     expect(script).toContain('if ($commit -ne $remote)');
   });
