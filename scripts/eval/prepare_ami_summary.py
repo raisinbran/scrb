@@ -60,11 +60,11 @@ def main():
     os.makedirs(out, exist_ok=True)
     for meeting in sys.argv[3:]:
         turns = build_turns(load_words(ann, meeting))
-        with open(os.path.join(out, f"{meeting}.transcript.txt"), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, f"{meeting}.transcript.txt"), "w", encoding="utf-8", newline="\n") as f:
             for t in turns:
                 minutes, seconds = divmod(int(t["start"]), 60)
                 f.write(f"[{minutes:02d}:{seconds:02d}] {t['speaker']}: {' '.join(t['text'])}\n")
-        with open(os.path.join(out, f"{meeting}.reference.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, f"{meeting}.reference.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(load_reference(ann, meeting), f, indent=2)
         print(meeting, len(turns), "turns")
 
