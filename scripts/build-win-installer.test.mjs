@@ -56,7 +56,7 @@ describe('one-command Windows installer build', () => {
   it('copies the installer outside the repo, rechecks each copy and removes only its own output', () => {
     expect(script).toContain("Join-Path $env:USERPROFILE 'Scribe installers'");
     expect(script).toContain('if ((Get-Sha $copy) -ne (Get-Sha $file))');
-    const removals = script.match(/Remove-Item[^\n]*/g) ?? [];
+    const removals = script.match(/Remove-Item[^\r\n]*/g) ?? [];
     expect(removals).toEqual([
       'Remove-Item -LiteralPath $stage -Recurse -Force',
       'Remove-Item -LiteralPath $built[0].FullName -Recurse -Force',
