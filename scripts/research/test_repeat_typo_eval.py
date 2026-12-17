@@ -21,29 +21,49 @@ assert forms == [["zor", "bex"]] and (wrong, unheard, total) == (1, 0, 2)
 assert rte.heard_forms(ref, "we met today and again".split(), ["zorbax"])[2] == 2  # unheard, no form
 
 
-def build(root, replacement):
-    for d in ("off", "terms", "pass/words", "pass/rt-on", "pass/rt-synth", "pass/fixes", "repeat"):
+REFS = {"ES1a": "we met Zorbax today", "ES1b": "call Zorbax again now",
+        "IS3a": "the Quillon is here", "IS3b": "ask the Quillon team"}
+BASES = {"ES1a": "we met zorbex today", "ES1b": "call zorbex again now",
+         "IS3a": "the kwillon is here", "IS3b": "ask the kwillon team"}
+TERMS = {"ES1a": "Zorbax", "IS3a": "Quillon"}
+
+
+def build(root, replacement, series=("ES1", "IS3"), real_mappings=1000, phrases=12, match_ms=0.1):
+    """Invented decodes, terms and arm outputs as the apply command writes them; the rt-on arm of every target
+    fixes its learned form to `replacement` (the term itself, or a wrong variant)."""
+    for d in ("off", "terms", "pass/words", "pass/rt-on", "pass/rt-foreign", "pass/rt-synth", "pass/fixes", "repeat"):
         os.makedirs(f"{root}/{d}")
     def dec(path, words):
         json.dump({"transcription": [{"text": " " + " ".join(words)}]}, open(path, "w"))
     def wds(path, words):
         json.dump({"transcription": [{"text": w} for w in words]}, open(path, "w"))
-    a_base, b_base = "we met zorbex today".split(), "call zorbex again now".split()
-    for m, base in (("ES1a", a_base), ("ES1b", b_base)):
-        dec(f"{root}/off/{m}.json", base); wds(f"{root}/pass/words/{m}.json", base)
-    json.dump({"terms": ["Zorbax"]}, open(f"{root}/terms/ES1a.json", "w"))
-    json.dump({"on": [{"meeting": "ES1a"}, {"meeting": "ES1b"}], "neg": []}, open(f"{root}/plan.json", "w"))
-    out = list(b_base); out[1] = replacement
-    wds(f"{root}/pass/rt-on/ES1b.json", out); wds(f"{root}/pass/rt-synth/ES1b.json", b_base)
-    json.dump([{"start": 1, "end": 2, "from": ["zorbex"], "replacement": replacement, "form": "zorbex"}], open(f"{root}/pass/fixes/rt-on-ES1b.json", "w"))
-    json.dump([], open(f"{root}/pass/fixes/rt-synth-ES1b.json", "w"))
-    json.dump({"rt-on:ES1b": {"forms": 1, "fixes": 1, "suggestions": 0, "buildMs": 0, "matchMs": 0.1},
-               "rt-synth:ES1b": {"forms": 1000, "fixes": 0, "suggestions": 0, "buildMs": 1, "matchMs": 0.2}}, open(f"{root}/repeat/timing.json", "w"))
+    def arm(kind, name, words, fixes, ms=match_ms, forms=1):
+        wds(f"{root}/pass/{kind}/{name}.json", words)
+        json.dump(fixes, open(f"{root}/pass/fixes/{kind}-{name}.json", "w"))
+        timing[f"{kind}:{name}"] = {"forms": forms, "fixes": len(fixes), "suggestions": 0, "buildMs": 0, "matchMs": ms}
+    timing = {"meta": {"phrases": phrases, "synthetic": {}}}
+    meetings = [m for m in sorted(BASES) if m[:3] in series]
+    for m in meetings:
+        dec(f"{root}/off/{m}.json", BASES[m].split()); wds(f"{root}/pass/words/{m}.json", BASES[m].split())
+        if m in TERMS:
+            json.dump({"terms": [TERMS[m]]}, open(f"{root}/terms/{m}.json", "w"))
+    json.dump({"on": [{"meeting": m} for m in meetings], "neg": []}, open(f"{root}/plan.json", "w"))
+    for m in (x for x in meetings if x not in TERMS):
+        base = BASES[m].split()
+        k = next(i for i, w in enumerate(base) if w in ("zorbex", "kwillon"))
+        out = list(base); out[k] = replacement if m == "ES1b" else TERMS[m[:3] + "a"]
+        arm("rt-on", m, out, [{"start": k, "end": k + 1, "from": [base[k]], "replacement": out[k], "form": base[k]}])
+        for other in series:
+            if other != m[:3]:
+                arm("rt-foreign", f"{m}__{other}", base, [])
+        if len(series) > 1:
+            arm("rt-synth", f"{m}__r0", base, [], forms=real_mappings)
+            timing["meta"]["synthetic"][m] = {"rounds": 1, "realMappings": real_mappings}
+    json.dump(timing, open(f"{root}/repeat/timing.json", "w"))
 
 
 def run(root, cmd):
-    refs = {"ES1a": "we met Zorbax today", "ES1b": "call Zorbax again now"}
-    sv.parse_ref = lambda ann, m: sv.norm_words(refs[m])
+    sv.parse_ref = lambda ann, m: sv.norm_words(REFS[m])
     a = types.SimpleNamespace(s2=root, ann="x", padding=None)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -51,24 +71,47 @@ def run(root, cmd):
     return buf.getvalue()
 
 
-with tempfile.TemporaryDirectory() as root:
-    build(root, "Zorbax")
-    run(root, "learn")
-    learned = json.load(open(f"{root}/repeat/learned.json"))
-    # Forms are learned from the earlier meeting only, and the target is the later one.
-    assert learned["series"]["ES1"]["sources"] == ["ES1a"] and learned["series"]["ES1"]["targets"] == ["ES1b"]
-    assert learned["series"]["ES1"]["terms"][0]["forms"] == ["zorbex"]
-    run(root, "score")
-    res = json.load(open(f"{root}/repeat/results.json"))
-    m = res["per_meeting"]["ES1b"]
-    assert res["verdict_zero_false_bar"] == "PASS" and m["good"] == 1 and m["false"] == 0 and m["recall"] == 1.0
-    assert m["wer_on"] < m["wer_off"] and m["exposure"] == 1
+def scored(**kw):
+    with tempfile.TemporaryDirectory() as root:
+        build(root, **kw)
+        run(root, "learn")
+        run(root, "score")
+        return json.load(open(f"{root}/repeat/learned.json")), json.load(open(f"{root}/repeat/results.json"))
 
+
+# Forms are learned from the earlier meeting only, and the target is the later one; full coverage passes.
+learned, res = scored(replacement="Zorbax")
+assert learned["series"]["ES1"]["sources"] == ["ES1a"] and learned["series"]["ES1"]["targets"] == ["ES1b"]
+assert learned["series"]["ES1"]["terms"][0]["forms"] == ["zorbex"]
+m = res["per_meeting"]["ES1b"]
+assert res["verdict"] == "PASS" and res["coverage_gaps"] == [], res
+assert m["good"] == 1 and m["false"] == 0 and m["recall"] == 1.0 and m["wer_on"] < m["wer_off"] and m["exposure"] == 1
+
+# A suffix variant is a false fix: FAIL, even though coverage is complete.
+_, res = scored(replacement="Zorbaxes")
+assert res["verdict"] == "FAIL" and res["bars"]["zero_false"] == "FAIL" and res["total"]["false"] == 1
+
+# One qualifying series: no foreign control and no large control, so never PASS.
+_, res = scored(replacement="Zorbax", series=("ES1",))
+assert res["verdict"] == "INCONCLUSIVE" and any("foreign" in g for g in res["coverage_gaps"]), res
+assert any("real mappings" in g for g in res["coverage_gaps"])
+
+# No series at all: zero targets is INCONCLUSIVE, not a vacuous PASS.
 with tempfile.TemporaryDirectory() as root:
-    build(root, "Zorbaxes")  # a suffix variant is a false fix and fails the bar
+    build(root, "Zorbax", series=())
     run(root, "learn")
     run(root, "score")
     res = json.load(open(f"{root}/repeat/results.json"))
-    assert res["verdict_zero_false_bar"] == "FAIL" and res["total"]["false"] == 1
+    assert res["verdict"] == "INCONCLUSIVE" and res["total"]["targets"] == 0, res
+
+# Too few real mappings after exclusions, or no phrase list: INCONCLUSIVE.
+_, res = scored(replacement="Zorbax", real_mappings=490)
+assert res["verdict"] == "INCONCLUSIVE" and res["total"]["min_real_mappings"] == 490
+_, res = scored(replacement="Zorbax", phrases=0)
+assert res["verdict"] == "INCONCLUSIVE" and any("phrase" in g for g in res["coverage_gaps"])
+
+# The 50 ms bar is its own bar: a slow match fails while the zero-false bar still passes.
+_, res = scored(replacement="Zorbax", match_ms=100)
+assert res["verdict"] == "FAIL" and res["bars"] == {"zero_false": "PASS", "wer_not_higher": "PASS", "under_50ms": "FAIL"}
 
 print("ok")

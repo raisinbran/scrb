@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { seeded, syntheticTerms } from './research/repeat_typo_apply.mts';
+import {
+  paddingTerms,
+  phraseGuard,
+  seeded,
+  syntheticControl,
+} from './research/repeat_typo_apply.mts';
 
 const learned = (padding = []) => ({
   series: {
@@ -34,17 +39,53 @@ describe('repeat-typo apply helpers', () => {
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
   });
 
-  it('builds the large control from other series with no form paired to its own term', () => {
-    const terms = syntheticTerms(learned(pad(1000)), 'A', 1);
-    const forms = terms.flatMap((t) => t.forms.map((f) => [f.text, t.term]));
-    expect(forms.length).toBeGreaterThanOrEqual(1000);
-    expect(forms.find(([f]) => f === 'zorbex')).toBeUndefined(); // the target series own forms are left out
-    expect(forms.find(([f]) => f === 'kwillon')?.[1]).not.toBe('Quillon');
-    expect(syntheticTerms(learned(pad(1000)), 'A', 1)).toEqual(terms); // seeded, so repeatable
+  it('builds the large control from real forms of other series, never paired with their own term', () => {
+    const { rounds, realMappings } = syntheticControl(learned(pad(1000)), 'A', 1, new Set(), 4);
+    const pairs = rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => [f.text, t.term])));
+    expect(realMappings).toBe(pairs.length);
+    // B's one form and C's one form can each pair only with the other's term: 2 real mappings in all.
+    expect(pairs.sort()).toEqual([
+      ['kwillon', 'Plinth'],
+      ['plinf', 'Quillon'],
+    ]);
+    expect(pairs.find(([f]) => f.startsWith('padform'))).toBeUndefined(); // padding never counts
+    expect(pairs.find(([f]) => f === 'zorbex')).toBeUndefined(); // the target series' own forms
+    expect(syntheticControl(learned(), 'A', 1, new Set(), 4)).toEqual({ rounds, realMappings });
   });
 
-  it('refuses a control that is too small to count', () => {
-    expect(() => syntheticTerms(learned([]), 'A', 1)).toThrow('E_SYNTHETIC_UNDER_MIN');
+  it('gives each form one term per round, so no round holds a conflicting form', () => {
+    const many = learned();
+    many.series.D = {
+      sources: ['D1'],
+      targets: ['D2'],
+      terms: [{ id: 'D:0', term: 'Vexil', forms: ['vexle'] }],
+    };
+    const { rounds, realMappings } = syntheticControl(many, 'A', 3, new Set(), 1000);
+    expect(realMappings).toBe(6); // three forms, each with the two other-series terms
+    for (const round of rounds) {
+      const forms = round.flatMap((t) => t.forms.map((f) => f.text));
+      expect(new Set(forms).size).toBe(forms.length);
+    }
+  });
+
+  it('counts mappings after the target exclusions and returns a shortfall for one series', () => {
+    const dropped = syntheticControl(learned(), 'A', 1, new Set(['plinth']), 1000);
+    expect(dropped.realMappings).toBe(1); // with Plinth excluded, only plinf -> Quillon remains
+    const one = { series: { A: learned().series.A }, padding: pad(1000) };
+    expect(syntheticControl(one, 'A', 1)).toEqual({ rounds: [], realMappings: 0 });
+  });
+
+  it('keeps padding as its own arm', () => {
+    const terms = paddingTerms(learned(pad(5)), 'A', 1);
+    expect(terms.flatMap((t) => t.forms.map((f) => f.text)).sort()).toEqual(pad(5).sort());
+    expect(terms.every((t) => t.term !== 'Zorbax')).toBe(true);
+  });
+
+  it('reads the everyday-phrase list and refuses an empty one', () => {
+    const isPhrase = phraseGuard('thank you\r\nsee you later\nsingle\n');
+    expect(isPhrase?.(['Thank', 'you'])).toBe(true);
+    expect(isPhrase?.(['see', 'you'])).toBe(false);
+    expect(phraseGuard('single\n\n')).toBeNull();
   });
 });
 
@@ -67,14 +108,11 @@ describe('repeat-typo apply command', () => {
       );
     writeFileSync(join(s2, 'repeat', 'learned.json'), JSON.stringify(learned(pad(1000))));
     const lexicon = join(s2, 'lexicon.txt');
+    const phrases = join(s2, 'phrases.txt');
     writeFileSync(lexicon, ['call', 'again', 'now', 'the', 'we'].join('\n'));
-    const small = spawnSync(
-      'node',
-      ['scripts/research/repeat_typo_apply.mts', '--s2', s2, '--lexicon', lexicon],
-      {
-        encoding: 'utf8',
-      },
-    );
+    writeFileSync(phrases, 'thank you\n');
+    const cmd = ['scripts/research/repeat_typo_apply.mts', '--s2', s2, '--lexicon', lexicon];
+    const small = spawnSync('node', [...cmd, '--phrases', phrases], { encoding: 'utf8' });
     // The tiny list is refused: the matcher fails closed rather than fixing against a bad lexicon.
     expect(small.status).toBe(3);
     expect(small.stderr).toContain('E_LEXICON_INVALID');
@@ -84,13 +122,13 @@ describe('repeat-typo apply command', () => {
       'now',
     ]);
     writeFileSync(lexicon, big.join('\n'));
-    execFileSync('node', [
-      'scripts/research/repeat_typo_apply.mts',
-      '--s2',
-      s2,
-      '--lexicon',
-      lexicon,
-    ]);
+    // No multiword phrase: the guard is incomplete, so nothing runs.
+    writeFileSync(phrases, 'single\n');
+    const noPhrases = spawnSync('node', [...cmd, '--phrases', phrases], { encoding: 'utf8' });
+    expect(noPhrases.status).toBe(3);
+    expect(noPhrases.stderr).toContain('E_PHRASES_INVALID');
+    writeFileSync(phrases, 'thank you\nsee you later\n');
+    execFileSync('node', [...cmd, '--phrases', phrases]);
     const out = JSON.parse(readFileSync(join(s2, 'pass', 'rt-on', 'A2.json'), 'utf8'));
     expect(out.transcription.map((w) => w.text)).toEqual(['call', 'Zorbax', 'again', 'now']);
     const fixes = JSON.parse(readFileSync(join(s2, 'pass', 'fixes', 'rt-on-A2.json'), 'utf8'));
@@ -101,5 +139,10 @@ describe('repeat-typo apply command', () => {
     ).toEqual([]);
     const timing = JSON.parse(readFileSync(join(s2, 'repeat', 'timing.json'), 'utf8'));
     expect(timing['rt-on:A2'].fixes).toBe(1);
+    // The guard inputs and the real size of the large control are recorded for the scorer.
+    expect(timing.meta.phrases).toBe(2);
+    expect(timing.meta.lexiconSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(timing.meta.synthetic.A2).toEqual({ rounds: 1, realMappings: 2 });
+    expect(timing['rt-pad:A2'].forms).toBe(1000);
   });
 });

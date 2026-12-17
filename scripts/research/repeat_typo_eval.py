@@ -5,11 +5,17 @@ learn: forms are learned ONLY from the earlier meetings of each series (what a u
   heard words where a term of that meeting was said but not heard right); later meetings of the series are the targets.
 score: judges every retained fix of the repeat_typo_apply.mts arms at its place in the real pass-on alignment
   (vocab_pass_score.classify_fixes) and reports exposure, forms, fixes, false fixes, recall, WER and timing apart.
-Bar: 0 false automatic fixes in every control and every target; WER not higher in any meeting."""
+Bars (each reported apart): 0 false automatic fixes in every control and every target; WER not higher in any
+  meeting; every arm matches in under 50 ms. Coverage: at least one target, a foreign-series control and a large
+  control of 1,000+ real form-to-term mappings (counted after the target's reference exclusions) for every target,
+  and a phrase list given to the guard. A failed bar is FAIL; otherwise short coverage is INCONCLUSIVE, never PASS."""
 import sys, os, json, argparse, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score_vocab_eval as sv
 import vocab_pass_score as vps
+
+MATCH_MS_BAR = 50
+MIN_REAL_MAPPINGS = 1000
 
 
 def series_of(meeting):
@@ -109,11 +115,26 @@ def judge_arm(a, ref, base, offs, kind, name):
     return t
 
 
+def verdict(tot, gaps):
+    """FAIL if any bar fails (a false fix is decisive whatever the coverage); else INCONCLUSIVE on any coverage gap."""
+    bars = {"zero_false": "PASS" if tot["false"] == 0 and tot["control_false"] == 0 else "FAIL",
+            "wer_not_higher": "PASS" if tot["wer_worse"] == 0 else "FAIL",
+            "under_50ms": "PASS" if tot["max_match_ms"] < MATCH_MS_BAR else "FAIL"}
+    if "FAIL" in bars.values():
+        return "FAIL", bars
+    return ("INCONCLUSIVE" if gaps else "PASS"), bars
+
+
 def score(a):
     learned = json.load(open(f"{a.s2}/repeat/learned.json"))
     timing = json.load(open(f"{a.s2}/repeat/timing.json"))
+    meta = timing.get("meta", {})
+    gaps = []
+    if not meta.get("phrases"):
+        gaps.append("no everyday-phrase list was given to the guard")
     per, tot = {}, dict(targets=0, exposure=0, forms=0, fixes=0, good=0, false=0, suggestions=0,
-                        recall_num=0, recall_den=0, control_fixes=0, control_false=0, wer_worse=0)
+                        recall_num=0, recall_den=0, control_fixes=0, control_false=0, wer_worse=0,
+                        max_match_ms=0, min_real_mappings=None)
     for s, info in learned["series"].items():
         for m in info["targets"]:
             ref = sv.parse_ref(a.ann, m)
@@ -125,26 +146,35 @@ def score(a):
                 den += wh + un
             num = on["good"]
             tm = timing[f"rt-on:{m}"]
-            controls = []
-            for other in learned["series"]:
-                if other != s:
-                    controls.append(("foreign", f"{m}__{other}"))
-            controls.append(("synth", m))
+            synth = meta.get("synthetic", {}).get(m, {"rounds": 0, "realMappings": 0})
+            controls = [("foreign", f"{m}__{other}") for other in learned["series"] if other != s]
+            if not controls:
+                gaps.append(f"{m}: no foreign-series control (needs a second series)")
+            controls += [("synth", f"{m}__r{k}") for k in range(synth["rounds"])]
+            if synth["realMappings"] < MIN_REAL_MAPPINGS:
+                gaps.append(f"{m}: large control has {synth['realMappings']} real mappings after exclusions, "
+                            f"under {MIN_REAL_MAPPINGS}")
+            if f"rt-pad:{m}" in timing:
+                controls.append(("pad", m))
             ctl = []
             for kind, name in controls:
                 arm = judge_arm(a, ref, base, offs, f"rt-{kind}", name)
                 arm["name"] = f"{kind}:{name}"
                 arm["suggestions"] = timing[f"rt-{kind}:{name}"]["suggestions"]
+                arm["match_ms"] = timing[f"rt-{kind}:{name}"]["matchMs"]
                 ctl.append(arm)
             wer_off, wer_on = on["errors_off"] / max(1, len(ref)), on["errors_arm"] / max(1, len(ref))
+            max_ms = max([tm["matchMs"]] + [c["match_ms"] for c in ctl])
             per[m] = {"series": s, "learned_forms": tm["forms"], "exposure": tm["fixes"] + tm["suggestions"],
                       "fixes": tm["fixes"], "good": on["good"], "noop": on["noop"], "false": on["false"],
                       "false_examples": on["examples"], "suggestions": tm["suggestions"],
                       "wrong_occurrences": den, "recall": (num / den) if den else None,
                       "wer_off": wer_off, "wer_on": wer_on, "ops_off": on["ops_off"], "ops_on": on["ops_arm"],
-                      "match_ms": tm["matchMs"], "build_ms": tm["buildMs"],
+                      "match_ms": tm["matchMs"], "max_match_ms": max_ms, "build_ms": tm["buildMs"],
+                      "real_mappings": synth["realMappings"],
                       "controls": [{"name": c["name"], "fixes": c["good"] + c["noop"] + c["false"], "false": c["false"],
-                                    "suggestions": c["suggestions"], "errors": [c["errors_off"], c["errors_arm"]]} for c in ctl]}
+                                    "suggestions": c["suggestions"], "match_ms": c["match_ms"],
+                                    "errors": [c["errors_off"], c["errors_arm"]]} for c in ctl]}
             t = tot
             t["targets"] += 1; t["exposure"] += per[m]["exposure"]; t["forms"] += tm["forms"]
             t["fixes"] += tm["fixes"]; t["good"] += on["good"]; t["false"] += on["false"]
@@ -152,14 +182,21 @@ def score(a):
             t["control_fixes"] += sum(c["good"] + c["noop"] + c["false"] for c in ctl)
             t["control_false"] += sum(c["false"] for c in ctl)
             t["wer_worse"] += 1 if wer_on > wer_off else 0
-    verdict = "PASS" if tot["false"] == 0 and tot["control_false"] == 0 and tot["wer_worse"] == 0 else "FAIL"
-    res = {"verdict_zero_false_bar": verdict, "total": tot, "per_meeting": per}
+            t["max_match_ms"] = max(t["max_match_ms"], max_ms)
+            prev = t["min_real_mappings"]
+            t["min_real_mappings"] = synth["realMappings"] if prev is None else min(prev, synth["realMappings"])
+    if tot["targets"] == 0:
+        gaps.append("no target meeting was scored (no series has learned forms and a later meeting)")
+    result, bars = verdict(tot, gaps)
+    res = {"verdict": result, "bars": bars, "coverage_gaps": gaps, "total": tot, "per_meeting": per}
     json.dump(res, open(f"{a.s2}/repeat/results.json", "w"), indent=1)
-    print(json.dumps({"verdict_zero_false_bar": verdict, "total": tot}, indent=1))
+    print(json.dumps({"verdict": result, "bars": bars, "coverage_gaps": gaps, "total": tot}, indent=1))
     for m, p in per.items():
         print(m, p["series"], f"forms {p['learned_forms']} exposure {p['exposure']} fixes {p['fixes']} good {p['good']} false {p['false']} "
               f"suggestions {p['suggestions']} recall {p['good']}/{p['wrong_occurrences']} wer {p['wer_off']*100:.2f}->{p['wer_on']*100:.2f} "
-              f"match {p['match_ms']} ms; controls fixes {sum(c['fixes'] for c in p['controls'])} false {sum(c['false'] for c in p['controls'])}")
+              f"match {p['match_ms']} ms (max {p['max_match_ms']} ms); real mappings {p['real_mappings']}; "
+              f"controls fixes {sum(c['fixes'] for c in p['controls'])} false {sum(c['false'] for c in p['controls'])}")
+    return result
 
 
 if __name__ == "__main__":
