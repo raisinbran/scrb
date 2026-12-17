@@ -1,0 +1,49 @@
+# Rules for independent PR reviews
+
+**Owner decision, 2026-12-17.** These rules apply to every independent review of a scrb PR, and to every session that tells the owner a PR's status. Brief a reviewer with "review PR #N under `agents/review-rules.md`". They add to the independent-review rule in [AGENTS.md](../AGENTS.md); they do not replace it.
+
+## 1. Verdict
+
+- A review's first words are exactly `APPROVED` or `REJECTED`, followed by the full head SHA it reviewed. No other wording is a verdict: "looks good" or "approved with notes" approves nothing.
+- Post it on the PR as a review with the `COMMENT` event (or, failing that, a PR comment). A verdict given only in chat, a report or a file is not a review. Read the posted text back after writing it.
+- Review only after the PR's checks have passed at that head. Green checks at an older head do not count.
+- `APPROVED` means no unresolved blocker at that head. Notes that do not block go after the verdict, under their own heading, and never turn into blockers later.
+
+## 2. Scope: review what the PR contains
+
+- Review the PR's own changes and what they affect: changed files, callers and tests of changed code, and the claims in its body. Approve when that content is correct and meets what the PR says it does.
+- Do not add scope to reach `APPROVED`. A missing feature, a wider plan requirement, a refactor or a style preference outside the PR is not a blocker. Name it as an optional note or a follow-up issue instead.
+- A defect the PR introduces elsewhere, for example a broken caller, is in scope.
+
+## 3. First pass is complete
+
+- Read the whole change before posting, and report every blocker you find in one review. Do not stop at the first one.
+- Each blocker gives the file and line, what goes wrong, and the smallest change that would fix it.
+- A later review of an unchanged head must not add new blockers unless it says why the earlier review missed them. Example: on #708 the second rejection came three days after the first, on the same commit `fa9b5149`, and added a new demand (an everyday-phrase guard) that the first review never raised.
+
+## 4. Re-review after a change
+
+- Check every earlier finding against the new head, and review the new commits and what they touch. Reuse the earlier review for code that did not change.
+- A finding stays open until the fix is checked. A new blocker found in unchanged code is labelled as missed earlier.
+
+## 5. The owner decides
+
+The owner may overrule any finding or mark it invalid, in a PR comment or in chat. An overruled finding no longer blocks `APPROVED`. A reviewer may note disagreement once, then follows the owner's decision.
+
+## 6. Update branch keeps an approval
+
+An `APPROVED` verdict carries to a newer head without a new review when all of these hold, checked live by whoever reports the PR as ready:
+
+1. Every commit added since the approved head is a merge of the PR's target branch into it (GitHub's Update branch), with no conflict resolved and nothing else changed.
+2. The PR still targets the same branch.
+3. The PR's own diff is unchanged: this command prints the same ID for the approved head and for the new head, with `<target>` the PR's base branch and `<sha>` each head in turn.
+   `git diff $(git merge-base origin/<target> <sha>) <sha> | git patch-id --stable`
+4. Every check that ran at the approved head has passed at the new head.
+
+Anything else (a new commit, a conflict resolution, a retarget or a failed check) needs a new review. The report that calls the PR ready names both heads and says that the approval carried over under this section.
+
+## 7. Reporting PR status to the owner
+
+- Before telling the owner a PR is merged, ready or waiting, check GitHub in that session: open or merged, draft or not, the latest verdict and the head it names, and CI at the current head. Never pass on an earlier report, a handoff or memory unchecked.
+- Call a PR ready only with a current `APPROVED` at its head (or carried by section 6), passing checks, not a draft and up to date with its target. Give the merge type and the branch deletion choice.
+- Anything not checked live is labelled "unverified" and is never listed as ready.
