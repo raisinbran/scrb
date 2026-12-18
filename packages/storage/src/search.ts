@@ -1,4 +1,5 @@
-import { resolveDisplay, type DisplayToken } from './corrections.ts';
+import type { DisplayToken } from './corrections.ts';
+import { resolveFilteredDisplay, type DisfluencyOptions } from './disfluency.ts';
 import type { TranscriptFile } from './formats/transcript.ts';
 
 const SNIPPET_TOKENS = 8;
@@ -28,11 +29,12 @@ interface IndexedToken {
   offset: number;
 }
 
-/** Finds a phrase in the transcript as displayed, across speaker and segment boundaries. */
+/** Finds a phrase in the transcript as displayed (hidden words are not searchable), across speaker and segment boundaries. */
 export function searchTranscript(
   transcript: TranscriptFile,
   query: string,
   limit: number,
+  hide?: DisfluencyOptions,
 ): { hits: TranscriptHit[]; total: number } {
   const needle = foldText(query);
   if (needle === '') return { hits: [], total: 0 };
@@ -40,7 +42,7 @@ export function searchTranscript(
   const tokens: IndexedToken[] = [];
   const parts: string[] = [];
   let offset = 0;
-  for (const segment of resolveDisplay(transcript)) {
+  for (const segment of resolveFilteredDisplay(transcript, hide)) {
     for (const token of segment.tokens) {
       const folded = foldText(token.text);
       if (folded === '') continue;

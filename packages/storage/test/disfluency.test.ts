@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { DisplaySegment, DisplayToken } from '../src/corrections.ts';
 import { activeSpeakers, resolveDisplay } from '../src/corrections.ts';
-import { applyDisfluencyFilter, countHideable } from '../src/disfluency.ts';
+import { applyDisfluencyFilter, countHideable, resolveFilteredDisplay } from '../src/disfluency.ts';
+import type { TranscriptFile } from '../src/formats/transcript.ts';
+import { searchTranscript } from '../src/search.ts';
+import { segment, speaker, transcript, words } from './helpers.ts';
 
 const BOTH = { fillers: true, repeats: true };
 
@@ -209,5 +212,54 @@ describe('layering', () => {
   it('leaves raw resolveDisplay and activeSpeakers consumers untouched', () => {
     expect(typeof resolveDisplay).toBe('function');
     expect(typeof activeSpeakers).toBe('function');
+  });
+});
+
+describe('commas and wired entry points', () => {
+  it('collapses across a comma with a hidden filler between', () => {
+    const r = applyDisfluencyFilter([seg('I, um, I think')], BOTH);
+    expect(shown(r)).toEqual(['I think']);
+  });
+
+  it('collapses a comma repeat when only repeats are on', () => {
+    const r = applyDisfluencyFilter([seg('we, we, we go')], { fillers: false, repeats: true });
+    expect(shown(r)).toEqual(['we go']);
+  });
+
+  it('keeps both words when a hidden filler ends the sentence (owner may revisit)', () => {
+    expect(shown(applyDisfluencyFilter([seg('I um. I agree')], BOTH))).toEqual(['I I agree']);
+  });
+});
+
+describe('resolveFilteredDisplay and searchTranscript', () => {
+  const build = (): TranscriptFile => {
+    const w = words('I I think um the budget is fine', 0);
+    return transcript([segment('s1', 'a', w)], [speaker('a')]);
+  };
+
+  it('equals resolveDisplay with both switches off or no options', () => {
+    const t = build();
+    expect(resolveFilteredDisplay(t)).toEqual(resolveDisplay(t));
+    expect(resolveFilteredDisplay(t, { fillers: false, repeats: false })).toEqual(
+      resolveDisplay(t),
+    );
+  });
+
+  it('hides words in the view and leaves the stored words alone', () => {
+    const t = build();
+    const before = JSON.stringify(t);
+    const text = resolveFilteredDisplay(t, BOTH)
+      .flatMap((s) => s.tokens.map((x) => x.text))
+      .join(' ');
+    expect(text).toBe('I think the budget is fine');
+    expect(JSON.stringify(t)).toBe(before);
+  });
+
+  it('does not find hidden words or phrases that span them, and finds them when off', () => {
+    const t = build();
+    expect(searchTranscript(t, 'um', 10, BOTH).total).toBe(0);
+    expect(searchTranscript(t, 'think the budget', 10, BOTH).total).toBe(1);
+    expect(searchTranscript(t, 'think the budget', 10).total).toBe(0);
+    expect(searchTranscript(t, 'um', 10).total).toBe(1);
   });
 });
