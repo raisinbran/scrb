@@ -20,6 +20,12 @@ forms, wrong, unheard, total = rte.heard_forms(ref, hyp, ["zorbax"])
 assert forms == [["zor", "bex"]] and (wrong, unheard, total) == (1, 0, 2)
 assert rte.heard_forms(ref, "we met today and again".split(), ["zorbax"])[2] == 2  # unheard, no form
 
+# Every real mismatch counts for the large control, not only mishearings of named terms (plan 5A iii).
+mm = rte.mismatch_forms("we met in the room today".split(), "we met on a room today".split())
+assert mm == {"on a"}, mm
+assert rte.mismatch_forms("a b c".split(), "a b c".split()) == set()
+assert rte.mismatch_forms("a b c d e f g".split(), "a x y z w v u g".split()) == set()  # a 6-word run is too long
+
 
 REFS = {"ES1a": "we met Zorbax today", "ES1b": "call Zorbax again now",
         "IS3a": "the Quillon is here", "IS3b": "ask the Quillon team"}
@@ -113,5 +119,21 @@ assert res["verdict"] == "INCONCLUSIVE" and any("phrase" in g for g in res["cove
 # The 50 ms bar is its own bar: a slow match fails while the zero-false bar still passes.
 _, res = scored(replacement="Zorbax", match_ms=100)
 assert res["verdict"] == "FAIL" and res["bars"] == {"zero_false": "PASS", "wer_not_higher": "PASS", "under_50ms": "FAIL"}
+
+# A source series with real mismatches but no named-term form is kept apart (never a target) so it still feeds the
+# large control of the other series (plan 5A iii).
+with tempfile.TemporaryDirectory() as root:
+    build(root, "Zorbax")
+    REFS.update({"XS9a": "we met in the room", "XS9b": "we met in the room"})
+    BASES.update({"XS9a": "we met on a room", "XS9b": "we met in the room"})
+    for m in ("XS9a", "XS9b"):
+        json.dump({"transcription": [{"text": " " + BASES[m]}]}, open(f"{root}/off/{m}.json", "w"))
+        json.dump({"transcription": [{"text": w} for w in BASES[m].split()]}, open(f"{root}/pass/words/{m}.json", "w"))
+    json.dump({"terms": []}, open(f"{root}/terms/XS9a.json", "w"))
+    plan = json.load(open(f"{root}/plan.json")); plan["on"] += [{"meeting": "XS9a"}, {"meeting": "XS9b"}]
+    json.dump(plan, open(f"{root}/plan.json", "w"))
+    run(root, "learn")
+    lj = json.load(open(f"{root}/repeat/learned.json"))
+    assert "XS9" not in lj["series"] and lj["mismatchOnly"] == {"XS9": ["on a"]}, lj
 
 print("ok")

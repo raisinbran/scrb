@@ -75,6 +75,31 @@ describe('repeat-typo apply helpers', () => {
     expect(syntheticControl(one, 'A', 1)).toEqual({ rounds: [], realMappings: 0 });
   });
 
+  it('counts every real mismatch of the other series, paired with any term', () => {
+    const wide = learned();
+    wide.series.B.mismatches = ['of the', 'plinf', 'in a'];
+    const { rounds, realMappings } = syntheticControl(wide, 'A', 1, new Set(), 4);
+    const pairs = rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => [f.text, t.term])));
+    // 'plinf' is already a named form of B, so it stays tied to B's term; the two new forms are free.
+    expect(pairs.filter(([f]) => f === 'plinf').every(([, term]) => term !== 'Plinth')).toBe(true);
+    expect(pairs.filter(([f]) => f === 'of the').length).toBeGreaterThan(0);
+    expect(realMappings).toBeGreaterThanOrEqual(4);
+    expect(pairs.find(([f]) => f.startsWith('padform'))).toBeUndefined();
+  });
+
+  it('counts mismatches of a series that has no named-term form, and never scores it as a target', () => {
+    const wide = { ...learned(), mismatchOnly: { Z: ['on a', 'plinf'] } };
+    const { rounds, realMappings } = syntheticControl(wide, 'A', 1, new Set(), 4);
+    const forms = rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => f.text)));
+    expect(forms).toContain('on a');
+    expect(realMappings).toBeGreaterThanOrEqual(4);
+    // Its own series is skipped, like any other.
+    const own = syntheticControl(wide, 'Z', 1, new Set(), 4);
+    expect(own.rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => f.text)))).not.toContain(
+      'on a',
+    );
+  });
+
   it('keeps padding as its own arm', () => {
     const terms = paddingTerms(learned(pad(5)), 'A', 1);
     expect(terms.flatMap((t) => t.forms.map((f) => f.text)).sort()).toEqual(pad(5).sort());
