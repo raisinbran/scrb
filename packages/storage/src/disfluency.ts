@@ -127,10 +127,9 @@ function plain(token: DisplayToken): FilteredToken {
 function continuesRun(last: FilteredToken, next: DisplayToken): boolean {
   const key = repeatKey(last);
   if (key === null || key !== repeatKey(next)) return false;
-  // A hidden filler can end a sentence too ("I um. I agree"); the boundary must survive.
-  if (endsSentence(last.text) || last.hiddenAfter.some((hidden) => endsSentence(hidden.text))) {
-    return false;
-  }
+  // Only a visible sentence end blocks a run. A hidden filler that ends a sentence
+  // ("I um. I agree") does not: owner decision 2026-12-18, the stammer still collapses.
+  if (endsSentence(last.text)) return false;
   return next.startMs - last.endMs <= MAX_REPEAT_GAP_MS;
 }
 

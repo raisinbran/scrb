@@ -154,23 +154,23 @@ describe('repeats', () => {
 });
 
 describe('sentence boundaries through hidden fillers', () => {
-  it('does not collapse across a hidden sentence-ending filler', () => {
+  it('collapses across a hidden sentence-ending filler', () => {
     const r = applyDisfluencyFilter([seg('I um. I agree')], BOTH);
-    expect(shown(r)).toEqual(['I I agree']);
-    expect(r.counts).toEqual({ fillers: 1, repeats: 0 });
+    expect(shown(r)).toEqual(['I agree']);
+    expect(r.counts).toEqual({ fillers: 1, repeats: 1 });
   });
 
-  it('keeps the boundary with a closing quote and other terminators', () => {
+  it('collapses with a closing quote and other terminators on the hidden filler', () => {
     for (const filler of ['um."', 'um?', 'um!)', 'um\u2026']) {
       const r = applyDisfluencyFilter([seg(`I ${filler} I agree`)], BOTH);
-      expect(shown(r)).toEqual(['I I agree']);
+      expect(shown(r)).toEqual(['I agree']);
     }
   });
 
   it('recognises typographic closing quotes and brackets', () => {
     for (const filler of ['um.\u201D', 'um?\u2019', 'um!\u00BB', 'um.\u3009']) {
       const r = applyDisfluencyFilter([seg(`I ${filler} I agree`)], BOTH);
-      expect(shown(r)).toEqual(['I I agree']);
+      expect(shown(r)).toEqual(['I agree']);
     }
     // visible repeat: the kept token ends the sentence
     expect(shown(applyDisfluencyFilter([seg('I.\u201D I agree')], BOTH))).toEqual([
@@ -226,8 +226,8 @@ describe('commas and wired entry points', () => {
     expect(shown(r)).toEqual(['we go']);
   });
 
-  it('keeps both words when a hidden filler ends the sentence (owner may revisit)', () => {
-    expect(shown(applyDisfluencyFilter([seg('I um. I agree')], BOTH))).toEqual(['I I agree']);
+  it('collapses when a hidden filler ends the sentence (owner decision 2026-12-18)', () => {
+    expect(shown(applyDisfluencyFilter([seg('I um. I agree')], BOTH))).toEqual(['I agree']);
   });
 });
 
