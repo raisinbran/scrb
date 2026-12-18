@@ -30,24 +30,24 @@ first name when the title changes.
 
 ```ts
 const library = await Library.open({ root });
-library.openReport; // what the repair on open found; show or log it
-library.replacedCorruptIndex; // non-null: settings, vocabulary and profiles started empty
+library.openReport;             // what the repair on open found; show or log it
+library.replacedCorruptIndex;   // non-null: settings, vocabulary and profiles started empty
 ```
 
-| Area        | Calls                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Meetings    | `createMeeting`, `getMeeting`, `listMeetings`, `updateMeeting`, `meetingPaths`, `reconcile`                              |
-| Import      | `createMeeting({ source: 'imported', status: 'importing' })`, then `updateMeeting` to `ready`, or `discardImport`        |
-| Model text  | `appendSegments`, `replaceLiveSegments`, `applyFinalPass`, `readTranscript`, `saveTranscript(id, doc, expectedRevision)` |
-| User edits  | `applyCorrection`, `revertCorrection`, `renameSpeaker`, `mergeSpeakers`, `reassignSpeaker`, `undo`, `redo`               |
-| Display     | `resolveDisplay(transcript)`, the only way to get shown text; `activeSpeakers`, `frozenWordIds`                          |
-| Summary     | `readSummary`, `saveGeneratedSummary`, `updateSummary`                                                                   |
-| Search      | `search(query, { fromDate, toDate, hitsPerMeeting, signal })`                                                            |
-| Delete      | `deleteMeeting`, `deleteAudio`; both return `{ ok, remaining }`                                                          |
-| Auto-delete | `previewAutoDelete`, `runAutoDelete`, `startAutoDeleteSchedule`                                                          |
-| Stores      | `library.settings`, `library.vocabulary`, `library.voiceProfiles`                                                        |
-| Logs        | `library.logger.log(level, event, fields)`, `errorFields(error)`                                                         |
-| Location    | `readLibraryLocation`, `writeLibraryLocation`                                                                            |
+| Area | Calls |
+| --- | --- |
+| Meetings | `createMeeting`, `getMeeting`, `listMeetings`, `updateMeeting`, `meetingPaths`, `reconcile` |
+| Import | `createMeeting({ source: 'imported', status: 'importing' })`, then `updateMeeting` to `ready`, or `discardImport` |
+| Model text | `appendSegments`, `replaceLiveSegments`, `applyFinalPass`, `readTranscript`, `saveTranscript(id, doc, expectedRevision)` |
+| User edits | `applyCorrection`, `revertCorrection`, `renameSpeaker`, `mergeSpeakers`, `reassignSpeaker`, `undo`, `redo` |
+| Display | `resolveDisplay(transcript)`, the only way to get shown text; `activeSpeakers`, `frozenWordIds` |
+| Summary | `readSummary`, `saveGeneratedSummary`, `updateSummary` |
+| Search | `search(query, { fromDate, toDate, hitsPerMeeting, signal })` |
+| Delete | `deleteMeeting`, `deleteAudio`; both return `{ ok, remaining }` |
+| Auto-delete | `previewAutoDelete`, `runAutoDelete`, `startAutoDeleteSchedule` |
+| Stores | `library.settings`, `library.vocabulary`, `library.voiceProfiles` |
+| Logs | `library.logger.log(level, event, fields)`, `errorFields(error)` |
+| Location | `readLibraryLocation`, `writeLibraryLocation` |
 
 Workers must not write `transcript.json` themselves. Every change goes through `Library`, which
 runs one write per meeting at a time and re-reads the file first, so a long final pass cannot
@@ -97,12 +97,12 @@ and code only, as OS messages hold paths and paths hold titles. Files older than
 
 Chosen over `better-sqlite3`, recorded 2026-10-30.
 
-|                   | `node:sqlite`                                                       | `better-sqlite3`                                                |
-| ----------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Install           | Part of the runtime                                                 | Native addon, rebuilt for each Electron ABI on each OS          |
-| Electron upgrades | Nothing to do                                                       | Rebuild or matching prebuild, a release risk for a solo project |
-| Tested here       | Ran this package inside Electron 45.1.0 (Node 24.22, SQLite 3.53.4) | Not tried                                                       |
-| Stability         | Young API; prints an experimental warning on Node 22                | Mature                                                          |
+| | `node:sqlite` | `better-sqlite3` |
+| --- | --- | --- |
+| Install | Part of the runtime | Native addon, rebuilt for each Electron ABI on each OS |
+| Electron upgrades | Nothing to do | Rebuild or matching prebuild, a release risk for a solo project |
+| Tested here | Ran this package inside Electron 45.1.0 (Node 24.22, SQLite 3.53.4) | Not tried |
+| Stability | Young API; prints an experimental warning on Node 22 | Mature |
 
 The app needs a small synchronous index with no extensions, and one installer that builds on two
 platforms with no native toolchain step decides it. The cost is an API that may still change, so
