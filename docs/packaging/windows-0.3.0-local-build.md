@@ -1,5 +1,7 @@
 # Windows 0.3.0 local installer build
 
+> For the current step-by-step build and install guide, see [docs/build/windows.md](../build/windows.md).
+
 ## One command (Regiurn)
 
 From the scrb folder on Regiurn, in a normal (not administrator) window:
