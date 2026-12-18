@@ -1290,3 +1290,32 @@ div.editHint button {
   display: inline-block;
   line-height: 1;
 }
+
+/* The count sits on the corner of the Hide words icon so the toolbar stays one icon wide. */
+.hideWords {
+  position: relative;
+  display: inline-flex;
+}
+
+.hideWordsBadge,
+.hideWordsBadgeOn {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.hideWordsBadgeOn {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}

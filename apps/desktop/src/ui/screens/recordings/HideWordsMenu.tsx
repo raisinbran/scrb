@@ -26,30 +26,34 @@ export function HideWordsMenu({ hide, hidden = NONE, hideable = NONE, onChange }
       ? `${hideableTotal} ${plural(hideableTotal, 'word', 'words')} can be hidden`
       : 'Hide filler words such as um, and repeated words';
   return (
-    <MenuButton
-      label="Hide words"
-      tip={tip}
-      className={`${styles.button}`}
-      menuWidth={300}
-      items={[
-        {
-          label: `Hide filler words (${hideable.fillers}): ${hide.fillers ? 'on' : 'off'}`,
-          checked: hide.fillers,
-          onSelect: () => onChange({ ...hide, fillers: !hide.fillers }),
-        },
-        {
-          label: `Hide repeated words (${hideable.repeats}): ${hide.repeats ? 'on' : 'off'}`,
-          checked: hide.repeats,
-          onSelect: () => onChange({ ...hide, repeats: !hide.repeats }),
-        },
-      ]}
-    >
-      Hide words
+    <span className={styles.hideWords}>
+      <MenuButton
+        label="Hide words"
+        tip={tip}
+        icon="hideWords"
+        menuWidth={300}
+        items={[
+          {
+            label: `Hide filler words (${hideable.fillers}): ${hide.fillers ? 'on' : 'off'}`,
+            checked: hide.fillers,
+            onSelect: () => onChange({ ...hide, fillers: !hide.fillers }),
+          },
+          {
+            label: `Hide repeated words (${hideable.repeats}): ${hide.repeats ? 'on' : 'off'}`,
+            checked: hide.repeats,
+            onSelect: () => onChange({ ...hide, repeats: !hide.repeats }),
+          },
+        ]}
+      />
       {count > 0 && (
-        <span className={anyOn ? styles.badgeStrong : styles.badge} data-testid="hide-words-count">
-          {count}
+        <span
+          className={anyOn ? styles.hideWordsBadgeOn : styles.hideWordsBadge}
+          data-testid="hide-words-count"
+          aria-hidden="true"
+        >
+          {count > 999 ? '999+' : count}
         </span>
       )}
-    </MenuButton>
+    </span>
   );
 }
