@@ -91,7 +91,8 @@ describe('exact-form matcher', () => {
     );
     // "usa" is not the learned "u.s.a", and "cafe" is not the learned "café".
     expect(findExactFixes(say('we say usa and cafe'), index).fixes).toEqual([]);
-    expect(ids(findExactFixes(say('we say u.s.a and café'), index))).toEqual(['u', 'c']);
+    // A dotted abbreviation is never auto-replaced; the accented form still is.
+    expect(ids(findExactFixes(say('we say u.s.a and café'), index))).toEqual(['c']);
   });
 
   it('sends a real-word form to suggestions, never an automatic fix', () => {
@@ -249,8 +250,65 @@ describe('exact-form matcher', () => {
     const guard = createLexiconGuard(['e.g.', '3d', 'plan'], { minWords: 1 })!;
     expect(guard.isWord('e.g.')).toBe(true);
     expect(guard.isWord('3D')).toBe(true);
-    expect(guard.isWord('u.s.a')).toBe(false);
-    expect(guard.isWord('q9x')).toBe(false);
+    expect(guard.isWord('u.s.a')).toBe(true);
+    expect(guard.isWord('q9x')).toBe(true);
+  });
+
+  describe('word guard classes that are never auto-replaced', () => {
+    const g = createLexiconGuard(['white', 'board', 'plan', 'quokka', 'syzygy', 'keys'], {
+      minWords: 1,
+    })!;
+
+    it('treats acronyms as words, using the original casing', () => {
+      expect(g.isWord('DVD')).toBe(true);
+      expect(g.isWord('RSI')).toBe(true);
+      expect(g.isWord('HIPAA')).toBe(true);
+      for (const t of ['DVDs', 'RSIs', "RSI's", 'DVD\u2019s', 'DVDs.'])
+        expect(g.isWord(t, true)).toBe(true);
+      expect(g.isWord('Dvds')).toBe(false);
+      expect(g.isWord('Zorbex')).toBe(false); // not an acronym, not a word: still eligible
+    });
+
+    it('treats digits, contractions and dotted abbreviations as words', () => {
+      for (const t of ['q9x', '3rd', "don't", "we're", "y'all", 'u.s.a'])
+        expect(g.isWord(t)).toBe(true);
+    });
+
+    it('treats interjections as words', () => {
+      for (const t of ['hmm', 'Hmm', 'mm', 'mhm', 'uh', 'um', 'umm', 'erm', 'ah', 'uh-huh', 'hm'])
+        expect(g.isWord(t)).toBe(true);
+    });
+
+    it('treats a compound of two listed words as a word, and inflections of them', () => {
+      expect(g.isWord('whiteboard')).toBe(true);
+      expect(g.isWord('whiteboards')).toBe(true);
+      expect(g.isWord('planboard')).toBe(true);
+    });
+
+    it('treats short unlisted tokens as words, lower case too', () => {
+      expect(g.isWord('dvd', true)).toBe(true);
+      expect(g.isWord('rsi', true)).toBe(true);
+      expect(g.isWord('kee')).toBe(false); // one piece of a multiword form stays eligible
+    });
+
+    it('still lets a longer unlisted token through as a candidate', () => {
+      expect(g.isWord('zorbex')).toBe(false);
+      expect(g.isWord('keystonee')).toBe(false);
+    });
+
+    it('blocks a learned form made only of these classes', () => {
+      const idx = buildExactIndex(
+        [
+          term('d', 'Digital Video Disc', [{ text: 'DVD' }]),
+          term('r', 'Repetitive Strain Injury', [{ text: 'rsi' }]),
+          term('w', 'White Board', [{ text: 'whiteboard' }]),
+          term('h', 'Hammond', [{ text: 'Hmm' }]),
+        ],
+        g,
+      );
+      const r = findExactFixes(say('we met a dvd rsi whiteboard hmm'), idx);
+      expect(r.fixes).toEqual([]);
+    });
   });
 
   it('merges aliases of one form so order does not matter', () => {
