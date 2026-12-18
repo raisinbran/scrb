@@ -61,6 +61,14 @@ describe('settings handlers', () => {
     expect(settings.voiceProfiles).toBe(true);
   });
 
+  it('defaults both hiding switches to off and rejects non-boolean values', () => {
+    const settings = createSettingsHandlers(memoryStore(), '/lib').getSettings();
+    expect(settings.hideFillerWords).toBe(false);
+    expect(settings.hideRepeatedWords).toBe(false);
+    expect(isValidRequest('updateSettings', { hideFillerWords: true })).toBe(true);
+    expect(isValidRequest('updateSettings', { hideRepeatedWords: 'yes' })).toBe(false);
+  });
+
   it('rejects a non-boolean voiceProfiles patch', () => {
     expect(isValidRequest('updateSettings', { voiceProfiles: 'on' })).toBe(false);
   });

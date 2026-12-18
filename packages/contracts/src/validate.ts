@@ -230,6 +230,8 @@ const settingsPatch = shape(
     theme: oneOf('light', 'dark', 'system'),
     transcriptFontPx: int(8, 72),
     voiceProfiles: flag,
+    hideFillerWords: flag,
+    hideRepeatedWords: flag,
   },
 );
 
@@ -237,14 +239,17 @@ const exportRequest = shape({
   meetingId: id,
   content: oneOf('transcript', 'summary', 'both'),
   format: oneOf('docx', 'pdf', 'vtt'),
-  transcript: shape({
-    title: flag,
-    date: flag,
-    duration: flag,
-    speakerNames: flag,
-    timestamps: flag,
-    showCorrections: flag,
-  }),
+  transcript: shape(
+    {
+      title: flag,
+      date: flag,
+      duration: flag,
+      speakerNames: flag,
+      timestamps: flag,
+      showCorrections: flag,
+    },
+    { hideFillerWords: flag, hideRepeatedWords: flag },
+  ),
   summary: shape({
     length: oneOf('brief', 'full'),
     openQuestions: flag,

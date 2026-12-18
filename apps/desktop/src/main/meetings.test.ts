@@ -858,6 +858,8 @@ describe('createMeetingHandlers', () => {
       totalWords: 0,
       segments: [],
       speakers: [],
+      hiddenCounts: { fillers: 0, repeats: 0 },
+      hideableCounts: { fillers: 0, repeats: 0 },
     });
     expect(await dispatchCall(handlers, 'getSummary', { meetingId })).toMatchObject({
       ok: true,
@@ -867,6 +869,74 @@ describe('createMeetingHandlers', () => {
         narrative: { brief: null, full: null },
         actionItems: [],
       },
+    });
+  });
+
+  describe('hiding filler and repeated words', () => {
+    const texts = ['we', 'we', 'um', 'agree', 'um', 'go'];
+    const setup = async (hide: { fillers: boolean; repeats: boolean }) => {
+      const meeting = await recorded('Invented hiding', '2026-12-18T10:00:00.000Z');
+      await library.appendSegments(meeting.id, [
+        {
+          id: 's1',
+          track: 'meeting',
+          speakerId: 'person',
+          pass: 'final',
+          words: texts.map((text, i) => ({
+            id: `w${i}`,
+            text,
+            startMs: i * 400,
+            endMs: i * 400 + 300,
+          })),
+        },
+      ]);
+      handlers = createMeetingHandlers(
+        library,
+        undefined,
+        undefined,
+        null,
+        () => false,
+        () => hide,
+      );
+      return meeting.id;
+    };
+    const page = async (meetingId: string) =>
+      (await value('getTranscript', { meetingId, offset: 0, limit: 10 })) as {
+        segments: { words: { id: string; text: string; startMs: number }[] }[];
+        hiddenCounts: unknown;
+        hideableCounts: unknown;
+        totalWords: number;
+      };
+
+    it('shows every word, with counts, while both switches are off', async () => {
+      const id = await setup({ fillers: false, repeats: false });
+      const result = await page(id);
+      expect(result.segments[0]?.words.map((w) => w.text)).toEqual(texts);
+      expect(result.hiddenCounts).toEqual({ fillers: 0, repeats: 0 });
+      expect(result.hideableCounts).toEqual({ fillers: 2, repeats: 1 });
+    });
+
+    it('hides words and widens the kept word to the whole stammer', async () => {
+      const id = await setup({ fillers: true, repeats: true });
+      const result = await page(id);
+      expect(result.segments[0]?.words.map((w) => w.text)).toEqual(['we', 'agree', 'go']);
+      expect(result.segments[0]?.words[0]).toMatchObject({ id: 'w0', startMs: 0 });
+      expect(result.totalWords).toBe(3);
+      expect(result.hiddenCounts).toEqual({ fillers: 2, repeats: 1 });
+    });
+
+    it('edits the full stored span between the selected visible words', async () => {
+      const id = await setup({ fillers: true, repeats: true });
+      const done = await dispatchCall(handlers, 'applyCorrection', {
+        meetingId: id,
+        range: { firstWordId: 'w0', lastWordId: 'w3' },
+        text: 'We agree',
+        remember: false,
+      });
+      expect(done).toMatchObject({ ok: true });
+      const stored = await library.readTranscript(id);
+      expect(stored.corrections[0]?.wordIds).toEqual(['w0', 'w1', 'w2', 'w3']);
+      expect(stored.segments[0]?.words).toHaveLength(6);
     });
   });
 
