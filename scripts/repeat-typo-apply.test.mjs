@@ -87,6 +87,19 @@ describe('repeat-typo apply helpers', () => {
     expect(pairs.find(([f]) => f.startsWith('padform'))).toBeUndefined();
   });
 
+  it('counts mismatches of a series that has no named-term form, and never scores it as a target', () => {
+    const wide = { ...learned(), mismatchOnly: { Z: ['on a', 'plinf'] } };
+    const { rounds, realMappings } = syntheticControl(wide, 'A', 1, new Set(), 4);
+    const forms = rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => f.text)));
+    expect(forms).toContain('on a');
+    expect(realMappings).toBeGreaterThanOrEqual(4);
+    // Its own series is skipped, like any other.
+    const own = syntheticControl(wide, 'Z', 1, new Set(), 4);
+    expect(own.rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => f.text)))).not.toContain(
+      'on a',
+    );
+  });
+
   it('keeps padding as its own arm', () => {
     const terms = paddingTerms(learned(pad(5)), 'A', 1);
     expect(terms.flatMap((t) => t.forms.map((f) => f.text)).sort()).toEqual(pad(5).sort());

@@ -38,6 +38,8 @@ interface LearnedSeries {
 }
 interface Learned {
   series: Record<string, LearnedSeries>;
+  /** Mismatches of source series that have no named-term form; they are never targets (plan 5A iii). */
+  mismatchOnly?: Record<string, string[]>;
   /** Invented forms (not real words), run as a separate arm; they never count toward the large control. */
   padding: string[];
 }
@@ -98,6 +100,8 @@ export function syntheticControl(
   // Real mismatches that were not heard for any named term belong to no term, so any term may be paired.
   for (const [, s] of other)
     for (const f of s.mismatches ?? []) if (!owners.has(f)) owners.set(f, new Set());
+  for (const [name, forms] of Object.entries(learned.mismatchOnly ?? {}))
+    if (name !== exceptSeries) for (const f of forms) if (!owners.has(f)) owners.set(f, new Set());
   const used = new Map<string, Set<string>>();
   const rounds: LearnedTerm[][] = [];
   let realMappings = 0;

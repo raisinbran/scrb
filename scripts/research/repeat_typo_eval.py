@@ -96,7 +96,7 @@ def learn(a):
     plan = json.load(open(f"{a.s2}/plan.json"))
     ids = [j["meeting"] for j in plan["on"]]
     os.makedirs(f"{a.s2}/repeat/exclude", exist_ok=True)
-    learned = {"series": {}, "padding": []}
+    learned = {"series": {}, "mismatchOnly": {}, "padding": []}
     for s, (src, tgt) in split_series(ids).items():
         forms_by_term = {}
         mismatches = set()
@@ -115,6 +115,9 @@ def learn(a):
         terms = [{"id": f"{s}:{i}", "term": t, "forms": sorted(f)} for i, (t, f) in enumerate(sorted(forms_by_term.items())) if f]
         if terms:
             learned["series"][s] = {"sources": src, "targets": tgt, "terms": terms, "mismatches": sorted(mismatches)}
+        elif mismatches:
+            # Real mismatches but no named-term form: not a target series, but its mismatches still feed other series' controls.
+            learned["mismatchOnly"][s] = sorted(mismatches)
     if a.padding:
         learned["padding"] = [l.strip() for l in open(a.padding, encoding="utf-8") if l.strip()]
     # Control terms that occur in a target's reference are excluded from that target's controls.
@@ -126,7 +129,7 @@ def learn(a):
             json.dump([t.lower() for t in bad], open(f"{a.s2}/repeat/exclude/{m}.json", "w"))
     json.dump(learned, open(f"{a.s2}/repeat/learned.json", "w"), indent=1)
     n = sum(len(t["forms"]) for s in learned["series"].values() for t in s["terms"])
-    m = sum(len(s["mismatches"]) for s in learned["series"].values())
+    m = sum(len(s["mismatches"]) for s in learned["series"].values()) + sum(len(v) for v in learned["mismatchOnly"].values())
     print(f"series with targets: {len(learned['series'])}; learned forms: {n}; mismatch forms: {m}; padding forms: {len(learned['padding'])}")
 
 

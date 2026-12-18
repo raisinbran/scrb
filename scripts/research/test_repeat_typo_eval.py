@@ -120,4 +120,20 @@ assert res["verdict"] == "INCONCLUSIVE" and any("phrase" in g for g in res["cove
 _, res = scored(replacement="Zorbax", match_ms=100)
 assert res["verdict"] == "FAIL" and res["bars"] == {"zero_false": "PASS", "wer_not_higher": "PASS", "under_50ms": "FAIL"}
 
+# A source series with real mismatches but no named-term form is kept apart (never a target) so it still feeds the
+# large control of the other series (plan 5A iii).
+with tempfile.TemporaryDirectory() as root:
+    build(root, "Zorbax")
+    REFS.update({"XS9a": "we met in the room", "XS9b": "we met in the room"})
+    BASES.update({"XS9a": "we met on a room", "XS9b": "we met in the room"})
+    for m in ("XS9a", "XS9b"):
+        json.dump({"transcription": [{"text": " " + BASES[m]}]}, open(f"{root}/off/{m}.json", "w"))
+        json.dump({"transcription": [{"text": w} for w in BASES[m].split()]}, open(f"{root}/pass/words/{m}.json", "w"))
+    json.dump({"terms": []}, open(f"{root}/terms/XS9a.json", "w"))
+    plan = json.load(open(f"{root}/plan.json")); plan["on"] += [{"meeting": "XS9a"}, {"meeting": "XS9b"}]
+    json.dump(plan, open(f"{root}/plan.json", "w"))
+    run(root, "learn")
+    lj = json.load(open(f"{root}/repeat/learned.json"))
+    assert "XS9" not in lj["series"] and lj["mismatchOnly"] == {"XS9": ["on a"]}, lj
+
 print("ok")
