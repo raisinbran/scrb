@@ -1,4 +1,5 @@
-import type { DisplaySegment, DisplayToken } from './corrections.ts';
+import { resolveDisplay, type DisplaySegment, type DisplayToken } from './corrections.ts';
+import type { TranscriptFile } from './formats/transcript.ts';
 
 /**
  * Display-time hiding of filler words and immediate repeats. A separate layer over
@@ -126,10 +127,9 @@ function plain(token: DisplayToken): FilteredToken {
 function continuesRun(last: FilteredToken, next: DisplayToken): boolean {
   const key = repeatKey(last);
   if (key === null || key !== repeatKey(next)) return false;
-  // A hidden filler can end a sentence too ("I um. I agree"); the boundary must survive.
-  if (endsSentence(last.text) || last.hiddenAfter.some((hidden) => endsSentence(hidden.text))) {
-    return false;
-  }
+  // Only a visible sentence end blocks a run. A hidden filler that ends a sentence
+  // ("I um. I agree") does not: owner decision 2026-12-18, the stammer still collapses.
+  if (endsSentence(last.text)) return false;
   return next.startMs - last.endMs <= MAX_REPEAT_GAP_MS;
 }
 
@@ -182,4 +182,21 @@ export function applyDisfluencyFilter(
 /** What could be hidden if both switches were on, for the "N can be hidden" badge. */
 export function countHideable(segments: DisplaySegment[]): DisfluencyCounts {
   return applyDisfluencyFilter(segments, { fillers: true, repeats: true }).counts;
+}
+
+/** True when either switch is on, so callers can skip the filter layer entirely. */
+export function anyHidden(options: DisfluencyOptions | undefined): options is DisfluencyOptions {
+  return options !== undefined && (options.fillers || options.repeats);
+}
+
+/**
+ * The one entry point for screen, search, export and summary input: `resolveDisplay`, then the
+ * hiding layer. With both switches off (or no options) the result equals `resolveDisplay`.
+ */
+export function resolveFilteredDisplay(
+  transcript: TranscriptFile,
+  options?: DisfluencyOptions,
+): DisplaySegment[] {
+  const display = resolveDisplay(transcript);
+  return anyHidden(options) ? applyDisfluencyFilter(display, options).segments : display;
 }
