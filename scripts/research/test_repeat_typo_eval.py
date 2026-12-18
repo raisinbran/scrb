@@ -20,6 +20,12 @@ forms, wrong, unheard, total = rte.heard_forms(ref, hyp, ["zorbax"])
 assert forms == [["zor", "bex"]] and (wrong, unheard, total) == (1, 0, 2)
 assert rte.heard_forms(ref, "we met today and again".split(), ["zorbax"])[2] == 2  # unheard, no form
 
+# Every real mismatch counts for the large control, not only mishearings of named terms (plan 5A iii).
+mm = rte.mismatch_forms("we met in the room today".split(), "we met on a room today".split())
+assert mm == {"on a"}, mm
+assert rte.mismatch_forms("a b c".split(), "a b c".split()) == set()
+assert rte.mismatch_forms("a b c d e f g".split(), "a x y z w v u g".split()) == set()  # a 6-word run is too long
+
 
 REFS = {"ES1a": "we met Zorbax today", "ES1b": "call Zorbax again now",
         "IS3a": "the Quillon is here", "IS3b": "ask the Quillon team"}

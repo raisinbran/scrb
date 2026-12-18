@@ -63,6 +63,27 @@ def heard_forms(ref, hyp, term):
     return forms, wrong_heard, unheard, total
 
 
+def mismatch_forms(ref, hyp):
+    """Every real mismatch: each run of 1 to 4 heard words that do not match the reference at their aligned place
+    (plan 5A iii). Not limited to the meeting's named terms. Returned as space-joined forms."""
+    ops = sv.align(ref, hyp)
+    wrong = set()
+    for o in ops:
+        if o[0] == "D" or o[2] is None:
+            continue
+        if o[1] is None or hyp[o[2]] != ref[o[1]]:
+            wrong.add(o[2])
+    forms, run = set(), []
+    for i in range(len(hyp) + 1):
+        if i in wrong:
+            run.append(i)
+            continue
+        if 1 <= len(run) <= 4:
+            forms.add(" ".join(hyp[j] for j in run))
+        run = []
+    return forms
+
+
 def baseline(a, m):
     path = f"{a.s2}/pass/words/{m}.json"
     if not os.path.exists(path):
@@ -78,9 +99,11 @@ def learn(a):
     learned = {"series": {}, "padding": []}
     for s, (src, tgt) in split_series(ids).items():
         forms_by_term = {}
+        mismatches = set()
         for m in src:
             ref = sv.parse_ref(a.ann, m)
             hyp = vps.verified_baseline(a, m)[0]
+            mismatches |= mismatch_forms(ref, hyp)
             for t in json.load(open(f"{a.s2}/terms/{m}.json"))["terms"]:
                 words = sv.norm_words(t)
                 if not words:
@@ -91,7 +114,7 @@ def learn(a):
                     bucket.add(" ".join(f))
         terms = [{"id": f"{s}:{i}", "term": t, "forms": sorted(f)} for i, (t, f) in enumerate(sorted(forms_by_term.items())) if f]
         if terms:
-            learned["series"][s] = {"sources": src, "targets": tgt, "terms": terms}
+            learned["series"][s] = {"sources": src, "targets": tgt, "terms": terms, "mismatches": sorted(mismatches)}
     if a.padding:
         learned["padding"] = [l.strip() for l in open(a.padding, encoding="utf-8") if l.strip()]
     # Control terms that occur in a target's reference are excluded from that target's controls.
@@ -103,7 +126,8 @@ def learn(a):
             json.dump([t.lower() for t in bad], open(f"{a.s2}/repeat/exclude/{m}.json", "w"))
     json.dump(learned, open(f"{a.s2}/repeat/learned.json", "w"), indent=1)
     n = sum(len(t["forms"]) for s in learned["series"].values() for t in s["terms"])
-    print(f"series with targets: {len(learned['series'])}; learned forms: {n}; padding forms: {len(learned['padding'])}")
+    m = sum(len(s["mismatches"]) for s in learned["series"].values())
+    print(f"series with targets: {len(learned['series'])}; learned forms: {n}; mismatch forms: {m}; padding forms: {len(learned['padding'])}")
 
 
 def judge_arm(a, ref, base, offs, kind, name):

@@ -33,6 +33,8 @@ interface LearnedSeries {
   sources: string[];
   targets: string[];
   terms: { id: string; term: string; forms: string[] }[];
+  /** Every real 1 to 4 word mismatch in the source meetings (plan 5A iii); absent in older files. */
+  mismatches?: string[];
 }
 interface Learned {
   series: Record<string, LearnedSeries>;
@@ -93,6 +95,9 @@ export function syntheticControl(
   for (const [, s] of other)
     for (const t of s.terms)
       for (const f of t.forms) owners.set(f, (owners.get(f) ?? new Set()).add(t.id));
+  // Real mismatches that were not heard for any named term belong to no term, so any term may be paired.
+  for (const [, s] of other)
+    for (const f of s.mismatches ?? []) if (!owners.has(f)) owners.set(f, new Set());
   const used = new Map<string, Set<string>>();
   const rounds: LearnedTerm[][] = [];
   let realMappings = 0;

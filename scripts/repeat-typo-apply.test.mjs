@@ -75,6 +75,18 @@ describe('repeat-typo apply helpers', () => {
     expect(syntheticControl(one, 'A', 1)).toEqual({ rounds: [], realMappings: 0 });
   });
 
+  it('counts every real mismatch of the other series, paired with any term', () => {
+    const wide = learned();
+    wide.series.B.mismatches = ['of the', 'plinf', 'in a'];
+    const { rounds, realMappings } = syntheticControl(wide, 'A', 1, new Set(), 4);
+    const pairs = rounds.flatMap((r) => r.flatMap((t) => t.forms.map((f) => [f.text, t.term])));
+    // 'plinf' is already a named form of B, so it stays tied to B's term; the two new forms are free.
+    expect(pairs.filter(([f]) => f === 'plinf').every(([, term]) => term !== 'Plinth')).toBe(true);
+    expect(pairs.filter(([f]) => f === 'of the').length).toBeGreaterThan(0);
+    expect(realMappings).toBeGreaterThanOrEqual(4);
+    expect(pairs.find(([f]) => f.startsWith('padform'))).toBeUndefined();
+  });
+
   it('keeps padding as its own arm', () => {
     const terms = paddingTerms(learned(pad(5)), 'A', 1);
     expect(terms.flatMap((t) => t.forms.map((f) => f.text)).sort()).toEqual(pad(5).sort());
