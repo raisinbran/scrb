@@ -200,12 +200,12 @@ export function createLexiconGuard(
     isWord(token, alone = false) {
       const t = normalizeToken(token);
       if (t === '') return false;
-      // Original casing, when the caller kept it: two or more capitals and no lower case is an acronym.
-      const letters = token.replace(/[^\p{L}]/gu, '');
+      // Original casing, when the caller kept it: two or more capitals, with an optional plural or
+      // possessive ("DVDs", "RSI's"), is an acronym.
       if (
-        letters.length >= 2 &&
-        letters === letters.toUpperCase() &&
-        letters !== letters.toLowerCase()
+        /^\p{Lu}{2,}(?:['\u2019]?s|es)?$/u.test(
+          token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''),
+        )
       )
         return true;
       if (/[\p{N}.']/u.test(t)) return true;

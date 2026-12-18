@@ -263,6 +263,9 @@ describe('exact-form matcher', () => {
       expect(g.isWord('DVD')).toBe(true);
       expect(g.isWord('RSI')).toBe(true);
       expect(g.isWord('HIPAA')).toBe(true);
+      for (const t of ['DVDs', 'RSIs', "RSI's", 'DVD\u2019s', 'DVDs.'])
+        expect(g.isWord(t, true)).toBe(true);
+      expect(g.isWord('Dvds')).toBe(false);
       expect(g.isWord('Zorbex')).toBe(false); // not an acronym, not a word: still eligible
     });
 
