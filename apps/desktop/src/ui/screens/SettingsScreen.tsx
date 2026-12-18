@@ -92,6 +92,8 @@ type Draft = Pick<
   | 'autoDelete'
   | 'location'
   | 'voiceProfiles'
+  | 'hideFillerWords'
+  | 'hideRepeatedWords'
 >;
 
 const draftOf = ({
@@ -101,6 +103,8 @@ const draftOf = ({
   autoDelete,
   location,
   voiceProfiles,
+  hideFillerWords,
+  hideRepeatedWords,
 }: AppSettings): Draft => ({
   audio,
   transcriptionQuality,
@@ -108,6 +112,8 @@ const draftOf = ({
   autoDelete,
   location,
   voiceProfiles,
+  hideFillerWords,
+  hideRepeatedWords,
 });
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
@@ -296,6 +302,34 @@ function SettingsForm({
             <span className={styles.help}>
               Learns each voice from new recordings so the Speakers page can name them. Turning it
               off keeps the voices already learned.
+            </span>
+          </span>
+        </label>
+        <label className={`${styles.check} ${styles.afterHelp}`}>
+          <input
+            type="checkbox"
+            checked={draft.hideFillerWords}
+            onChange={(event) => change({ hideFillerWords: event.target.checked })}
+          />
+          <span>
+            Hide filler words
+            <span className={styles.help}>
+              Hides words such as um and uh in saved transcripts, search and exports. Nothing is
+              deleted, and you can turn it off at any time.
+            </span>
+          </span>
+        </label>
+        <label className={`${styles.check} ${styles.afterHelp}`}>
+          <input
+            type="checkbox"
+            checked={draft.hideRepeatedWords}
+            onChange={(event) => change({ hideRepeatedWords: event.target.checked })}
+          />
+          <span>
+            Hide repeated words
+            <span className={styles.help}>
+              Shows a stammer such as “I I think” as “I think”. Only short common words are
+              collapsed.
             </span>
           </span>
         </label>

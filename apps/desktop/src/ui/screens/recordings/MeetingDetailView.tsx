@@ -19,6 +19,7 @@ import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
 import { AudioExportDialog } from './AudioExportDialog.tsx';
 import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { HideWordsMenu } from './HideWordsMenu.tsx';
 import { ImportNotices } from './ImportPanel.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
@@ -701,7 +702,11 @@ function LoadedDetail(props: LoadedDetailProps) {
   const [copyError, setCopyError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const playback = useMeetingPlayback(meetingId);
-  const transcript = useTranscript(meetingId, meeting.status);
+  const [hide, setHide] = useState({
+    fillers: settings.hideFillerWords,
+    repeats: settings.hideRepeatedWords,
+  });
+  const transcript = useTranscript(meetingId, `${meeting.status}:${hide.fillers}:${hide.repeats}`);
   const undoState = useMeetingUndo(meetingId);
 
   const selectTab = (next: Tab) => {
@@ -723,6 +728,13 @@ function LoadedDetail(props: LoadedDetailProps) {
     backend
       .call('openMeetingFolder', { meetingId, folder })
       .catch(() => setFolderError('The folder could not be opened.'));
+  };
+
+  const changeHide = (next: { fillers: boolean; repeats: boolean }) => {
+    setHide(next);
+    backend
+      .call('updateSettings', { hideFillerWords: next.fillers, hideRepeatedWords: next.repeats })
+      .catch(() => setHide(hide));
   };
 
   const changeFont = (delta: number) => {
@@ -972,6 +984,12 @@ function LoadedDetail(props: LoadedDetailProps) {
                 />
               </>
             )}
+            <HideWordsMenu
+              hide={hide}
+              hidden={transcript.hiddenCounts}
+              hideable={transcript.hideableCounts}
+              onChange={changeHide}
+            />
             <IconButton
               label="Smaller transcript text"
               tip="Decrease text size"
@@ -1153,6 +1171,8 @@ function LoadedDetail(props: LoadedDetailProps) {
         <ExportDialog
           meeting={meeting}
           defaultLength={settings.summaryDefaultLength}
+          hideFillerWords={hide.fillers}
+          hideRepeatedWords={hide.repeats}
           onClose={() => setDialog(null)}
         />
       )}
