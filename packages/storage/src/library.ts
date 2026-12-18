@@ -75,6 +75,7 @@ import {
   type SuggestionGroup,
   type VocabularySuggestions,
 } from './vocabulary-suggestions.ts';
+import type { DisfluencyOptions } from './disfluency.ts';
 import { searchTranscript, type TranscriptHit } from './search.ts';
 
 /** Taken before any meeting lock, everywhere: matching, profile deletion and reconcile. */
@@ -174,6 +175,8 @@ export interface SearchOptions {
   fromDate?: string;
   toDate?: string;
   hitsPerMeeting?: number;
+  /** Hidden words are not searched (see disfluency.ts). */
+  hide?: DisfluencyOptions;
   signal?: AbortSignal;
 }
 
@@ -1845,6 +1848,7 @@ export class Library {
             await this.readTranscript(row.id),
             trimmed,
             limit,
+            options.hide,
           ));
         } catch (error) {
           skippedMeetingIds.push(row.id);
