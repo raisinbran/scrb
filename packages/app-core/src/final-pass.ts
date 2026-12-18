@@ -378,6 +378,7 @@ export class FinalPassQueue {
       this.library.logger.log('warn', 'profile-matching-skipped', { reason: 'snapshot-failed' });
     }
     let transcript: FinalTranscript | undefined;
+    let appliedTranscript: FinalTranscript | undefined;
     let modelPath: string | undefined;
     const startedAt = new Date().toISOString();
     let reporting = true;
@@ -425,8 +426,25 @@ export class FinalPassQueue {
           ? await this.modelGate.run(job, this.abort.signal)
           : await job();
         this.abort.signal.throwIfAborted();
-        await saveFinalVoices(this.library, meetingId, transcript, modelPath, this.fingerprint);
-        await this.library.applyFinalPass(meetingId, toModelReplacement(transcript));
+        let speakerIds: ReadonlyMap<string, string> = new Map();
+        await this.library.applyFinalPass(meetingId, toModelReplacement(transcript), (ids) => {
+          speakerIds = ids;
+        });
+        appliedTranscript = {
+          ...transcript,
+          speakers: transcript.speakers.map((speaker) => ({
+            ...speaker,
+            id: speakerIds.get(speaker.id) ?? speaker.id,
+          })),
+        };
+        await saveFinalVoices(
+          this.library,
+          meetingId,
+          appliedTranscript,
+          modelPath,
+          this.fingerprint,
+        );
+        await this.library.reconcileContributions(meetingId);
       }
       this.abort.signal.throwIfAborted();
       await this.library.updateMeeting(meetingId, {
@@ -440,10 +458,10 @@ export class FinalPassQueue {
         // A follow-up such as a title must never fail a finished pass.
       }
       report('finishing', 1);
-      if (transcript && matching) {
+      if (appliedTranscript && matching) {
         let edit: ProfileAssignmentEdit | undefined;
         try {
-          edit = await matching(meetingId, transcript, modelPath, this.abort.signal);
+          edit = await matching(meetingId, appliedTranscript, modelPath, this.abort.signal);
         } catch {
           this.library.logger.log('warn', 'profile-matching-skipped', {
             reason: 'optional-failure',

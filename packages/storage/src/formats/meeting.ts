@@ -12,6 +12,12 @@ export type MeetingSource = 'recorded' | 'imported';
 export type MeetingStatus =
   'recording' | 'importing' | 'ready' | 'recovered' | 'finalPassRunning' | 'transcriptionFailed';
 
+export interface VoiceProfileRebuildSkip {
+  reason: 'noUsableSpans';
+  transcriptRevision: number;
+  audioIdentity: string;
+}
+
 const STATUSES: readonly string[] = [
   'recording',
   'importing',
@@ -36,6 +42,8 @@ export interface MeetingMeta {
   audioDeletedAt: string | null;
   /** Import-only: build or grow voice profiles from this file. Off unless the user chose it. */
   buildVoiceProfiles: boolean;
+  /** A no-voice result can be skipped only while the source transcript and audio stay the same. */
+  voiceProfileRebuildSkip?: VoiceProfileRebuildSkip | null;
   /** Shown to the user. Plain text written by the app, never tool output. */
   transcriptionFailure?: string | null;
   /** Set while a finished meeting is being re-processed: the status to restore if the run fails. */
@@ -60,6 +68,14 @@ function validateMeeting(doc: JsonObject): MeetingMeta {
     'audio',
   );
   assertFormat(typeof doc['buildVoiceProfiles'] === 'boolean', 'buildVoiceProfiles');
+  const rebuildSkip = doc['voiceProfileRebuildSkip'] as VoiceProfileRebuildSkip | null | undefined;
+  assertFormat(
+    rebuildSkip == null ||
+      (rebuildSkip.reason === 'noUsableSpans' &&
+        Number.isInteger(rebuildSkip.transcriptRevision) &&
+        typeof rebuildSkip.audioIdentity === 'string'),
+    'voice profile rebuild skip',
+  );
   const failure = doc['transcriptionFailure'];
   assertFormat(failure == null || typeof failure === 'string', 'transcriptionFailure');
   const before = doc['statusBeforeReprocess'];

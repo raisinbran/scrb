@@ -29,10 +29,26 @@ export type ProfileMatchingJob = (
   signal: AbortSignal,
 ) => Promise<ProfileAssignmentEdit | undefined>;
 
-export async function hashModel(path: string): Promise<string> {
+export async function hashModel(path: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash('sha256');
-  for await (const bytes of createReadStream(path)) hash.update(bytes);
-  return hash.digest('hex');
+  const stream = createReadStream(path);
+  const abort = () =>
+    stream.destroy(
+      signal?.reason instanceof Error ? signal.reason : new Error('Model fingerprint cancelled.'),
+    );
+  signal?.throwIfAborted();
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    for await (const bytes of stream) {
+      signal?.throwIfAborted();
+      hash.update(bytes);
+    }
+    signal?.throwIfAborted();
+    return hash.digest('hex');
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    stream.destroy();
+  }
 }
 
 function normalize(vector: readonly number[]): number[] | null {

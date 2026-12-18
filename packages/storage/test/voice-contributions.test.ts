@@ -300,6 +300,27 @@ describe('reconcileContributions', () => {
     await library.close();
   });
 
+  it('drops old contributions when a new final pass changes speaker order and ids', async () => {
+    const { library } = await open();
+    const linked = profile(library, 'Invented linked');
+    const { id } = await meetingWith(library, { a: linked.id }, { a: [[1, 0, 0], 10] });
+    await library.reconcileContributions(id);
+    expect(library.voiceProfiles.contribution(linked.id, id)).not.toBeNull();
+
+    await library.applyFinalPass(id, {
+      segments: [
+        segment('replacement-first', 'speaker-2', words('golf hotel india', 0), 'final'),
+        segment('replacement-second', 'speaker-1', words('alpha bravo charlie', 10_000), 'final'),
+      ],
+      speakers: [speaker('speaker-2'), speaker('speaker-1')],
+    });
+
+    expect(await library.readVoices(id)).toBeNull();
+    expect(library.voiceProfiles.contribution(linked.id, id)).toBeNull();
+    expect(library.voiceProfiles.meetingContributions(id)).toEqual([]);
+    await library.close();
+  });
+
   it('never adds a row for an auto link, a speaker without a voice, or a plain link', async () => {
     const { library } = await open();
     const auto = profile(library, 'Invented auto');

@@ -101,9 +101,10 @@ describe('mic voices stay out of profiles', () => {
     const profileOf = async (extraId: string): Promise<string | null> => {
       const id = await meeting();
       const t = transcript(extraId);
-      await saveFinalVoices(library, id, t, '/model.onnx', approved);
       await library.updateMeeting(id, { status: 'ready' });
       await library.applyFinalPass(id, toModelReplacement(t));
+      await saveFinalVoices(library, id, t, '/model.onnx', approved);
+      await library.reconcileContributions(id);
       await startProfileMatching(library, approved)(
         id,
         t,

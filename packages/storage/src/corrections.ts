@@ -896,7 +896,11 @@ function mergeModel(
 }
 
 /** Gives incoming speakers a new ID when it already names a speaker in the file. */
-function rekeyIncoming(transcript: TranscriptFile, incoming: ModelReplacement): ModelReplacement {
+function rekeyIncoming(
+  transcript: TranscriptFile,
+  incoming: ModelReplacement,
+  speakerIds: Map<string, string>,
+): ModelReplacement {
   const taken = new Set(transcript.speakers.map((speaker) => speaker.id));
   const incomingIds = new Set((incoming.speakers ?? []).map((speaker) => speaker.id));
   const renamed = new Map<string, string>();
@@ -909,6 +913,9 @@ function rekeyIncoming(transcript: TranscriptFile, incoming: ModelReplacement): 
       candidate = `${base}:${n}`;
     }
     renamed.set(speaker.id, candidate);
+  }
+  for (const speaker of incoming.speakers ?? []) {
+    speakerIds.set(speaker.id, renamed.get(speaker.id) ?? speaker.id);
   }
   if (renamed.size === 0) return incoming;
   const rename = (id: string): string => renamed.get(id) ?? id;
@@ -1011,8 +1018,11 @@ function touchedIds(entry: HistoryEntry): string[] {
 export function applyFinalPass(
   transcript: TranscriptFile,
   rawIncoming: ModelReplacement,
+  onSpeakerIds?: (speakerIds: ReadonlyMap<string, string>) => void,
 ): TranscriptFile {
-  const incoming = rekeyIncoming(transcript, rawIncoming);
+  const speakerIds = new Map<string, string>();
+  const incoming = rekeyIncoming(transcript, rawIncoming, speakerIds);
+  onSpeakerIds?.(speakerIds);
   const merged = mergeModel(transcript, [], transcript.segments, incoming);
   const transfer = transferSpeakers(
     transcript,

@@ -42,6 +42,7 @@ import {
   type MeetingMeta,
   type MeetingSource,
   type MeetingStatus,
+  type VoiceProfileRebuildSkip,
 } from './formats/meeting.ts';
 import { mergeRegeneratedSummary, SUMMARY_FORMAT, type SummaryFile } from './formats/summary.ts';
 import {
@@ -111,8 +112,22 @@ export type MeetingChanges = Partial<
     | 'transcriptionFailure'
     | 'statusBeforeReprocess'
     | 'autoTitle'
+    | 'voiceProfileRebuildSkip'
   >
 >;
+
+export interface CommitVoiceProfileRebuildInput {
+  transcriptRevision: number;
+  audioIdentity: string;
+  readAudioIdentity: () => Promise<string | null>;
+  allowProfiles: () => boolean;
+  outcome: 'rebuilt' | 'noUsableSpans';
+  voices: VoicesFile | null;
+  signal: AbortSignal;
+}
+
+export type VoiceProfileRebuildCommitResult =
+  'committed' | 'disabled' | 'missingAudio' | 'staleAudio' | 'staleTranscript' | 'meetingNotReady';
 
 export interface DeleteReport {
   meetingId: string;
@@ -603,7 +618,7 @@ export class Library {
       reprocessed?: boolean;
       expectedRevision?: number;
       write?: AtomicWriteOptions;
-      beforeSave?: () => void;
+      beforeSave?: () => void | Promise<void>;
     },
   ): Promise<TranscriptFile> {
     return this.withLock(meetingId, async () => {
@@ -621,7 +636,7 @@ export class Library {
       const next = { ...changed, revision: current.revision + 1 };
       const learningChanged = current.corrections !== next.corrections;
       if (learningChanged) this.settings.set(`vocabulary.pending.${meetingId}`, true);
-      options.beforeSave?.();
+      await options.beforeSave?.();
       await saveDocument(file, next, loaded?.fileVersion ?? null, options.write);
       if (learningChanged) {
         try {
@@ -693,12 +708,24 @@ export class Library {
   }
 
   /** Reads the latest file under the lock, so corrections made during the pass are kept too. */
-  applyFinalPass(meetingId: string, incoming: ModelReplacement): Promise<TranscriptFile> {
+  applyFinalPass(
+    meetingId: string,
+    incoming: ModelReplacement,
+    onSpeakerIds?: (speakerIds: ReadonlyMap<string, string>) => void,
+  ): Promise<TranscriptFile> {
     return this.transcriptEdit(meetingId, () =>
-      this.changeTranscript(meetingId, (current) => corrections.applyFinalPass(current, incoming), {
-        userEdit: true,
-        reprocessed: true,
-      }),
+      this.changeTranscript(
+        meetingId,
+        (current) => corrections.applyFinalPass(current, incoming, onSpeakerIds),
+        {
+          userEdit: true,
+          reprocessed: true,
+          beforeSave: async () => {
+            await this.deleteVoicesLocked(meetingId);
+            await this.writeMeta(meetingId, { voiceProfileRebuildSkip: null });
+          },
+        },
+      ),
     );
   }
 
@@ -1099,7 +1126,11 @@ export class Library {
           store.ensureLink(speaker.profileId, meetingId);
         }
       }
-      if (voices === null && existing.length === 0) return;
+      if (voices === null) {
+        // With no source voice file, positional speaker IDs cannot justify old embeddings.
+        store.dropMeetingContributions(meetingId);
+        return;
+      }
       const desired = desiredContributions(transcript, voices, (id) => store.get(id) !== null);
       // A profile merge leaves transcripts pointing at the removed profile; do not delete then.
       if (!desired.dangling) {
@@ -1132,11 +1163,13 @@ export class Library {
 
   /** Removes the meeting's voices.json, for a re-run pass that no longer qualifies. */
   deleteVoices(meetingId: string): Promise<void> {
-    return this.withLock(meetingId, async () => {
-      // Suggestions name speakers of the old pass: they go with the voices.
-      await fs.rm(this.meetingPaths(meetingId).suggestions, { force: true });
-      await fs.rm(this.meetingPaths(meetingId).voices, { force: true });
-    });
+    return this.withLock(meetingId, () => this.deleteVoicesLocked(meetingId));
+  }
+
+  private async deleteVoicesLocked(meetingId: string): Promise<void> {
+    // Suggestions and contribution evidence refer to the speaker IDs in this voice file.
+    await fs.rm(this.meetingPaths(meetingId).suggestions, { force: true });
+    await fs.rm(this.meetingPaths(meetingId).voices, { force: true });
   }
 
   /** Replaces the meeting's voices (a re-run pass changes speaker ids). Mode 0600 like the rest. */
@@ -1145,6 +1178,95 @@ export class Library {
       await fs.rm(this.meetingPaths(meetingId).suggestions, { force: true });
       await writeVoicesFile(this.meetingPaths(meetingId).voices, voices);
     });
+  }
+
+  /** Commits rebuilt voices only if the meeting, source files, transcript and consent still match. */
+  commitVoiceProfileRebuild(
+    meetingId: string,
+    input: CommitVoiceProfileRebuildInput,
+  ): Promise<VoiceProfileRebuildCommitResult> {
+    return this.withLock(
+      PROFILE_LOCK,
+      async () => {
+        const result = await this.withLock(
+          meetingId,
+          async (): Promise<VoiceProfileRebuildCommitResult> => {
+            input.signal.throwIfAborted();
+            const meeting = await this.getMeeting(meetingId);
+            if (meeting.status !== 'ready' || meeting.audioDeletedAt !== null) {
+              return meeting.audioDeletedAt !== null ? 'missingAudio' : 'meetingNotReady';
+            }
+            if (!input.allowProfiles()) return 'disabled';
+            const transcript = await this.readTranscript(meetingId);
+            if (transcript.revision !== input.transcriptRevision) return 'staleTranscript';
+            const audioIdentity = await input.readAudioIdentity();
+            input.signal.throwIfAborted();
+            if (audioIdentity === null) return 'missingAudio';
+            if (audioIdentity !== input.audioIdentity) return 'staleAudio';
+            if (!input.allowProfiles()) return 'disabled';
+            input.signal.throwIfAborted();
+
+            const marker: VoiceProfileRebuildSkip | null =
+              input.outcome === 'noUsableSpans'
+                ? {
+                    reason: 'noUsableSpans',
+                    transcriptRevision: input.transcriptRevision,
+                    audioIdentity: input.audioIdentity,
+                  }
+                : null;
+            let wroteVoices = false;
+            let wroteMeta = false;
+            try {
+              if (input.voices) {
+                await fs.rm(this.meetingPaths(meetingId).suggestions, { force: true });
+                input.signal.throwIfAborted();
+                if (!input.allowProfiles()) return 'disabled';
+                await writeVoicesFile(this.meetingPaths(meetingId).voices, input.voices);
+                wroteVoices = true;
+              } else {
+                input.signal.throwIfAborted();
+                if (!input.allowProfiles()) return 'disabled';
+                await this.deleteVoicesLocked(meetingId);
+              }
+              input.signal.throwIfAborted();
+              if (!input.allowProfiles()) {
+                if (wroteVoices) await fs.rm(this.meetingPaths(meetingId).voices, { force: true });
+                return 'disabled';
+              }
+              await this.writeMeta(meetingId, {
+                buildVoiceProfiles: true,
+                voiceProfileRebuildSkip: marker,
+              });
+              wroteMeta = true;
+              input.signal.throwIfAborted();
+              if (!input.allowProfiles()) {
+                if (wroteVoices) await fs.rm(this.meetingPaths(meetingId).voices, { force: true });
+                await this.writeMeta(meetingId, {
+                  buildVoiceProfiles: meeting.buildVoiceProfiles,
+                  voiceProfileRebuildSkip: meeting.voiceProfileRebuildSkip ?? null,
+                });
+                wroteMeta = false;
+                return 'disabled';
+              }
+            } catch (error) {
+              if (wroteVoices) await fs.rm(this.meetingPaths(meetingId).voices, { force: true });
+              if (wroteMeta) {
+                await this.writeMeta(meetingId, {
+                  buildVoiceProfiles: meeting.buildVoiceProfiles,
+                  voiceProfileRebuildSkip: meeting.voiceProfileRebuildSkip ?? null,
+                });
+              }
+              throw error;
+            }
+            return 'committed';
+          },
+          input.signal,
+        );
+        if (result === 'committed') await this.reconcileQuietly(meetingId);
+        return result;
+      },
+      input.signal,
+    );
   }
 
   /**

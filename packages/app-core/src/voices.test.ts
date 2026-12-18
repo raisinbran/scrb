@@ -122,11 +122,11 @@ describe('voices.json after a final pass', () => {
       [Number.NaN, 1, 0],
     ]) {
       await saveFinalVoices(library, id, transcript(bad), '/model.onnx', approved);
-      expect((await library.readVoices(id))?.speakers).toEqual([]);
+      expect(await library.readVoices(id)).toBeNull();
     }
   });
 
-  it('the queue writes it before applying the transcript, and a re-run replaces it', async () => {
+  it('the queue writes voices for each final pass and replaces them on a re-run', async () => {
     const id = await meeting(true);
     const run: RunFinalPass = async (input) => {
       input.onEmbeddingModel?.('/model.onnx');
@@ -163,7 +163,53 @@ describe('voices.json after a final pass', () => {
     );
     second.enqueue(id);
     await second.idle();
-    expect((await library.readVoices(id))?.speakers).toEqual([]);
+    expect(await library.readVoices(id)).toBeNull();
+  });
+
+  it('stores reprocessed embeddings under the speaker ids assigned by the transcript', async () => {
+    const id = await meeting(true);
+    const run = new FinalPassQueue(
+      library,
+      async (input) => {
+        input.onEmbeddingModel?.('/model.onnx');
+        return transcript();
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      approved,
+    );
+    run.enqueue(id);
+    await run.idle();
+    await library.updateMeeting(id, { status: 'finalPassRunning', statusBeforeReprocess: 'ready' });
+
+    const reprocess = new FinalPassQueue(
+      library,
+      async (input) => {
+        input.onEmbeddingModel?.('/model.onnx');
+        return transcript([0, 3, 4]);
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      approved,
+    );
+    reprocess.enqueue(id);
+    await reprocess.idle();
+
+    const savedTranscript = await library.readTranscript(id);
+    const savedSpeaker = savedTranscript.speakers.find((speaker) => speaker.id === 'final:2:v1');
+    expect(
+      savedSpeaker,
+      JSON.stringify(savedTranscript.speakers.map((speaker) => speaker.id)),
+    ).toBeDefined();
+    expect((await library.readVoices(id))?.speakers.map((voice) => voice.speakerId)).toEqual([
+      savedSpeaker?.id,
+    ]);
   });
 
   it('a queue for a meeting that did not opt in leaves no voices.json', async () => {
