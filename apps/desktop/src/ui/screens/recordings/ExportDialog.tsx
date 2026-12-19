@@ -119,20 +119,29 @@ function Check({
 
 function Section({
   legend,
+  toggle,
   children,
-  className,
 }: {
   legend: string;
+  /** Makes the heading a checkbox that switches the whole card on or off. */
+  toggle?: { checked: boolean; disabled?: boolean; onChange(checked: boolean): void };
   children: ReactNode;
-  className?: string | undefined;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={legend}
-      className={[css.section, className].filter(Boolean).join(' ')}
-    >
-      <h3 className={css.legend}>{legend}</h3>
+    <div role="group" aria-label={legend} className={css.section}>
+      {toggle ? (
+        <label className={css.legendToggle}>
+          <input
+            type="checkbox"
+            checked={toggle.checked}
+            disabled={toggle.disabled ?? false}
+            onChange={(event) => toggle.onChange(event.target.checked)}
+          />
+          {legend}
+        </label>
+      ) : (
+        <h3 className={css.legend}>{legend}</h3>
+      )}
       {children}
     </div>
   );
@@ -142,10 +151,12 @@ function Segmented<T extends string>({
   legend,
   value,
   options,
+  disabled,
   onChange,
 }: {
   legend: string;
   value: T;
+  disabled?: boolean;
   options: { value: T; label: string; disabled?: boolean; tip?: string }[];
   onChange(value: T): void;
 }) {
@@ -158,7 +169,7 @@ function Segmented<T extends string>({
               type="radio"
               name={legend}
               checked={option.value === value}
-              disabled={option.disabled ?? false}
+              disabled={(disabled ?? false) || (option.disabled ?? false)}
               onChange={() => onChange(option.value)}
             />
             <span>{option.label}</span>
@@ -347,85 +358,77 @@ export function ExportDialog({
           {progress.message}
         </p>
       )}
-      <div className={css.top}>
-        <Section legend="Include">
-          <Check label="Transcript" checked={wantTranscript} onChange={setWantTranscript} />
+      <Section
+        legend="Transcript"
+        toggle={{ checked: wantTranscript, onChange: setWantTranscript }}
+      >
+        <div className={css.grid}>
+          {TRANSCRIPT_OPTIONS.map(({ key, label, tip }) => (
+            <Check
+              key={key}
+              label={label}
+              checked={transcriptOptions[key]}
+              disabled={!usesTranscript}
+              {...(tip ? { tip } : {})}
+              onChange={(checked) => setTranscriptOptions({ ...transcriptOptions, [key]: checked })}
+            />
+          ))}
+          {HIDE_OPTIONS.map(({ key, label, tip }) => (
+            <Check
+              key={key}
+              label={label}
+              checked={transcriptOptions[key] === true}
+              disabled={!usesTranscript}
+              tip={tip}
+              onChange={(checked) => setTranscriptOptions({ ...transcriptOptions, [key]: checked })}
+            />
+          ))}
+        </div>
+      </Section>
+      <Section
+        legend="Summary"
+        toggle={{ checked: wantSummary, disabled: !hasSummary, onChange: setWantSummary }}
+      >
+        <Segmented<SummaryLength>
+          legend="Length"
+          value={summaryLength}
+          disabled={!usesSummary}
+          onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
+          options={[
+            { value: 'brief', label: 'Brief', disabled: !lengthAvailable('brief') },
+            { value: 'full', label: 'Full', disabled: !lengthAvailable('full') },
+          ]}
+        />
+        <div className={css.grid}>
           <Check
-            label="Summary"
-            checked={wantSummary}
-            disabled={!hasSummary}
-            onChange={setWantSummary}
+            label="Open questions"
+            checked={summaryOptions.openQuestions}
+            disabled={!usesSummary}
+            onChange={(openQuestions) => setSummaryOptions({ ...summaryOptions, openQuestions })}
           />
-        </Section>
-        <Section legend="Format">
-          <Segmented<ExportFormat>
-            legend="Format"
-            value={effectiveFormat}
-            onChange={setFormat}
-            options={[
-              { value: 'docx', label: '.docx' },
-              { value: 'pdf', label: '.pdf' },
-              { value: 'vtt', label: '.vtt', disabled: usesSummary, tip: VTT_TIP },
-            ]}
+          <Check
+            label="Source timestamps"
+            checked={summaryOptions.sourceTimestamps}
+            disabled={!usesSummary}
+            onChange={(sourceTimestamps) =>
+              setSummaryOptions({ ...summaryOptions, sourceTimestamps })
+            }
           />
-        </Section>
-      </div>
-      {usesTranscript && (
-        <Section legend="Transcript options" className={css.wide}>
-          <div className={css.grid}>
-            {TRANSCRIPT_OPTIONS.map(({ key, label, tip }) => (
-              <Check
-                key={key}
-                label={label}
-                checked={transcriptOptions[key]}
-                {...(tip ? { tip } : {})}
-                onChange={(checked) =>
-                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
-                }
-              />
-            ))}
-            {HIDE_OPTIONS.map(({ key, label, tip }) => (
-              <Check
-                key={key}
-                label={label}
-                checked={transcriptOptions[key] === true}
-                tip={tip}
-                onChange={(checked) =>
-                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
-                }
-              />
-            ))}
-          </div>
-        </Section>
-      )}
-      {usesSummary && (
-        <Section legend="Summary options" className={css.wide}>
-          <Segmented<SummaryLength>
-            legend="Length"
-            value={summaryLength}
-            onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
-            options={[
-              { value: 'brief', label: 'Brief', disabled: !lengthAvailable('brief') },
-              { value: 'full', label: 'Full', disabled: !lengthAvailable('full') },
-            ]}
-          />
-          <div className={css.grid}>
-            <Check
-              label="Open questions"
-              checked={summaryOptions.openQuestions}
-              onChange={(openQuestions) => setSummaryOptions({ ...summaryOptions, openQuestions })}
-            />
-            <Check
-              label="Source timestamps"
-              checked={summaryOptions.sourceTimestamps}
-              onChange={(sourceTimestamps) =>
-                setSummaryOptions({ ...summaryOptions, sourceTimestamps })
-              }
-            />
-          </div>
-          <p className={styles.muted}>Action-item and decision tables are always included.</p>
-        </Section>
-      )}
+        </div>
+        <p className={styles.muted}>Action-item and decision tables are always included.</p>
+      </Section>
+      <Section legend="Format">
+        <Segmented<ExportFormat>
+          legend="Format"
+          value={effectiveFormat}
+          onChange={setFormat}
+          options={[
+            { value: 'docx', label: '.docx' },
+            { value: 'pdf', label: '.pdf' },
+            { value: 'vtt', label: '.vtt', disabled: usesSummary, tip: VTT_TIP },
+          ]}
+        />
+      </Section>
       {/* One line is always reserved, so a hint appearing moves nothing. */}
       <p className={css.hint} role="status">
         {content === null

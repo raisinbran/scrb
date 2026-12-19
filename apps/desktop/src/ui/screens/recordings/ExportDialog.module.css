@@ -1,11 +1,5 @@
 /* The export dialog's own layout. Colours, radii and gaps come from the shared tokens. */
 
-.top {
-  display: grid;
-  grid-template-columns: 2fr 3fr;
-  gap: var(--space-3);
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -22,10 +16,6 @@
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-text-muted);
-}
-
-.wide {
-  grid-column: 1 / -1;
 }
 
 .grid {
@@ -67,5 +57,18 @@
   min-height: 1lh;
   margin: 0;
   font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.legendToggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: 600;
+}
+
+/* A greyed option stays in place, so ticking the card on or off moves nothing. */
+.row:has(input:disabled) .choice,
+.row:has(input:disabled) .segment {
   color: var(--color-text-muted);
 }
