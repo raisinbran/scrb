@@ -18,13 +18,21 @@ const optBabble = opt('--babble');
 const optArms = opt('--arms');
 const SCORED = flag('--scored-counts');
 const REPEAT = flag('--repeat');
+// Tests A (noise suppression) and B (gain control) need the apm-filter helper (built on Windows):
+// --test A|B  --helper <scrb-apm-filter path>  --cli <whisper-cli path>  --small <small.en model>  --python <python>  --runs <n>
+const TEST = opt('--test');
+const optHelper = opt('--helper');
+const optCli = opt('--cli');
+const optSmall = opt('--small');
+const PY = opt('--python') ?? PY;
+const RUNS = Number(opt('--runs') ?? 1);
 const [assets, tmp, outJson] = argv;
 if (!assets || !tmp || !outJson) throw new Error('usage: <assets> <tmp> <out.json>');
 mkdirSync(tmp, { recursive: true });
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCORER = join(HERE, '..', 'eval', 'score_ami_wer.py');
 const ANN = join(assets, 'downloads/ami/ann');
-const CLI = join(assets, 'upstream/whisper.cpp/build/bin/whisper-cli');
+const CLI = optCli ?? join(assets, 'upstream/whisper.cpp/build/bin/whisper-cli');
 const MODEL = join(assets, 'models/whisper/ggml-large-v3-turbo-q5_0.bin');
 const VAD = join(assets, 'models/whisper/ggml-silero-v6.2.0.bin');
 const MEETINGS = optMeetings ? optMeetings.split(',') : ['ES2004a', 'IS1009a', 'TS3003a'];
@@ -59,7 +67,7 @@ function speakerWords(meeting: string): Map<string, { t: number; w: string }[]> 
 function scoredCounts(meeting: string): Map<string, Map<number, number>> {
   const py = `import sys,json;sys.path.insert(0,${JSON.stringify(join(HERE, '..', 'eval'))});import score_ami_wer as s;a=sys.argv[1];m=sys.argv[2]
 print(json.dumps({sp:{str(t):len(s.reference(a,m,sp,t,t+30)) for t in range(0,3600,30)} for sp in 'ABCDE'}))`;
-  const j = JSON.parse(execFileSync('python3', ['-c', py, ANN, meeting], { encoding: 'utf8' }));
+  const j = JSON.parse(execFileSync(PY, ['-c', py, ANN, meeting], { encoding: 'utf8' }));
   return new Map(Object.entries(j).map(([sp, o]) => [sp, new Map(Object.entries(o as Record<string, number>).map(([t, n]) => [Number(t), n]))]));
 }
 
@@ -188,11 +196,11 @@ const ALL_ARMS: Arm[] = [
 
 const ARMS = optArms ? ALL_ARMS.filter((a) => optArms.split(',').includes(a.id)) : ALL_ARMS;
 
-function transcribe(wav: string, arm: Arm, tag = ''): { words: { t: number; w: string }[]; secs: number } {
+function transcribe(wav: string, arm: Arm, tag = '', model = MODEL): { words: { t: number; w: string }[]; secs: number } {
   const base = wav.replace(/\.wav$/, `.${arm.id}${tag}`);
   const t0 = Date.now();
   if (!existsSync(`${base}.json`)) {
-    const args = ['-m', MODEL, '-f', wav, '-t', '4', '-l', 'en', '-mc', '0', '-ml', '1', '-sow', '-ojf', '-of', base, '-np', '-pp'];
+    const args = ['-m', model, '-f', wav, '-t', '4', '-l', 'en', '-mc', '0', '-ml', '1', '-sow', '-ojf', '-of', base, '-np', '-pp'];
     if (arm.vad) args.push('--vad', '--vad-model', VAD);
     if (arm.threshold !== undefined) args.push('--vad-threshold', String(arm.threshold));
     const r = spawnSync(CLI, args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -210,7 +218,7 @@ function transcribe(wav: string, arm: Arm, tag = ''): { words: { t: number; w: s
 
 function score(w: Win, hyp: string[], file: string): { refWords: number; errors: number } {
   writeFileSync(file, hyp.join(' '));
-  const out = execFileSync('python3', ['-I', SCORER, '--speaker', w.speaker, '--from', String(w.start), '--to', String(w.end), ANN, w.meeting, file], { encoding: 'utf8' });
+  const out = execFileSync(PY, ['-I', SCORER, '--speaker', w.speaker, '--from', String(w.start), '--to', String(w.end), ANN, w.meeting, file], { encoding: 'utf8' });
   const r = JSON.parse(out.trim().split('\n')[0]);
   return { refWords: r.ref_words, errors: Math.round(r.wer * r.ref_words) };
 }
@@ -223,10 +231,74 @@ if (SCORED) {
   const dummy = join(tmp, 'dummy.txt');
   writeFileSync(dummy, 'x');
   for (const w of wins.slice(0, 3)) {
-    const r = JSON.parse(execFileSync('python3', ['-I', SCORER, '--speaker', w.speaker, '--from', String(w.start), '--to', String(w.end), ANN, w.meeting, dummy], { encoding: 'utf8' }).trim().split('\n')[0]);
+    const r = JSON.parse(execFileSync(PY, ['-I', SCORER, '--speaker', w.speaker, '--from', String(w.start), '--to', String(w.end), ANN, w.meeting, dummy], { encoding: 'utf8' }).trim().split('\n')[0]);
     if (r.ref_words !== w.words) throw new Error(`count mismatch ${w.meeting} ${w.start}: ${r.ref_words} vs ${w.words}`);
   }
   console.log('scored-count check OK for 3 windows');
+}
+
+if (TEST) {
+  if (!optHelper) throw new Error('--helper is required with --test');
+  const MODELS = [{ id: 'large', path: MODEL }, ...(optSmall ? [{ id: 'small', path: optSmall }] : [])];
+  type F = { id: string; ns?: string; agc?: boolean };
+  const A_CONDS: Cond[] = [
+    { id: 'clean', make: (_w, _i, x) => x },
+    ...[10, 5].map((snr) => ({ id: `pink-${snr}dB`, make: withSnr((_w, i, n) => pink(n, 1234 + i), snr) })),
+    ...[10, 5].map((snr) => ({ id: `babble-${snr}dB`, make: withSnr((w, i, n) => babble(w.meeting, i, n), snr) })),
+  ];
+  const B_CONDS: Cond[] = [
+    { id: 'normal', make: (_w, _i, x) => x },
+    { id: 'quiet-14dB', make: (_w, _i, x) => gainDb(x, -14) },
+    { id: 'veryquiet-28dB', make: (_w, _i, x) => gainDb(x, -28) },
+  ];
+  const A_ARMS: F[] = [{ id: 'off' }, { id: 'ns-standard', ns: 'moderate' }, { id: 'ns-strong', ns: 'high' }];
+  const B_ARMS: F[] = [{ id: 'off' }, { id: 'agc-on', ns: 'off', agc: true }];
+  const conds = TEST === 'A' ? A_CONDS : B_CONDS;
+  const farms = TEST === 'A' ? A_ARMS : B_ARMS;
+  const rows: unknown[] = [];
+  const repeats: unknown[] = [];
+  let secsAll = 0;
+  for (const c of conds) {
+    const parts = wins.map((w, i) => c.make(w, i, slice(w.meeting, w.start, w.end)));
+    const { x, offs } = join30(parts);
+    const base = join(tmp, `${TEST}.${c.id}.off.wav`);
+    writeWav(base, x);
+    const silent = join(tmp, `${TEST}.${c.id}.ref.wav`);
+    writeWav(silent, new Float32Array(x.length));
+    for (const fa of farms) {
+      let wav = base;
+      if (fa.ns) {
+        wav = join(tmp, `${TEST}.${c.id}.${fa.id}.wav`);
+        const r = spawnSync(optHelper, ['--mic', base, '--ref', silent, '--out', wav, '--ns', fa.ns, '--aec', 'off', '--agc', fa.agc ? 'on' : 'off'], { stdio: ['ignore', 'ignore', 'pipe'] });
+        if (r.status !== 0) throw new Error(`helper failed (${fa.id}/${c.id}): ${r.stderr?.toString().slice(-300)}`);
+      }
+      for (const m of MODELS) {
+        for (let run = 0; run < RUNS; run++) {
+          const arm: Arm = { id: fa.id, vad: true };
+          const tag = `.${m.id}${run ? `.r${run}` : ''}`;
+          const { words, secs } = transcribe(wav, arm, tag, m.path);
+          secsAll += secs;
+          let errors = 0, ref = 0;
+          wins.forEach((w, i) => {
+            const s = score(w, words.filter((h) => h.t >= offs[i] && h.t < offs[i] + WIN + GAP).map((h) => h.w), join(tmp, 'hyp.txt'));
+            errors += s.errors; ref += s.refWords;
+          });
+          rows.push({ test: TEST, condition: c.id, arm: fa.id, model: m.id, run, errors, refWords: ref, wer: +(100 * errors / ref).toFixed(1), secs });
+          console.log(TEST, c.id, fa.id, m.id, run, errors, ref, (100 * errors / ref).toFixed(1), Math.round(secs));
+          if (REPEAT && TEST === 'A' && c.id === 'clean' && fa.id === 'off' && m.id === 'large' && run === 0) {
+            const again = transcribe(wav, arm, `${tag}.rep`, m.path);
+            const same = JSON.stringify(again.words.map((h) => h.w)) === JSON.stringify(words.map((h) => h.w));
+            let e2 = 0;
+            wins.forEach((w, i) => { e2 += score(w, again.words.filter((h) => h.t >= offs[i] && h.t < offs[i] + WIN + GAP).map((h) => h.w), join(tmp, 'hyp.txt')).errors; });
+            repeats.push({ identicalWords: same, errorsFirst: errors, errorsSecond: e2 });
+            console.log('repeat', same, errors, e2);
+          }
+        }
+      }
+    }
+    writeFileSync(outJson, JSON.stringify({ windows: wins, rows, repeats, runSeconds: Math.round(secsAll) }, null, 1));
+  }
+  process.exit(0);
 }
 const results: Record<string, unknown> = { windows: wins, rows: [], falseTriggers: [], runSeconds: 0 };
 let runSecs = 0;
