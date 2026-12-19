@@ -55,3 +55,5 @@ export type { VoiceProfile, VoiceContribution } from './db/voice-profiles.ts';
 export type { VoicesFile, VoiceEntry } from './voices-file.ts';
 export type { StoredSuggestion } from './suggestions-file.ts';
 export { INDEX_VERSION } from './db/migrations.ts';
+export { previewTranscriptTrim, trimTranscript } from './trim.ts';
+export type { TrimReport, TrimWindow, TrimmedTranscript } from './trim.ts';
