@@ -8,7 +8,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodeWav, parseWav } from '../noise-bleed-metrics.mjs';
 
-const [assets, tmp, outJson] = process.argv.slice(2);
+// Options (defaults keep round 1 reproducible): --meetings a,b,c  --babble a,b,c  --arms current,vad-0.3
+// --scored-counts (count window words exactly as score_ami_wer.py) --repeat (rerun current/clean, compare text)
+const argv = process.argv.slice(2);
+const opt = (name: string) => { const i = argv.indexOf(name); if (i < 0) return undefined; const [, v] = argv.splice(i, 2); return v; };
+const flag = (name: string) => { const i = argv.indexOf(name); if (i < 0) return false; argv.splice(i, 1); return true; };
+const optMeetings = opt('--meetings');
+const optBabble = opt('--babble');
+const optArms = opt('--arms');
+const SCORED = flag('--scored-counts');
+const REPEAT = flag('--repeat');
+const [assets, tmp, outJson] = argv;
 if (!assets || !tmp || !outJson) throw new Error('usage: <assets> <tmp> <out.json>');
 mkdirSync(tmp, { recursive: true });
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -17,7 +27,9 @@ const ANN = join(assets, 'downloads/ami/ann');
 const CLI = join(assets, 'upstream/whisper.cpp/build/bin/whisper-cli');
 const MODEL = join(assets, 'models/whisper/ggml-large-v3-turbo-q5_0.bin');
 const VAD = join(assets, 'models/whisper/ggml-silero-v6.2.0.bin');
-const MEETINGS = ['ES2004a', 'IS1009a', 'TS3003a'];
+const MEETINGS = optMeetings ? optMeetings.split(',') : ['ES2004a', 'IS1009a', 'TS3003a'];
+/** Meetings whose windows make babble; for round 1 the test meetings themselves (other meeting than the window). */
+const BABBLE = optBabble ? optBabble.split(',') : MEETINGS;
 const RATE = 16_000;
 const WIN = 30;
 const GAP = 1; // seconds of digital silence between joined windows
@@ -43,11 +55,20 @@ function speakerWords(meeting: string): Map<string, { t: number; w: string }[]> 
 }
 
 /** Non-overlapping 30 s windows, in time order, where one speaker has >=90% of words and >=60 words. */
+/** Reference word count per speaker per window start, exactly as score_ami_wer.py's reference() counts them. */
+function scoredCounts(meeting: string): Map<string, Map<number, number>> {
+  const py = `import sys,json;sys.path.insert(0,${JSON.stringify(join(HERE, '..', 'eval'))});import score_ami_wer as s;a=sys.argv[1];m=sys.argv[2]
+print(json.dumps({sp:{str(t):len(s.reference(a,m,sp,t,t+30)) for t in range(0,3600,30)} for sp in 'ABCDE'}))`;
+  const j = JSON.parse(execFileSync('python3', ['-c', py, ANN, meeting], { encoding: 'utf8' }));
+  return new Map(Object.entries(j).map(([sp, o]) => [sp, new Map(Object.entries(o as Record<string, number>).map(([t, n]) => [Number(t), n]))]));
+}
+
 function qualifying(meeting: string): Win[] {
   const sw = speakerWords(meeting);
+  const sc = SCORED ? scoredCounts(meeting) : undefined;
   const res: Win[] = [];
   for (let s = 0; s + WIN <= 3600; s += WIN) {
-    const counts = [...sw].map(([sp, a]) => [sp, a.filter((x) => x.t >= s && x.t < s + WIN).reduce((n, x) => n + norm(x.w).length, 0)] as const);
+    const counts = [...sw].map(([sp, a]) => [sp, sc ? sc.get(sp)!.get(s)! : a.filter((x) => x.t >= s && x.t < s + WIN).reduce((n, x) => n + norm(x.w).length, 0)] as const);
     const total = counts.reduce((n, [, c]) => n + c, 0);
     const [sp, c] = counts.reduce((a, b) => (b[1] > a[1] ? b : a));
     if (total && c >= 60 && c / total >= 0.9) res.push({ meeting, speaker: sp, start: s, end: s + WIN, words: c });
@@ -113,7 +134,7 @@ const sum = (...xs: Float32Array[]) => xs[0].map((_, i) => xs.reduce((a, x) => a
 
 /** Babble: three consecutive qualifying windows (other meeting) summed; `k` picks which three, deterministic. */
 function babble(notMeeting: string, k: number, len: number): Float32Array {
-  const pool = MEETINGS.filter((m) => m !== notMeeting).flatMap(qualifying);
+  const pool = BABBLE.filter((m) => m !== notMeeting).flatMap(qualifying);
   const parts = [0, 1, 2].map((j) => {
     const w = pool[(k * 3 + j) % pool.length];
     const x = slice(w.meeting, w.start, w.end);
@@ -156,7 +177,7 @@ function energyGate(x: Float32Array, dbfs: number): Float32Array {
 
 // --- recognizer ---
 type Arm = { id: string; vad: boolean; threshold?: number; gate?: number };
-const ARMS: Arm[] = [
+const ALL_ARMS: Arm[] = [
   { id: 'current', vad: true },
   { id: 'vad-0.3', vad: true, threshold: 0.3 },
   { id: 'vad-0.7', vad: true, threshold: 0.7 },
@@ -165,8 +186,10 @@ const ARMS: Arm[] = [
   { id: 'gate-45', vad: true, gate: -45 },
 ];
 
-function transcribe(wav: string, arm: Arm): { words: { t: number; w: string }[]; secs: number } {
-  const base = wav.replace(/\.wav$/, `.${arm.id}`);
+const ARMS = optArms ? ALL_ARMS.filter((a) => optArms.split(',').includes(a.id)) : ALL_ARMS;
+
+function transcribe(wav: string, arm: Arm, tag = ''): { words: { t: number; w: string }[]; secs: number } {
+  const base = wav.replace(/\.wav$/, `.${arm.id}${tag}`);
   const t0 = Date.now();
   if (!existsSync(`${base}.json`)) {
     const args = ['-m', MODEL, '-f', wav, '-t', '4', '-l', 'en', '-mc', '0', '-ml', '1', '-sow', '-ojf', '-of', base, '-np', '-pp'];
@@ -195,6 +218,16 @@ function score(w: Win, hyp: string[], file: string): { refWords: number; errors:
 function writeWav(path: string, x: Float32Array) { writeFileSync(path, encodeWav(x, RATE)); }
 
 const wins = pickWindows();
+if (SCORED) {
+  // Prove the selection counts equal the scorer's own ref_words for the first 3 windows.
+  const dummy = join(tmp, 'dummy.txt');
+  writeFileSync(dummy, 'x');
+  for (const w of wins.slice(0, 3)) {
+    const r = JSON.parse(execFileSync('python3', ['-I', SCORER, '--speaker', w.speaker, '--from', String(w.start), '--to', String(w.end), ANN, w.meeting, dummy], { encoding: 'utf8' }).trim().split('\n')[0]);
+    if (r.ref_words !== w.words) throw new Error(`count mismatch ${w.meeting} ${w.start}: ${r.ref_words} vs ${w.words}`);
+  }
+  console.log('scored-count check OK for 3 windows');
+}
 const results: Record<string, unknown> = { windows: wins, rows: [], falseTriggers: [], runSeconds: 0 };
 let runSecs = 0;
 
@@ -212,6 +245,14 @@ for (const c of CONDS) {
       const s = score(w, hyp, join(tmp, 'hyp.txt'));
       errors += s.errors; ref += s.refWords;
     });
+    if (REPEAT && c.id === 'clean' && arm.id === 'current') {
+      const again = transcribe(wav, arm, '.rep');
+      const same = JSON.stringify(again.words.map((h) => h.w)) === JSON.stringify(words.map((h) => h.w));
+      let e2 = 0;
+      wins.forEach((w, i) => { e2 += score(w, again.words.filter((h) => h.t >= offs[i] && h.t < offs[i] + WIN + GAP).map((h) => h.w), join(tmp, 'hyp.txt')).errors; });
+      (results as Record<string, unknown>).repeatCheck = { identicalWords: same, errorsFirst: errors, errorsSecond: e2 };
+      console.log('repeat', same, errors, e2);
+    }
     (results.rows as unknown[]).push({ condition: c.id, arm: arm.id, errors, refWords: ref, wer: +(100 * errors / ref).toFixed(1), secs });
     console.log(c.id, arm.id, errors, ref, (100 * errors / ref).toFixed(1));
   }
@@ -224,7 +265,7 @@ const N = 180 * RATE;
 const noiseOnly: Record<string, Float32Array> = {
   'pink-only': scaleTo(pink(N, 1234), noiseLevel),
   'babble-only': (() => {
-    const ws = MEETINGS.flatMap(qualifying);
+    const ws = BABBLE.flatMap(qualifying);
     const stream = (o: number) => { const a: Float32Array[] = []; for (let j = 0; j < 6; j++) { const w = ws[(o + j) % ws.length]; a.push(slice(w.meeting, w.start, w.end)); } const out = new Float32Array(N); a.forEach((p, j) => out.set(p.subarray(0, Math.min(p.length, N - j * WIN * RATE)), j * WIN * RATE)); return out; };
     return scaleTo(sum(stream(0), stream(7), stream(14)), noiseLevel);
   })(),
