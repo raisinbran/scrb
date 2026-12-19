@@ -408,17 +408,21 @@ describe('screens', () => {
       expect(await screen.findByText('No terms yet')).toBeTruthy();
     });
 
-    it('marks a disabled entry and enables it', async () => {
+    it('marks a disabled entry and greys out Enable as a placeholder', async () => {
       renderScreen(backend, <VocabularyScreen />);
       await pick('Q-Track');
       // One badge in the list row, one beside the name in the panel.
       expect((await screen.findAllByText('Disabled', { selector: 'span' })).length).toBe(2);
-      fireEvent.click(screen.getByRole('button', { name: 'Enable Q-Track' }));
-      await vi.waitFor(() =>
-        expect(screen.queryAllByText('Disabled', { selector: 'span' }).length).toBe(0),
+      const enable = screen.getByRole('button', { name: 'Enable Q-Track' });
+      expect(enable.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.focus(enable);
+      expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
+        "Placeholder: words aren't used for transcription yet.",
       );
+      fireEvent.click(enable);
+      expect(screen.getAllByText('Disabled', { selector: 'span' }).length).toBe(2);
       const terms = await backend.call('listTerms');
-      expect(terms.find((term) => term.id === 'term-3')?.history.at(-1)?.action).toBe('enabled');
+      expect(terms.find((term) => term.id === 'term-3')?.enabled).toBe(false);
     });
 
     it('edits spelling and misheard versions', async () => {
@@ -609,6 +613,14 @@ describe('screens', () => {
         expect((control as HTMLInputElement).disabled).toBe(true);
         expect(control.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
       }
+      // Each greyed-out row says why in a tooltip that starts with one word.
+      const gainRow = screen
+        .getByRole('checkbox', { name: /Automatic gain control/ })
+        .closest('label') as HTMLElement;
+      fireEvent.focus(gainRow);
+      expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
+        "Placeholder: this doesn't change microphone gain yet.",
+      );
       expect(
         (screen.getByRole('combobox', { name: 'Noise suppression' }) as HTMLSelectElement).value,
       ).toBe('strong');
