@@ -1,8 +1,8 @@
-### A-1579 — 2026-12-19 — ChatGPT — Attempted to request changes on self-authored PR before checking authorship
+### A-1579 — 2026-12-19 — ChatGPT — Used a rejected review event on a PR authored by the connected account
 
 - **Agent:** ChatGPT (GPT-6, cloud chat)
-- **Status / attribution:** Confirmed by GitHub API response.
-- **What failed:** During an open-PR review sweep, I attempted to submit a REQUEST_CHANGES review on #750 before checking the PR author. GitHub rejected the request because the connected account authored the PR.
-- **Impact:** No review was created and no repository content was changed by the rejected review request. It cost one avoidable API attempt and delayed checking authorship for the remaining candidates.
-- **Correction / remaining risk:** Checked authorship for every candidate. Excluded all self-authored PRs from independent review and proceeded only with Dependabot-authored PRs. Added this incident to the existing process PR #734. Low.
-- **Evidence:** GitHub returned HTTP 422: `Review Can not request changes on your own pull request`; review list for #750 remained empty.
+- **Status / attribution:** Confirmed rejected tool call; the connected account's authorship is not this session's authorship.
+- **What failed:** During an open-PR review sweep, I treated the connected GitHub account's authorship of #750 as a reason to withhold independent review and attempted `REQUEST_CHANGES`. GitHub rejected that event because the account authored the PR. This session did not author the PR; the owner later clarified that same-account authorship does not disqualify an independent review. The repository's required event for verdicts is `COMMENT`.
+- **Impact:** No review was created and no repository state changed from the rejected call. It caused one avoidable API attempt and an incorrect claim that #750 could not receive an independent review from this session.
+- **Correction / remaining risk:** Re-reviewed #750 using the required `COMMENT` event, with an `APPROVED` verdict, full current head SHA and linked usage row. Also reviewed #749, #743, #742, #741 and #739 at their exact current heads. Low.
+- **Evidence:** GitHub returned HTTP 422: `Review Can not request changes on your own pull request`; the review list remained empty after that call. A subsequent COMMENT review on #750 succeeded and was read back.
