@@ -226,6 +226,21 @@ describe('commas and wired entry points', () => {
     expect(shown(r)).toEqual(['we go']);
   });
 
+  it.each(['it', 'you', 'so'])('keeps a comma repeat of "%s"', (w) => {
+    expect(shown(applyDisfluencyFilter([seg(`if ${w}, ${w} breaks`)], BOTH))).toEqual([
+      `if ${w}, ${w} breaks`,
+    ]);
+  });
+
+  it('keeps "if you drop it, it breaks" intact', () => {
+    const text = 'if you drop it, it breaks';
+    expect(shown(applyDisfluencyFilter([seg(text)], BOTH))).toEqual([text]);
+  });
+
+  it.each(['it', 'you', 'so'])('still collapses a plain repeat of "%s"', (w) => {
+    expect(shown(applyDisfluencyFilter([seg(`${w} ${w} go`)], BOTH))).toEqual([`${w} go`]);
+  });
+
   it('collapses when a hidden filler ends the sentence (owner decision 2026-12-18)', () => {
     expect(shown(applyDisfluencyFilter([seg('I um. I agree')], BOTH))).toEqual(['I agree']);
   });
