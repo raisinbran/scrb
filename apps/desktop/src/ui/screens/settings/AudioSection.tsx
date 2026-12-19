@@ -1,18 +1,12 @@
 import { cloneElement, Fragment, type ReactElement } from 'react';
 import { IconButton } from '../../components/IconButton.tsx';
-import type { AudioSettings, InputDevice, MeetingApp, NoiseSuppression } from '@scrb/contracts';
+import type { AudioSettings, InputDevice, MeetingApp } from '@scrb/contracts';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { MicTest } from '../live/MicTest.tsx';
 import { PRESET_OPTIONS, type PresetControls } from './presets.ts';
 import styles from '../SettingsScreen.module.css';
 
 const DEFAULT_SENSITIVITY_DB = -40;
-
-const NOISE_OPTIONS: { value: NoiseSuppression; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'standard', label: 'Standard' },
-  { value: 'strong', label: 'Strong' },
-];
 
 type ToggleKey =
   | 'echoCancellation'
@@ -117,10 +111,9 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
         devices={devices}
       />
       <p id="audio-processing-unavailable" className={styles.help}>
-        Noise suppression, gain, sensitivity and the profiles below are coming in a later version.
-        They do not change your recordings yet. Echo cancellation and Bypass only affect
-        experimental echo paths (Windows transcript echo removal, macOS capture) that are off by
-        default.
+        Gain, sensitivity and the profiles below are coming in a later version. They do not change
+        your recordings yet. Echo cancellation and Bypass only affect experimental echo paths
+        (Windows transcript echo removal, macOS capture) that are off by default.
       </p>
       <fieldset className={styles.group}>
         <legend className={`${styles.groupLabel} ${styles.legendRow}`}>
@@ -145,23 +138,6 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       </fieldset>
 
       <div className={styles.fields}>
-        {lockable(
-          'noiseSuppression',
-          <label className={styles.field}>
-            Noise suppression
-            <select
-              disabled
-              aria-describedby="audio-processing-unavailable"
-              value={audio.noiseSuppression}
-            >
-              {NOISE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>,
-        )}
         {PRESET_TOGGLES.map((toggle) => (
           <Fragment key={toggle.key}>
             {lockable(
