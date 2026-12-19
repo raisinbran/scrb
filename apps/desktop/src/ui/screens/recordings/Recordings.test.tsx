@@ -1714,7 +1714,7 @@ describe('Recordings', () => {
       renderScreen();
       const dialog = await openExport(/Depot rollout/);
       const call = vi.spyOn(backend, 'call');
-      fireEvent.click(within(dialog).getByRole('radio', { name: 'Both' }));
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
       fireEvent.click(within(dialog).getByRole('radio', { name: '.pdf' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
       fireEvent.click(await button('Show in folder', SLOW));
@@ -1737,7 +1737,7 @@ describe('Recordings', () => {
       const vtt = within(dialog).getByRole('radio', { name: '.vtt' }) as HTMLInputElement;
       fireEvent.click(vtt);
       expect(vtt.checked).toBe(true);
-      fireEvent.click(within(dialog).getByRole('radio', { name: 'Both' }));
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
       expect(vtt.disabled).toBe(true);
       const docx = within(dialog).getByRole('radio', { name: '.docx' }) as HTMLInputElement;
       expect(docx.checked).toBe(true);
@@ -1746,7 +1746,7 @@ describe('Recordings', () => {
     it('needs a summary before exporting one', async () => {
       renderScreen();
       const dialog = await openExport(/Imported interview/);
-      const summary = within(dialog).getByRole('radio', { name: 'Summary' }) as HTMLInputElement;
+      const summary = within(dialog).getByRole('checkbox', { name: 'Summary' }) as HTMLInputElement;
       expect(summary.disabled).toBe(true);
     });
 
@@ -1769,6 +1769,54 @@ describe('Recordings', () => {
       expect(await button('Export', SLOW)).toBeTruthy();
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.queryByText('Export cancelled.')).toBeNull();
+    });
+
+    it('explains the options with info buttons', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      for (const name of [
+        'About show corrections',
+        'About hide filler words',
+        'About hide repeated words',
+        'About .vtt',
+      ]) {
+        expect(within(dialog).getByRole('button', { name })).toBeTruthy();
+      }
+    });
+
+    it('offers Transcript and Summary as checkboxes with no Both option', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      expect(within(dialog).queryByRole('radio', { name: 'Both' })).toBeNull();
+      const transcript = within(dialog).getByRole('checkbox', {
+        name: 'Transcript',
+      }) as HTMLInputElement;
+      fireEvent.click(transcript);
+      expect(
+        (within(dialog).getByRole('button', { name: 'Export' }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+
+    it('remembers the last export settings', async () => {
+      window.localStorage.removeItem('scrb.export.last');
+      renderScreen();
+      let dialog = await openExport(/Depot rollout/);
+      fireEvent.click(within(dialog).getByRole('radio', { name: '.pdf' }));
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Timestamps' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
+      await screen.findByText(/^Saved /, {}, SLOW);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), SLOW);
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Transcript' }));
+      dialog = await screen.findByRole('dialog', { name: 'Export meeting' });
+      expect(
+        (within(dialog).getByRole('radio', { name: '.pdf' }) as HTMLInputElement).checked,
+      ).toBe(true);
+      expect(
+        (within(dialog).getByRole('checkbox', { name: 'Timestamps' }) as HTMLInputElement).checked,
+      ).toBe(false);
+      window.localStorage.removeItem('scrb.export.last');
     });
 
     it('closes with Escape', async () => {

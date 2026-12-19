@@ -12,26 +12,133 @@ import type {
 import { useBackend } from '../../lib/backend-context.tsx';
 import { Modal } from './Modal.tsx';
 import { Progress } from '../../components/Progress.tsx';
+import { IconButton } from '../../components/IconButton.tsx';
+import { readStored, writeStored } from '../../lib/stored-value.ts';
 import styles from './recordings.module.css';
+import css from './ExportDialog.module.css';
 
-const TRANSCRIPT_OPTIONS: [
-  Exclude<keyof TranscriptExportOptions, 'hideFillerWords' | 'hideRepeatedWords'>,
-  string,
-][] = [
-  ['title', 'Title'],
-  ['date', 'Date'],
-  ['duration', 'Duration'],
-  ['speakerNames', 'Speaker names'],
-  ['timestamps', 'Timestamps'],
-  ['showCorrections', 'Show corrections'],
+type OptionKey = Exclude<keyof TranscriptExportOptions, 'hideFillerWords' | 'hideRepeatedWords'>;
+
+const TRANSCRIPT_OPTIONS: { key: OptionKey; label: string; tip?: string }[] = [
+  { key: 'title', label: 'Title' },
+  { key: 'date', label: 'Date' },
+  { key: 'duration', label: 'Duration' },
+  { key: 'speakerNames', label: 'Speaker names' },
+  { key: 'timestamps', label: 'Timestamps' },
+  {
+    key: 'showCorrections',
+    label: 'Show corrections',
+    tip: 'Shows the original wording beside each corrected word. Example: “Tuesday”, then “Tuesdy” crossed out.',
+  },
 ];
 
-const HIDE_OPTIONS: ['hideFillerWords' | 'hideRepeatedWords', string][] = [
-  ['hideFillerWords', 'Hide filler words'],
-  ['hideRepeatedWords', 'Hide repeated words'],
+const HIDE_OPTIONS: {
+  key: 'hideFillerWords' | 'hideRepeatedWords';
+  label: string;
+  tip: string;
+}[] = [
+  {
+    key: 'hideFillerWords',
+    label: 'Hide filler words',
+    tip: 'Leaves out words like “um” and “uh”. Example: “So, um, we start” becomes “So, we start”.',
+  },
+  {
+    key: 'hideRepeatedWords',
+    label: 'Hide repeated words',
+    tip: 'Keeps one copy of a word said twice in a row. Example: “I, I think” becomes “I think”.',
+  },
 ];
 
-function Choice<T extends string>({
+const VTT_TIP =
+  'WebVTT, a plain-text subtitle file with a timestamp on each line, for video players and caption tools. Transcript only.';
+
+/** What the dialog remembers between exports. The two hide switches follow the transcript view instead. */
+const REMEMBER_KEY = 'scrb.export.last';
+
+interface Remembered {
+  transcript: boolean;
+  summary: boolean;
+  format: ExportFormat;
+  options: Record<OptionKey, boolean>;
+  length: SummaryLength;
+  openQuestions: boolean;
+  sourceTimestamps: boolean;
+}
+
+function readRemembered(): Remembered | null {
+  const raw = readStored<Partial<Remembered>>(REMEMBER_KEY);
+  if (raw === null || typeof raw !== 'object') return null;
+  const flag = (value: unknown, fallback: boolean) =>
+    typeof value === 'boolean' ? value : fallback;
+  const options = {} as Record<OptionKey, boolean>;
+  for (const { key } of TRANSCRIPT_OPTIONS) {
+    options[key] = flag(
+      (raw.options as Record<string, unknown> | undefined)?.[key],
+      key !== 'showCorrections',
+    );
+  }
+  return {
+    transcript: flag(raw.transcript, true),
+    summary: flag(raw.summary, false),
+    format: raw.format === 'pdf' || raw.format === 'vtt' ? raw.format : 'docx',
+    options,
+    length: raw.length === 'full' ? 'full' : 'brief',
+    openQuestions: flag(raw.openQuestions, true),
+    sourceTimestamps: flag(raw.sourceTimestamps, true),
+  };
+}
+
+function Check({
+  label,
+  checked,
+  disabled,
+  tip,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  tip?: string;
+  onChange(checked: boolean): void;
+}) {
+  return (
+    <div className={css.row}>
+      <label className={css.choice}>
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled ?? false}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        {label}
+      </label>
+      {tip && <IconButton label={`About ${label.toLowerCase()}`} icon="info" tip={tip} />}
+    </div>
+  );
+}
+
+function Section({
+  legend,
+  children,
+  className,
+}: {
+  legend: string;
+  children: ReactNode;
+  className?: string | undefined;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={legend}
+      className={[css.section, className].filter(Boolean).join(' ')}
+    >
+      <h3 className={css.legend}>{legend}</h3>
+      {children}
+    </div>
+  );
+}
+
+function Segmented<T extends string>({
   legend,
   value,
   options,
@@ -39,34 +146,29 @@ function Choice<T extends string>({
 }: {
   legend: string;
   value: T;
-  options: { value: T; label: string; disabled?: boolean }[];
+  options: { value: T; label: string; disabled?: boolean; tip?: string }[];
   onChange(value: T): void;
 }) {
   return (
-    <fieldset className={styles.fieldset}>
-      <legend className={styles.legend}>{legend}</legend>
+    <div className={css.segmented} role="radiogroup" aria-label={legend}>
       {options.map((option) => (
-        <label key={option.value} className={styles.check}>
-          <input
-            type="radio"
-            name={legend}
-            checked={option.value === value}
-            disabled={option.disabled ?? false}
-            onChange={() => onChange(option.value)}
-          />
-          {option.label}
-        </label>
+        <div key={option.value} className={css.row}>
+          <label className={css.segment}>
+            <input
+              type="radio"
+              name={legend}
+              checked={option.value === value}
+              disabled={option.disabled ?? false}
+              onChange={() => onChange(option.value)}
+            />
+            <span>{option.label}</span>
+          </label>
+          {option.tip && (
+            <IconButton label={`About ${option.label}`} icon="info" tip={option.tip} />
+          )}
+        </div>
       ))}
-    </fieldset>
-  );
-}
-
-function Group({ legend, children }: { legend: string; children: ReactNode }) {
-  return (
-    <fieldset className={styles.fieldset}>
-      <legend className={styles.legend}>{legend}</legend>
-      {children}
-    </fieldset>
+    </div>
   );
 }
 
@@ -102,8 +204,12 @@ export function ExportDialog({
   const meetingId = meeting.id;
   const hasSummary = meeting.summaryState !== 'notGenerated';
   const [summary, setSummary] = useState<MeetingSummaryDoc | null>(null);
-  const [content, setContent] = useState<ExportContent>('transcript');
-  const [format, setFormat] = useState<ExportFormat>('docx');
+  const [remembered] = useState(readRemembered);
+  const [wantTranscript, setWantTranscript] = useState(remembered?.transcript ?? true);
+  const [wantSummary, setWantSummary] = useState(hasSummary && (remembered?.summary ?? false));
+  const [format, setFormat] = useState<ExportFormat>(
+    remembered?.format === 'vtt' && remembered.summary ? 'docx' : (remembered?.format ?? 'docx'),
+  );
   const [transcriptOptions, setTranscriptOptions] = useState<TranscriptExportOptions>({
     title: true,
     date: true,
@@ -111,13 +217,14 @@ export function ExportDialog({
     speakerNames: true,
     timestamps: true,
     showCorrections: false,
+    ...remembered?.options,
     hideFillerWords,
     hideRepeatedWords,
   });
   const [summaryOptions, setSummaryOptions] = useState<SummaryExportOptions>({
-    length: defaultLength,
-    openQuestions: true,
-    sourceTimestamps: true,
+    length: remembered?.length ?? defaultLength,
+    openQuestions: remembered?.openQuestions ?? true,
+    sourceTimestamps: remembered?.sourceTimestamps ?? true,
   });
   const [progress, setProgress] = useState<Progress>({ step: 'choosing' });
   const [folderError, setFolderError] = useState<string | null>(null);
@@ -146,13 +253,44 @@ export function ExportDialog({
       ? 'full'
       : 'brief';
 
+  const usesTranscript = wantTranscript;
+  const usesSummary = wantSummary;
+  const content: ExportContent | null =
+    usesTranscript && usesSummary
+      ? 'both'
+      : usesTranscript
+        ? 'transcript'
+        : usesSummary
+          ? 'summary'
+          : null;
+  // WebVTT holds the transcript only, so it is unavailable once a summary is included.
+  const effectiveFormat: ExportFormat = usesSummary && format === 'vtt' ? 'docx' : format;
+
   const start = async () => {
+    if (content === null) return;
+    const shown = transcriptOptions;
+    writeStored(REMEMBER_KEY, {
+      transcript: usesTranscript,
+      summary: usesSummary,
+      format: effectiveFormat,
+      options: {
+        title: shown.title,
+        date: shown.date,
+        duration: shown.duration,
+        speakerNames: shown.speakerNames,
+        timestamps: shown.timestamps,
+        showCorrections: shown.showCorrections,
+      },
+      length: summaryLength,
+      openQuestions: summaryOptions.openQuestions,
+      sourceTimestamps: summaryOptions.sourceTimestamps,
+    } satisfies Remembered);
     setProgress({ step: 'exporting' });
     try {
       const response = await backend.call('exportMeeting', {
         meetingId,
         content,
-        format,
+        format: effectiveFormat,
         transcript: transcriptOptions,
         summary: { ...summaryOptions, length: summaryLength },
       });
@@ -202,9 +340,6 @@ export function ExportDialog({
     );
   }
 
-  const usesTranscript = content !== 'summary';
-  const usesSummary = content !== 'transcript';
-
   return (
     <Modal title="Export meeting" onClose={onClose}>
       {progress.step === 'failed' && (
@@ -212,94 +347,93 @@ export function ExportDialog({
           {progress.message}
         </p>
       )}
-      <div className={styles.exportGrid}>
-        <Choice<ExportContent>
-          legend="Include"
-          value={content}
-          onChange={(value) => {
-            setContent(value);
-            if (value !== 'transcript' && format === 'vtt') setFormat('docx');
-          }}
-          options={[
-            { value: 'transcript', label: 'Transcript' },
-            { value: 'summary', label: 'Summary', disabled: !hasSummary },
-            { value: 'both', label: 'Both', disabled: !hasSummary },
-          ]}
-        />
-        <Choice<ExportFormat>
-          legend="Format"
-          value={format}
-          onChange={setFormat}
-          options={[
-            { value: 'docx', label: '.docx' },
-            { value: 'pdf', label: '.pdf' },
-            { value: 'vtt', label: '.vtt', disabled: usesSummary },
-          ]}
-        />
-        {usesTranscript && (
-          <Group legend="Transcript options">
-            {TRANSCRIPT_OPTIONS.map(([key, label]) => (
-              <label key={key} className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={transcriptOptions[key]}
-                  onChange={(event) =>
-                    setTranscriptOptions({ ...transcriptOptions, [key]: event.target.checked })
-                  }
-                />
-                {label}
-              </label>
-            ))}
-            {HIDE_OPTIONS.map(([key, label]) => (
-              <label key={key} className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={transcriptOptions[key] === true}
-                  onChange={(event) =>
-                    setTranscriptOptions({ ...transcriptOptions, [key]: event.target.checked })
-                  }
-                />
-                {label}
-              </label>
-            ))}
-          </Group>
-        )}
-        {usesSummary && (
-          <Group legend="Summary options">
-            <Choice<SummaryLength>
-              legend="Length"
-              value={summaryLength}
-              onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
-              options={[
-                { value: 'brief', label: 'Brief', disabled: !lengthAvailable('brief') },
-                { value: 'full', label: 'Full', disabled: !lengthAvailable('full') },
-              ]}
-            />
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={summaryOptions.openQuestions}
-                onChange={(event) =>
-                  setSummaryOptions({ ...summaryOptions, openQuestions: event.target.checked })
-                }
-              />
-              Open questions
-            </label>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={summaryOptions.sourceTimestamps}
-                onChange={(event) =>
-                  setSummaryOptions({ ...summaryOptions, sourceTimestamps: event.target.checked })
-                }
-              />
-              Source timestamps
-            </label>
-            <p className={styles.muted}>Action-item and decision tables are always included.</p>
-          </Group>
-        )}
+      <div className={css.top}>
+        <Section legend="Include">
+          <Check label="Transcript" checked={wantTranscript} onChange={setWantTranscript} />
+          <Check
+            label="Summary"
+            checked={wantSummary}
+            disabled={!hasSummary}
+            onChange={setWantSummary}
+          />
+        </Section>
+        <Section legend="Format">
+          <Segmented<ExportFormat>
+            legend="Format"
+            value={effectiveFormat}
+            onChange={setFormat}
+            options={[
+              { value: 'docx', label: '.docx' },
+              { value: 'pdf', label: '.pdf' },
+              { value: 'vtt', label: '.vtt', disabled: usesSummary, tip: VTT_TIP },
+            ]}
+          />
+        </Section>
       </div>
-      {!hasSummary && <p className={styles.muted}>Generate a summary to export it.</p>}
+      {usesTranscript && (
+        <Section legend="Transcript options" className={css.wide}>
+          <div className={css.grid}>
+            {TRANSCRIPT_OPTIONS.map(({ key, label, tip }) => (
+              <Check
+                key={key}
+                label={label}
+                checked={transcriptOptions[key]}
+                {...(tip ? { tip } : {})}
+                onChange={(checked) =>
+                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
+                }
+              />
+            ))}
+            {HIDE_OPTIONS.map(({ key, label, tip }) => (
+              <Check
+                key={key}
+                label={label}
+                checked={transcriptOptions[key] === true}
+                tip={tip}
+                onChange={(checked) =>
+                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
+                }
+              />
+            ))}
+          </div>
+        </Section>
+      )}
+      {usesSummary && (
+        <Section legend="Summary options" className={css.wide}>
+          <Segmented<SummaryLength>
+            legend="Length"
+            value={summaryLength}
+            onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
+            options={[
+              { value: 'brief', label: 'Brief', disabled: !lengthAvailable('brief') },
+              { value: 'full', label: 'Full', disabled: !lengthAvailable('full') },
+            ]}
+          />
+          <div className={css.grid}>
+            <Check
+              label="Open questions"
+              checked={summaryOptions.openQuestions}
+              onChange={(openQuestions) => setSummaryOptions({ ...summaryOptions, openQuestions })}
+            />
+            <Check
+              label="Source timestamps"
+              checked={summaryOptions.sourceTimestamps}
+              onChange={(sourceTimestamps) =>
+                setSummaryOptions({ ...summaryOptions, sourceTimestamps })
+              }
+            />
+          </div>
+          <p className={styles.muted}>Action-item and decision tables are always included.</p>
+        </Section>
+      )}
+      {/* One line is always reserved, so a hint appearing moves nothing. */}
+      <p className={css.hint} role="status">
+        {content === null
+          ? 'Choose something to include.'
+          : !hasSummary
+            ? 'Generate a summary to export it.'
+            : ''}
+      </p>
       <div className={styles.modalActions}>
         <button type="button" className={styles.button} onClick={onClose}>
           Cancel
@@ -308,6 +442,7 @@ export function ExportDialog({
           type="button"
           data-autofocus
           className={styles.primary}
+          disabled={content === null}
           onClick={() => void start()}
         >
           {progress.step === 'failed' ? 'Try again' : 'Export'}
