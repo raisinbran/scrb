@@ -32,6 +32,7 @@ component and wording rules and the pre-merge UI checklist.
 - The UI reaches the backend only through `Backend` from `@scrb/contracts`. If the contract lacks something, write a handoff note in `docs/handoffs/`.
 - Never weaken the Electron settings: context isolation, sandbox, no node integration, one call channel and one event channel, names allowlisted in both preload and main.
 - Colors live only in `apps/desktop/src/ui/theme/tokens.css`. A test enforces this and WCAG AA contrast.
+- **Placeholder controls (owner decision, 2026-12-19):** any control that does nothing yet is greyed out, with a tooltip that starts with one word saying why. Rule and example: [design guide, section 6](docs/design/scribe-design-guide.md).
 - Risky changes need a written plan the owner approves first. The Development Process lists them, including security settings and IPC.
 - Comments state a needed fact the code does not. See the Development Process document.
 - Pin exact dependency versions. Keep models, recordings and generated data out of git.
