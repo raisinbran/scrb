@@ -10,7 +10,13 @@ import {
   type ExportRequest as ContractExportRequest,
 } from '@scrb/contracts';
 import { buildExportDocument, renderPdf, renderVtt, type ExportMeeting } from '@scrb/export';
-import { errorFields, resolveDisplay, type Library, type MeetingMeta } from '@scrb/storage';
+import {
+  errorFields,
+  resolveFilteredDisplay,
+  type DisfluencyOptions,
+  type Library,
+  type MeetingMeta,
+} from '@scrb/storage';
 import type { CallHandlers } from './dispatch.ts';
 import type { DocxRenderer } from './export-worker.ts';
 import type { PrintJobRunner } from './export-print.ts';
@@ -104,6 +110,8 @@ export interface ExportDeps {
   revealPath(file: string): void;
   /** The file in the user data folder that remembers the last export folder. */
   locationFile: string;
+  /** The Settings switches; an export request can override each one. */
+  hideWords?: () => DisfluencyOptions;
 }
 
 /** Real transcript export: DOCX from a worker thread, PDF through the hidden print window, WebVTT as text. */
@@ -116,7 +124,14 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers & { isBusy(
     request: ContractExportRequest,
   ): Promise<ExportMeeting> => {
     const transcript = await library.readTranscript(meeting.id);
-    const words = resolveDisplay(transcript).reduce((sum, s) => sum + s.tokens.length, 0);
+    const hide = {
+      fillers: request.transcript.hideFillerWords ?? deps.hideWords?.().fillers ?? false,
+      repeats: request.transcript.hideRepeatedWords ?? deps.hideWords?.().repeats ?? false,
+    };
+    const words = resolveFilteredDisplay(transcript, hide).reduce(
+      (sum, s) => sum + s.tokens.length,
+      0,
+    );
     if (request.content !== 'summary' && words === 0) {
       throw new ContractError({
         code: 'conflict',
@@ -132,7 +147,7 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers & { isBusy(
           : 'This meeting has no summary to export.',
       });
     }
-    const base = toExportMeeting(meeting, transcript, summary);
+    const base = toExportMeeting(meeting, transcript, summary, hide);
     return {
       ...base,
       // Two tracks are stored one after the other; a reader expects time order.

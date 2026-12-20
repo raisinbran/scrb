@@ -700,6 +700,7 @@ export function TranscriptTab(props: TranscriptTabProps) {
     jumpToCurrentNonce,
     scrollTop,
     activeWordKey,
+    activeIndex,
     activeRow?.key,
     activeRowHeight,
     alignmentCheck,

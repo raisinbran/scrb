@@ -185,6 +185,50 @@ describe('corrected transcript export adapter', () => {
   });
 });
 
+describe('toExportMeeting hiding', () => {
+  it('hides fillers and repeats only when asked', () => {
+    const transcript = emptyTranscript('m-hide');
+    transcript.speakers = [
+      {
+        id: 's',
+        label: 'Speaker 1',
+        name: null,
+        profileId: null,
+        userNamed: false,
+        mergedInto: null,
+      },
+    ];
+    const texts = ['I', 'I', 'agree', 'um', 'fine'];
+    transcript.segments = [
+      {
+        id: 'seg',
+        speakerId: 's',
+        track: 'meeting',
+        pass: 'final',
+        words: texts.map((text, i) => ({
+          id: `w${i}`,
+          text,
+          startMs: i * 400,
+          endMs: i * 400 + 300,
+        })),
+      },
+    ];
+    const meeting = {
+      title: 't',
+      date: '2026-10-31T18:00:00Z',
+      durationMs: 2000,
+      status: 'complete',
+    } as unknown as MeetingMeta;
+    const texts_ = (hide?: { fillers: boolean; repeats: boolean }): string =>
+      toExportMeeting(meeting, transcript, null, hide)
+        .segments.flatMap((s) => s.parts.map((p) => p.text))
+        .join('');
+    expect(texts_()).toBe('I I agree um fine');
+    expect(texts_({ fillers: true, repeats: true })).toBe('I agree fine');
+    expect(texts_({ fillers: true, repeats: false })).toBe('I I agree fine');
+  });
+});
+
 describe('toExportSummary states', () => {
   it('passes "no summary" on, which export reports', () => {
     expect(toExportSummary(null)).toBeNull();
