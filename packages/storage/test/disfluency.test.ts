@@ -232,6 +232,15 @@ describe('commas and wired entry points', () => {
     ]);
   });
 
+  it.each(['it', 'you', 'so'])('keeps "%s" apart when a hidden filler carries the comma', (w) => {
+    expect(shown(applyDisfluencyFilter([seg(`if ${w} um, ${w} breaks`)], BOTH))).toEqual([
+      `if ${w} ${w} breaks`,
+    ]);
+    expect(shown(applyDisfluencyFilter([seg(`if ${w} um ${w} breaks`)], BOTH))).toEqual([
+      `if ${w} breaks`,
+    ]);
+  });
+
   it('keeps "if you drop it, it breaks" intact', () => {
     const text = 'if you drop it, it breaks';
     expect(shown(applyDisfluencyFilter([seg(text)], BOTH))).toEqual([text]);

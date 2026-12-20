@@ -108,6 +108,10 @@ function endsSentence(text: string): boolean {
   return /[.?!\u2026][\p{Pe}\p{Pf}"']*$/u.test(text.trim());
 }
 
+function endsWithComma(text: string): boolean {
+  return /[,;\u201a\uff0c][\p{Pe}\p{Pf}"']*$/u.test(text.trim());
+}
+
 function isFiller(token: DisplayToken): boolean {
   return token.correctionId === null && FILLER_WORDS.has(normalizeWord(token.text));
 }
@@ -136,8 +140,13 @@ function continuesRun(last: FilteredToken, next: DisplayToken): boolean {
   // Only a visible sentence end blocks a run. A hidden filler that ends a sentence
   // ("I um. I agree") does not: owner decision 2026-12-18, the stammer still collapses.
   if (endsSentence(last.text)) return false;
-  if (COMMA_BLOCKED.has(key) && /[,;\u201a\uff0c][\p{Pe}\p{Pf}"']*$/u.test(last.text.trim()))
+  // A comma on a hidden filler between the two words is a clause boundary too.
+  if (
+    COMMA_BLOCKED.has(key) &&
+    [last, ...last.hiddenAfter].some((token) => endsWithComma(token.text))
+  ) {
     return false;
+  }
   return next.startMs - last.endMs <= MAX_REPEAT_GAP_MS;
 }
 
