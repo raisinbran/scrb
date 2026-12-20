@@ -6,7 +6,7 @@ Question: which greyed Settings > Audio controls help transcription? Public AMI 
 
 - Branch, assets (`dev-assets.sh` upstream, tools, asr, ami, build): OK. `whisper-cli`, `ggml-large-v3-turbo-q5_0.bin`, `ggml-small.en-q5_1.bin`, `ggml-silero-v6.2.0.bin`, AMI ES2004a, IS1009a, TS3003a Mix-Headset and annotations are present. (The sherpa-onnx part of the build printed `install_name_tool` rpath errors; unrelated to these tests.)
 - meson and ninja: installed into `~/scrb-dev-assets/tools/venv` only.
-- **Audio filter on macOS: MISSING.** `native/apm-filter/build.sh` fails compiling `apm_filter.cpp`: `webrtc/rtc_base/platform_thread_types.h:20:10: fatal error: 'winsock2.h' file not found`. The filter source was not patched. **Tests A (noise suppression) and B (automatic gain control): NOT RUN. They need the W10 PC**, where the Windows build is verified.
+- **Audio filter on macOS: MISSING.** `native/apm-filter/build.sh` fails compiling `apm_filter.cpp`: `webrtc/rtc_base/platform_thread_types.h:20:10: fatal error: 'winsock2.h' file not found`. The filter source was not patched. **Tests A (noise suppression) and B (automatic gain control): NOT RUN. They need the W10 PC**, where the Windows build is verified. They were then run on the W10 PC: results in [audio-controls-ab-w10-20261219.md](audio-controls-ab-w10-20261219.md).
 - Python 3 for `score_ami_wer.py`: OK.
 
 ## Test set
@@ -43,11 +43,11 @@ Words output with no target speech, 3 min each. The babble file contains real sp
 
 Verdict against the fixed bar (a non-default arm at least 1.0 point better in some condition, no condition more than 0.5 worse, or false-trigger words cut by half with none worse):
 
-- **Threshold 0.3 meets the bar**: clean -2.1, quiet 0.0, babble -6.0 points versus current. By the bar a sensitivity control is **worth building**. Caveats: one run, 14 windows from 3 meetings, one speaker per meeting; the babble gain is the largest single effect and should be confirmed on a second window set before shipping.
+- **Threshold 0.3 meets the bar**: clean -2.1, quiet 0.0, babble -6.0 points versus current. By the bar a sensitivity control is **worth building**. Caveats: one run, 14 windows from 3 meetings, one speaker per meeting; the babble gain is the largest single effect and should be confirmed on a second window set before shipping. The confirmation run on 9 separate meetings did not confirm it: see [audio-controls-ab-confirm-c-20261219.md](audio-controls-ab-confirm-c-20261219.md).
 - VAD off fails (babble +2.7), threshold 0.7 fails (quiet +2.6), gate -55 fails (quiet +66.6), gate -45 fails (+52 clean). Energy gates are harmful here: the AMI headset mix sits low, so gating at these levels cuts speech. The false-trigger route does not pass: no arm halves the counts without breaking a condition (gate -45 cuts babble-only to 51 but ruins WER).
 - **Advanced voice activity (VAD on/off)** as a user switch: **not worth building**; off is better in clean and quiet but worse in babble and adds pink-noise output.
 - Observation: current and 0.3 are identical in quiet (127 errors), and clean-versus-quiet for current differs by 7 errors only: the recognizer is largely insensitive to a 14 dB level drop with VAD on.
 
 ## Tests A and B
 
-NOT RUN (audio filter does not build on macOS; see Feasibility). Pass bars as set in the task are unchanged: A worth building if a level is at least 2.0 points lower pooled over the four noisy conditions, lower in at least 3 of 4, clean no more than 0.5 higher; B worth building if on is at least 2.0 lower in quiet or very quiet and normal no more than 0.5 higher. They need the W10 PC.
+NOT RUN on macOS (audio filter does not build on macOS; see Feasibility). Run afterwards on the W10 PC: see [audio-controls-ab-w10-20261219.md](audio-controls-ab-w10-20261219.md). Pass bars as set in the task are unchanged: A worth building if a level is at least 2.0 points lower pooled over the four noisy conditions, lower in at least 3 of 4, clean no more than 0.5 higher; B worth building if on is at least 2.0 lower in quiet or very quiet and normal no more than 0.5 higher. They need the W10 PC.
