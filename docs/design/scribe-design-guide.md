@@ -297,7 +297,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 - A button names the action: "Start", "Re-process", "Export", "Delete recording". Cancel and the confirm button are different words.
 - File types appear as `.docx`, `.pdf`, `.vtt` (owner feedback).
 - Wording must match what happens. Example from feedback: the auto-delete option that deletes everything is "Whole meeting", and the sentence under it lists what goes: the audio, the transcript, the summary and the exports. Test every option's sentence.
-- Say what is true now. "Automatic" input sensitivity is only a label: nothing applies it yet (**not implemented**), so do not describe it as adjusting.
+- Say what is true now. A setting that is only saved and applies nothing is **not implemented**: do not describe it as adjusting anything.
 - Errors: what happened, what is safe, what to do next. No error codes, stack text or blame.
 - Numbers: times as `00:28`, durations as "58 min", dates as "Oct 29, 2026, 9:00 AM".
 

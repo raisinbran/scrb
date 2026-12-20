@@ -473,12 +473,9 @@ describe('screens', () => {
       const ordered = [
         testMic,
         profile,
-        within(section).getByRole('combobox', { name: 'Noise suppression' }),
         within(section).getByRole('checkbox', { name: /Echo cancellation/ }),
         within(section).getByRole('checkbox', { name: /Automatic gain control/ }),
         within(section).getByRole('checkbox', { name: /Bypass system audio/ }),
-        within(section).getByLabelText('Input sensitivity'),
-        within(section).getByRole('checkbox', { name: /Advanced voice activity/ }),
         within(section).getByRole('checkbox', { name: /No audio detected warning/ }),
         within(section).getByRole('checkbox', { name: /Audio device suggestions/ }),
         within(section).getByRole('combobox', { name: 'Microphone' }),
@@ -589,23 +586,17 @@ describe('screens', () => {
       await backend.call('updateSettings', {
         audio: {
           preset: 'custom',
-          noiseSuppression: 'strong',
           echoCancellation: true,
-          advancedVoiceActivity: true,
-          inputSensitivityDb: -27,
         },
       });
       const saved = (await backend.call('getSettings')).audio;
       renderScreen(backend, <SettingsScreen />);
-      const noiseSuppression = await screen.findByRole('combobox', {
-        name: 'Noise suppression',
-      });
+      const agc = await screen.findByRole('checkbox', { name: /Automatic gain control/ });
+      expect(screen.queryByRole('combobox', { name: 'Noise suppression' })).toBeNull();
+      expect(screen.queryByLabelText('Input sensitivity')).toBeNull();
+      expect(screen.queryByRole('checkbox', { name: /Advanced voice activity/ })).toBeNull();
       const controls = [
-        noiseSuppression,
-        screen.getByRole('checkbox', { name: /Automatic gain control/ }),
-        screen.getByLabelText('Input sensitivity'),
-        screen.getByRole('checkbox', { name: /^Automatic$/ }),
-        screen.getByRole('checkbox', { name: /Advanced voice activity/ }),
+        agc,
         screen.getByRole('checkbox', { name: /No audio detected warning/ }),
         screen.getByRole('checkbox', { name: /Audio device suggestions/ }),
       ];
@@ -621,10 +612,6 @@ describe('screens', () => {
       expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
         "Placeholder: this doesn't change microphone gain yet.",
       );
-      expect(
-        (screen.getByRole('combobox', { name: 'Noise suppression' }) as HTMLSelectElement).value,
-      ).toBe('strong');
-      expect((screen.getByLabelText('Input sensitivity') as HTMLInputElement).value).toBe('-27');
       const echo = screen.getByRole('checkbox', {
         name: /Echo cancellation/,
       }) as HTMLInputElement;
@@ -636,10 +623,6 @@ describe('screens', () => {
         expect(experimental.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
       }
       expect(echo.checked).toBe(true);
-      expect(
-        (screen.getByRole('checkbox', { name: /Advanced voice activity/ }) as HTMLInputElement)
-          .checked,
-      ).toBe(true);
       expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(
         true,
       );
@@ -671,7 +654,6 @@ describe('screens', () => {
       expect(updated.echoCancellation).toBe(!original.echoCancellation);
       expect(updated.bypassSystemInputProcessing).toBe(!original.bypassSystemInputProcessing);
       expect(updated.preset).toBe('custom');
-      expect(updated.noiseSuppression).toBe(original.noiseSuppression);
       expect(updated.automaticGainControl).toBe(original.automaticGainControl);
     });
 
@@ -693,7 +675,6 @@ describe('screens', () => {
       const updated = (await backend.call('getSettings')).audio;
       expect(updated.meetingAppId).toBe(alternate!.value);
       expect(updated.preset).toBe(original.preset);
-      expect(updated.noiseSuppression).toBe(original.noiseSuppression);
     });
 
     it('saves a draft and clears the unsaved state', async () => {

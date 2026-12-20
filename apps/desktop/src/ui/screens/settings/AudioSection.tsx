@@ -1,23 +1,14 @@
 import { cloneElement, Fragment, type ReactElement } from 'react';
 import { IconButton } from '../../components/IconButton.tsx';
-import type { AudioSettings, InputDevice, MeetingApp, NoiseSuppression } from '@scrb/contracts';
+import type { AudioSettings, InputDevice, MeetingApp } from '@scrb/contracts';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { MicTest } from '../live/MicTest.tsx';
 import { PRESET_OPTIONS, type PresetControls } from './presets.ts';
 import styles from '../SettingsScreen.module.css';
 
-const DEFAULT_SENSITIVITY_DB = -40;
-
-const NOISE_OPTIONS: { value: NoiseSuppression; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'standard', label: 'Standard' },
-  { value: 'strong', label: 'Strong' },
-];
-
 type ToggleKey =
   | 'echoCancellation'
   | 'automaticGainControl'
-  | 'advancedVoiceActivity'
   | 'bypassSystemInputProcessing'
   | 'noAudioWarning'
   | 'deviceSuggestions';
@@ -36,7 +27,6 @@ const TOGGLES: { key: ToggleKey; label: string; description?: string }[] = [
     description:
       'Experimental; also turns off the echo paths above. Does not bypass normal mic enhancements.',
   },
-  { key: 'advancedVoiceActivity', label: 'Advanced voice activity' },
   { key: 'noAudioWarning', label: 'No audio detected warning' },
   { key: 'deviceSuggestions', label: 'Audio device suggestions' },
 ];
@@ -47,21 +37,13 @@ const TOGGLES: { key: ToggleKey; label: string; description?: string }[] = [
  */
 const PLACEHOLDER_TIPS: Record<string, string> = {
   preset: "Placeholder: profiles don't change capture yet.",
-  noiseSuppression: "Placeholder: noise suppression doesn't change capture yet.",
   automaticGainControl: "Placeholder: this doesn't change microphone gain yet.",
-  advancedVoiceActivity: "Placeholder: this doesn't change speech detection yet.",
   noAudioWarning: "Placeholder: silence warnings aren't built yet.",
   deviceSuggestions: "Placeholder: device-change prompts aren't built yet.",
-  inputSensitivity: "Placeholder: this doesn't change speech detection yet.",
 };
 
 const isPresetControl = (key: string): key is keyof PresetControls =>
-  [
-    'noiseSuppression',
-    'echoCancellation',
-    'automaticGainControl',
-    'bypassSystemInputProcessing',
-  ].includes(key);
+  ['echoCancellation', 'automaticGainControl', 'bypassSystemInputProcessing'].includes(key);
 
 const PRESET_TOGGLES = TOGGLES.filter(({ key }) => isPresetControl(key));
 const OTHER_TOGGLES = TOGGLES.filter(({ key }) => !isPresetControl(key));
@@ -85,7 +67,6 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       ? systemDefault
       : devices.find((device) => device.id === audio.micDeviceId);
   const micMissing = audio.micDeviceId !== null && selectedMic === undefined;
-  const sensitivity = audio.inputSensitivityDb;
 
   // A disabled control cannot take focus, so its row does: keyboard users reach the tip too.
   const placeholder = (
@@ -107,10 +88,9 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
         devices={devices}
       />
       <p id="audio-processing-unavailable" className={styles.help}>
-        Noise suppression, gain, sensitivity and the profiles below are coming in a later version.
-        They do not change your recordings yet. Echo cancellation and Bypass only affect
-        experimental echo paths (Windows transcript echo removal, macOS capture) that are off by
-        default.
+        Gain and the profiles below are coming in a later version. They do not change your
+        recordings yet. Echo cancellation and Bypass only affect experimental echo paths (Windows
+        transcript echo removal, macOS capture) that are off by default.
       </p>
       <fieldset className={styles.group}>
         <legend className={`${styles.groupLabel} ${styles.legendRow}`}>
@@ -140,23 +120,6 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       </fieldset>
 
       <div className={styles.fields}>
-        {placeholder(
-          'noiseSuppression',
-          <label className={styles.field}>
-            Noise suppression
-            <select
-              disabled
-              aria-describedby="audio-processing-unavailable"
-              value={audio.noiseSuppression}
-            >
-              {NOISE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>,
-        )}
         {PRESET_TOGGLES.map((toggle) => (
           <Fragment key={toggle.key}>
             {placeholder(
@@ -189,35 +152,6 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       </div>
 
       <div className={styles.fields}>
-        {placeholder(
-          'inputSensitivity',
-          <div className={styles.field}>
-            <label htmlFor="input-sensitivity">Input sensitivity</label>
-            <div className={styles.slider}>
-              <input
-                id="input-sensitivity"
-                type="range"
-                min={-100}
-                max={0}
-                step={1}
-                disabled
-                aria-describedby="audio-processing-unavailable"
-                value={sensitivity === 'auto' ? DEFAULT_SENSITIVITY_DB : sensitivity}
-                aria-valuetext={sensitivity === 'auto' ? 'Automatic' : `${sensitivity} dB`}
-              />
-              <output>{sensitivity === 'auto' ? 'Automatic' : `${sensitivity} dB`}</output>
-            </div>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={sensitivity === 'auto'}
-                disabled
-                aria-describedby="audio-processing-unavailable"
-              />
-              <span>Automatic</span>
-            </label>
-          </div>,
-        )}
         {OTHER_TOGGLES.map((toggle) => (
           <Fragment key={toggle.key}>
             {placeholder(

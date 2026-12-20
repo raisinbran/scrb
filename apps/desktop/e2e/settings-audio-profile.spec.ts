@@ -56,17 +56,11 @@ test('places Test mic above Input Profile and preserves downstream audio order',
         )
         ?.getBoundingClientRect();
       const presetControlNames = [
-        'Noise suppression',
         'Echo cancellation',
         'Automatic gain control',
         'Bypass system audio input processing',
       ];
-      const otherNames = [
-        'Input sensitivity',
-        'Advanced voice activity',
-        'No audio detected warning',
-        'Audio device suggestions',
-      ];
+      const otherNames = ['No audio detected warning', 'Audio device suggestions'];
       const rects = (names: string[]) => names.map((name) => named(name)).filter(Boolean);
       return {
         profile,
@@ -80,8 +74,8 @@ test('places Test mic above Input Profile and preserves downstream audio order',
       };
     });
     expect(boxes.profile).not.toBeNull();
-    expect(boxes.presetControls).toHaveLength(4);
-    expect(boxes.otherControls).toHaveLength(4);
+    expect(boxes.presetControls).toHaveLength(3);
+    expect(boxes.otherControls).toHaveLength(2);
     expect(Math.min(...boxes.presetControls.map((box) => box!.top))).toBeGreaterThan(
       boxes.profile!.bottom,
     );
