@@ -1,6 +1,6 @@
 {
   "name": "scrb",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Local, offline meeting recorder for Windows 11 and Apple Silicon Macs.",
   "license": "UNLICENSED",
@@ -30,7 +30,7 @@
     "@eslint/js": "10.0.1",
     "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "prettier": "3.9.10",
+    "prettier": "3.10.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2"

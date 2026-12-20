@@ -16,6 +16,7 @@
 // No audio is read. Output holds transcript text from public AMI meetings only.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   applyVocabularyFixes,
   buildVocabularyIndex,
@@ -225,4 +226,5 @@ function main() {
   console.log(JSON.stringify(timing, null, 1));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+// Compare as file URLs: on Windows argv[1] is a drive path, not a file:// URL.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
