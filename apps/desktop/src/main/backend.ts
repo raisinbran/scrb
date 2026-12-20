@@ -222,6 +222,10 @@ export async function openBackend(
     const playback = new PlaybackMedia(library, emit);
     const hardware = { cores: os.availableParallelism(), memoryBytes: os.totalmem() };
     const settings = createSettingsHandlers(library.settings, root, recommendQuality(hardware));
+    const hiddenWords = () => {
+      const saved = settings.getSettings();
+      return { fillers: saved.hideFillerWords, repeats: saved.hideRepeatedWords };
+    };
     const syntheticLocation = ensureSyntheticDevelopmentLocation(settings, {
       enabled: isolatedTemporaryPaths !== null,
       packaged: app.isPackaged,
@@ -534,6 +538,7 @@ export async function openBackend(
     const exportHandlers = createExportHandlers({
       library,
       emit,
+      hideWords: hiddenWords,
       print: printHtmlToPdf,
       renderDocx: createDocxRenderer(path.join(__dirname, 'exportWorkerEntry.mjs')),
       locationFile: path.join(app.getPath('userData'), 'export-location.json'),
@@ -697,6 +702,7 @@ export async function openBackend(
                 (folder) => shell.openPath(folder),
                 finalPasses,
                 (id) => summaries.isRunning(id),
+                hiddenWords,
               ),
             ),
             summaries,

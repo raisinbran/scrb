@@ -320,6 +320,14 @@ export interface TranscriptPage {
   /** Segments `offset` to `offset + limit`, by timeline order. */
   segments: TranscriptSegment[];
   speakers: Speaker[];
+  /** Words the current switches hide, and words they would hide if both were on. */
+  hiddenCounts?: HiddenWordCounts;
+  hideableCounts?: HiddenWordCounts;
+}
+
+export interface HiddenWordCounts {
+  fillers: number;
+  repeats: number;
 }
 
 export interface WordRange {
@@ -567,6 +575,9 @@ export interface TranscriptExportOptions {
   speakerNames: boolean;
   timestamps: boolean;
   showCorrections: boolean;
+  /** Absent means follow the Settings switch. Affects this export only. */
+  hideFillerWords?: boolean;
+  hideRepeatedWords?: boolean;
 }
 
 /** The action-item and decision tables are always included, so they have no option. */
@@ -667,6 +678,10 @@ export interface AppSettings {
   transcriptFontPx: number;
   /** Learn each speaker's voice from new recordings so the Speakers page can recognize them. */
   voiceProfiles: boolean;
+  /** Hide "um", "uh" and similar in saved transcripts, search and exports. Text only. */
+  hideFillerWords: boolean;
+  /** Collapse an immediately repeated short word ("I I think") in saved transcripts. */
+  hideRepeatedWords: boolean;
 }
 
 /** Top-level keys are shallow-merged; `audio`, `autoDelete` and `location` merge one level down. */

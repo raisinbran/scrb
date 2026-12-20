@@ -36,6 +36,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   transcriptFontPx: 15,
   voiceProfiles: true,
+  hideFillerWords: false,
+  hideRepeatedWords: false,
 };
 
 export const INPUT_DEVICES: InputDevice[] = [
