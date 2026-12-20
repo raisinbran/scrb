@@ -6,6 +6,7 @@ const launchers = [
   'scripts/m1.cmd',
   'scripts/m1.test.cmd',
   'scripts/package-win.cmd',
+  'scripts/build-win-installer.cmd',
   'native/windows-capture/scripts/fetch-opus.cmd',
 ];
 const root = join(import.meta.dirname, '..');

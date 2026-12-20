@@ -120,7 +120,7 @@ if [[ "$group" == all || "$group" == diarization ]]; then
     $SO/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
   tar -xjf models/sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 -C models/sherpa-onnx
   fetch models/sherpa-onnx/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx 1a331345f04805badbb495c775a6ddffcdd1a732567d5ec8b3d5749e3c7a5e4b \
-    $SO/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
+    $HF/csukuangfj/speaker-embedding-models/resolve/8be2a75c9ed7a590538b268e46fbb65e1aa9d208/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
   fetch models/sherpa-onnx/wespeaker_en_voxceleb_resnet34_LM.onnx e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012 \
     $SO/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
   fetch models/sherpa-onnx/0-four-speakers-zh.wav bedf036caed208386c67b4ef4b11f83d74dd0d420b102163a1c33cd09cde7010 \

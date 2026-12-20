@@ -43,6 +43,8 @@ const DEFAULTS: Omit<AppSettings, 'storageLocation' | 'autoDelete'> = {
   theme: 'system',
   transcriptFontPx: 15,
   voiceProfiles: true,
+  hideFillerWords: false,
+  hideRepeatedWords: false,
 };
 
 function merged(saved: SettingsPatch, patch: SettingsPatch): SettingsPatch {

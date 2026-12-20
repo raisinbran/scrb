@@ -43,6 +43,13 @@ import {
   StorageError,
   StaleRevisionError,
   resolveDisplay,
+  resolveFilteredDisplay,
+  countHideable,
+  anyHidden,
+  applyDisfluencyFilter,
+  type DisfluencyOptions,
+  type FilteredSegment,
+  type FilteredToken,
   type DisplaySegment,
   type Library,
   meetingCachePath,
@@ -58,10 +65,23 @@ import { chooseClip, MAX_CLIPS } from './profile-clips.ts';
 const NS_PER_MS = 1e6;
 type Emit = <K extends EventName>(name: K, payload: BackendEvents[K]) => void;
 
-/** Resolve inclusive visible endpoints back to the original words, never a guessed time range. */
-function selectedWordIds(t: TranscriptFile, range: WordRange): string[] {
-  const displayed = resolveDisplay(t).flatMap((segment) =>
-    segment.tokens.map((token) => ({ track: segment.track, token })),
+const NO_HIDING: () => DisfluencyOptions = () => ({ fillers: false, repeats: false });
+
+/**
+ * Resolve inclusive visible endpoints back to the original words, never a guessed time range.
+ * With hiding on, the edit covers the whole stored span between the endpoints, hidden words included.
+ */
+function selectedWordIds(
+  t: TranscriptFile,
+  range: WordRange,
+  hide: DisfluencyOptions = NO_HIDING(),
+): string[] {
+  const displayed = resolveFilteredDisplay(t, hide).flatMap((segment) =>
+    segment.tokens.map((token, index) => ({
+      track: segment.track,
+      token,
+      leading: index === 0 ? ((segment as FilteredSegment).hiddenLeading ?? []) : [],
+    })),
   );
   const start = displayed.findIndex((entry) => entry.token.wordIds[0] === range.firstWordId);
   const end = displayed.findIndex((entry) => entry.token.wordIds[0] === range.lastWordId);
@@ -76,18 +96,28 @@ function selectedWordIds(t: TranscriptFile, range: WordRange): string[] {
   if (!track || chosen.some((entry) => entry.track !== track)) {
     throw new ContractError({ code: 'conflict', message: 'Select words on one track.' });
   }
-  const ids = chosen.flatMap((entry) => entry.token.wordIds);
+  // Stored words the chosen tokens stand for, plus hidden fillers between them (not at the ends).
+  const hiddenIds = (tokens: { wordIds: string[] }[] | undefined): string[] =>
+    (tokens ?? []).flatMap((token) => token.wordIds);
+  const expected = chosen.flatMap((entry, i) => [
+    ...(i > 0 ? hiddenIds(entry.leading) : []),
+    ...entry.token.wordIds,
+    ...(i < chosen.length - 1 ? hiddenIds((entry.token as { hiddenAfter?: [] }).hiddenAfter) : []),
+  ]);
   const original = t.segments
     .filter((segment) => segment.track === track)
     .flatMap((segment) => segment.words.map((word) => word.id));
-  const offset = original.indexOf(ids[0] ?? '');
-  if (offset < 0 || original.slice(offset, offset + ids.length).some((id, i) => id !== ids[i])) {
+  const offset = original.indexOf(expected[0] ?? '');
+  if (
+    offset < 0 ||
+    original.slice(offset, offset + expected.length).some((id, i) => id !== expected[i])
+  ) {
     throw new ContractError({
       code: 'conflict',
       message: 'Selection changed. Select the text again.',
     });
   }
-  return ids;
+  return expected;
 }
 
 function editState(t: TranscriptFile): { canUndo: boolean; canRedo: boolean } {
@@ -95,10 +125,15 @@ function editState(t: TranscriptFile): { canUndo: boolean; canRedo: boolean } {
 }
 
 /** Only persisted changes are broadcast; the UI uses the revision to notice missing events. */
-export function publishEdit(before: TranscriptFile, after: TranscriptFile, emit?: Emit): void {
+export function publishEdit(
+  before: TranscriptFile,
+  after: TranscriptFile,
+  emit?: Emit,
+  hide?: DisfluencyOptions,
+): void {
   if (!emit || before.revision === after.revision) return;
-  const oldSegments = toTranscriptPage(before, 0, Number.MAX_SAFE_INTEGER).segments;
-  const fresh = toTranscriptPage(after, 0, Number.MAX_SAFE_INTEGER);
+  const oldSegments = toTranscriptPage(before, 0, Number.MAX_SAFE_INTEGER, hide).segments;
+  const fresh = toTranscriptPage(after, 0, Number.MAX_SAFE_INTEGER, hide);
   const oldById = new Map(oldSegments.map((segment) => [segment.id, segment]));
   const newIds = new Set(fresh.segments.map((segment) => segment.id));
   emit('transcriptChanged', {
@@ -335,7 +370,7 @@ function toContractSegment(segment: DisplaySegment): TranscriptSegment {
     words: segment.tokens.map((token) => ({
       id: token.wordIds[0] ?? '',
       text: token.text,
-      startMs: token.startMs,
+      startMs: (token as Partial<FilteredToken>).highlightStartMs ?? token.startMs,
       endMs: token.endMs,
       state: token.correctionId ? 'corrected' : segment.pass === 'final' ? 'final' : 'provisional',
       correctionId: token.correctionId,
@@ -357,15 +392,21 @@ function toTranscriptPage(
   transcript: TranscriptFile,
   offset: number,
   limit: number,
+  hide?: DisfluencyOptions,
 ): TranscriptPage {
-  const display = resolveDisplay(transcript);
+  const raw = resolveDisplay(transcript);
+  const display = anyHidden(hide) ? applyDisfluencyFilter(raw, hide) : null;
+  const shown = display?.segments ?? raw;
+  const hideable = countHideable(raw);
   return {
     meetingId: transcript.meetingId,
     revision: transcript.revision,
-    totalSegments: display.length,
-    totalWords: display.reduce((sum, segment) => sum + segment.tokens.length, 0),
-    segments: display.slice(offset, offset + limit).map(toContractSegment),
+    totalSegments: shown.length,
+    totalWords: shown.reduce((sum, segment) => sum + segment.tokens.length, 0),
+    segments: shown.slice(offset, offset + limit).map(toContractSegment),
     speakers: activeSpeakers(transcript).map(toContractSpeaker),
+    hiddenCounts: display?.counts ?? { fillers: 0, repeats: 0 },
+    hideableCounts: hideable,
   };
 }
 
@@ -382,6 +423,7 @@ export function createMeetingHandlers(
   openPath?: (path: string) => Promise<string>,
   finalPasses: FinalPassQueue | null = null,
   summaryRunning: (meetingId: string) => boolean = () => false,
+  hideWords: () => DisfluencyOptions = NO_HIDING,
 ): CallHandlers {
   const retrying = new Set<string>();
   const itemOf = async (meeting: MeetingFacts): Promise<MeetingListItem> => {
@@ -492,7 +534,7 @@ export function createMeetingHandlers(
           message: safeTranscriptionFailure(meeting.transcriptionFailure),
         });
       }
-      return toTranscriptPage(await library.readTranscript(meetingId), offset, limit);
+      return toTranscriptPage(await library.readTranscript(meetingId), offset, limit, hideWords());
     },
     getUndoState: async (request) => {
       const { meetingId } = request as { meetingId: string };
@@ -511,12 +553,12 @@ export function createMeetingHandlers(
       const before = await library.readTranscript(meetingId);
       try {
         const after = await library.applyCorrection(meetingId, {
-          wordIds: selectedWordIds(before, range),
+          wordIds: selectedWordIds(before, range, hideWords()),
           replacement: text,
           remember,
           applyToAll: applyToAll === true,
         });
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
         return editState(after);
       } catch (error) {
@@ -546,13 +588,13 @@ export function createMeetingHandlers(
       try {
         const after = await library.splitSpeaker(
           meetingId,
-          selectedWordIds(before, range),
+          selectedWordIds(before, range, hideWords()),
           newLabel,
           before.revision,
         );
         const speaker = after.speakers.at(-1);
         if (!speaker) throw new Error('Split did not create a speaker');
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
         return { speakerId: speaker.id };
       } catch (error) {
@@ -576,10 +618,10 @@ export function createMeetingHandlers(
       try {
         const after = await library.reassignSpeaker(
           meetingId,
-          selectedWordIds(before, range),
+          selectedWordIds(before, range, hideWords()),
           speakerId,
         );
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
         return editState(after);
       } catch (error) {
@@ -600,7 +642,7 @@ export function createMeetingHandlers(
       await requireMeeting(library, meetingId);
       const before = await library.readTranscript(meetingId);
       const after = await library.undo(meetingId);
-      publishEdit(before, after, emit);
+      publishEdit(before, after, emit, hideWords());
       await publishOutdated(library, before, after, emit);
       return editState(after);
     },
@@ -609,7 +651,7 @@ export function createMeetingHandlers(
       await requireMeeting(library, meetingId);
       const before = await library.readTranscript(meetingId);
       const after = await library.redo(meetingId);
-      publishEdit(before, after, emit);
+      publishEdit(before, after, emit, hideWords());
       await publishOutdated(library, before, after, emit);
       return editState(after);
     },
@@ -643,7 +685,7 @@ export function createMeetingHandlers(
           profile.name,
           renameLearning({ acceptProfileId: profileId }),
         );
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
       } catch (error) {
         if (error instanceof CorrectionConflictError) throw stale;
@@ -762,7 +804,7 @@ export function createMeetingHandlers(
           name,
           renameLearning(),
         );
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
       } catch (error) {
         if (error instanceof CorrectionConflictError) {
@@ -797,7 +839,7 @@ export function createMeetingHandlers(
       const before = await library.readTranscript(merge.meetingId);
       try {
         const after = await library.mergeSpeakers(merge.meetingId, merge.from, merge.into);
-        publishEdit(before, after, emit);
+        publishEdit(before, after, emit, hideWords());
         await publishOutdated(library, before, after, emit);
       } catch (error) {
         if (error instanceof CorrectionConflictError) {
@@ -820,7 +862,7 @@ export function createMeetingHandlers(
       try {
         const changes = await library.deleteVoiceProfile(profileId);
         for (const { before, after } of changes) {
-          publishEdit(before, after, emit);
+          publishEdit(before, after, emit, hideWords());
         }
       } catch (error) {
         if (error instanceof StorageError && error.code === 'PROFILE_BUSY') {
@@ -914,7 +956,7 @@ export function createMeetingHandlers(
     searchMeetings: async (request) => {
       const { query, filter } = request as { query: string; filter?: MeetingFilter };
       // Storage UTC-date prefiltering would discard meetings on a local midnight boundary.
-      const found = await library.search(query, { hitsPerMeeting: 5 });
+      const found = await library.search(query, { hitsPerMeeting: 5, hide: hideWords() });
       const items = await Promise.all(
         found.results.map(async (result) => ({ result, item: await itemOf(result.meeting) })),
       );
@@ -1023,7 +1065,7 @@ export function createMeetingHandlers(
       try {
         const result = await library.deleteMeeting(meetingId, false, removeLearnedData === true);
         for (const { before, after } of result.learned?.transcriptChanges ?? []) {
-          publishEdit(before, after, emit);
+          publishEdit(before, after, emit, hideWords());
         }
         const cache = meetingCachePath(library.paths, meetingId);
         const prefix = `${library.paths.index}.upgrade-`;

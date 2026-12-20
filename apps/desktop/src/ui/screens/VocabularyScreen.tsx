@@ -15,6 +15,7 @@ import { useBackendData } from '../lib/use-backend-data.ts';
 import list from '../components/ListItem.module.css';
 import searchStyles from './recordings/filterSearch.module.css';
 import { IconButton } from '../components/IconButton.tsx';
+import { Tooltip } from '../components/Tooltip.tsx';
 import { DataView, EmptyState } from './Screen.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import styles from './VocabularyScreen.module.css';
@@ -141,18 +142,17 @@ function HeardAs({ misheard }: { misheard: string[] }) {
   );
 }
 
+/** Enable and Disable stay greyed out until terms are used for transcription (owner decision, 2026-12-19). */
+const TOGGLE_TIP = "Placeholder: words aren't used for transcription yet.";
+
 function TermPanel({
   term,
-  busy,
   onEdit,
   onDelete,
-  onToggle,
 }: {
   term: VocabularyTerm;
-  busy: boolean;
   onEdit(): void;
   onDelete(): void;
-  onToggle(): void;
 }) {
   return (
     <>
@@ -166,14 +166,15 @@ function TermPanel({
           <Button aria-label={`Edit ${term.term}`} onClick={onEdit}>
             Edit
           </Button>
-          <Button
-            className={styles.toggleTerm}
-            aria-label={`${term.enabled ? 'Disable' : 'Enable'} ${term.term}`}
-            disabled={busy}
-            onClick={onToggle}
-          >
-            {term.enabled ? 'Disable' : 'Enable'}
-          </Button>
+          <Tooltip label={TOGGLE_TIP}>
+            <Button
+              className={styles.toggleTerm}
+              aria-label={`${term.enabled ? 'Disable' : 'Enable'} ${term.term}`}
+              aria-disabled="true"
+            >
+              {term.enabled ? 'Disable' : 'Enable'}
+            </Button>
+          </Tooltip>
           <Button variant="danger" aria-label={`Delete ${term.term}`} onClick={onDelete}>
             Delete
           </Button>
@@ -458,12 +459,6 @@ export function VocabularyScreen() {
     entries[0] ??
     null;
 
-  const toggle = (term: VocabularyTerm) =>
-    void run(async () => {
-      await backend.call('updateTerm', { id: term.id, patch: { enabled: !term.enabled } });
-      reload();
-    });
-
   const answer = (suggestion: VocabularySuggestion, accepted: boolean) =>
     void run(async () => {
       try {
@@ -521,10 +516,8 @@ export function VocabularyScreen() {
             ) : selected?.kind === 'term' ? (
               <TermPanel
                 term={selected.item}
-                busy={busy}
                 onEdit={() => setEditing(selected.item)}
                 onDelete={() => setDeleting(selected.item)}
-                onToggle={() => toggle(selected.item)}
               />
             ) : selected?.kind === 'suggestion' ? (
               <SuggestionPanel
