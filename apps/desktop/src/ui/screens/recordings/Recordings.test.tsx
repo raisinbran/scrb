@@ -1801,6 +1801,21 @@ describe('Recordings', () => {
       }
     });
 
+    it('disables the info buttons of a card that is ticked off', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      const about = (name: string) =>
+        within(dialog).getByRole('button', { name }) as HTMLButtonElement;
+      expect(about('About hide filler words').disabled).toBe(false);
+      expect(about('About open questions').disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Transcript' }));
+      expect(about('About hide filler words').disabled).toBe(true);
+      expect(about('About .vtt').disabled).toBe(true);
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
+      expect(about('About open questions').disabled).toBe(false);
+      expect(about('About Brief').disabled).toBe(false);
+    });
+
     it('offers Transcript and Summary as checkboxes with no Both option', async () => {
       renderScreen();
       const dialog = await openExport(/Depot rollout/);

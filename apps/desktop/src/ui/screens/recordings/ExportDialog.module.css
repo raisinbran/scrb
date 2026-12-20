@@ -122,3 +122,8 @@
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
+
+/* Everything under a card that is ticked off is dimmed to the guide's disabled level. */
+.section[data-off] .sub {
+  opacity: 0.55;
+}

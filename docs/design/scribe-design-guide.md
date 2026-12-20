@@ -314,6 +314,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 10. **Layout does not shift.** Fixed-size bars, reserved space for the save bar, zero-height banner layer, delayed loading text.
 11. **Colours only from tokens; radius only `--radius` or `--radius-control`.** Both are tests. Use a tonal fill for selected buttons and tabs. Keep the focus ring for keyboard focus.
 12. **Mouse clicks leave no ring on sidebar tabs and footer buttons.** Keyboard focus keeps it.
+13. **Options that depend on a master control are shown, never hidden, and go dead with it.** When a checkbox or card switches a group of options on or off (Export's Transcript and Summary cards), the group stays visible and every part of it is disabled and dimmed while the master is off: checkboxes, radios, their `i` info buttons, the group's labels and notes. Showing and hiding options moves the layout and is discouraged. A control that cannot be used has no live info button either. Put sub-options in a lighter second-tier card inside the master card (`--color-card`, `--radius-control`) rather than dividers and indents.
 
 ## 14. Pre-merge UI checklist (copy into the PR and tick)
 

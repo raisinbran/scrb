@@ -120,7 +120,14 @@ function Check({
         />
         {label}
       </label>
-      {tip && <IconButton label={`About ${label.toLowerCase()}`} icon="info" tip={tip} />}
+      {tip && (
+        <IconButton
+          label={`About ${label.toLowerCase()}`}
+          icon="info"
+          tip={tip}
+          disabled={disabled ?? false}
+        />
+      )}
     </div>
   );
 }
@@ -136,7 +143,12 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <div role="group" aria-label={legend} className={css.section}>
+    <div
+      role="group"
+      aria-label={legend}
+      className={css.section}
+      data-off={(toggle && (!toggle.checked || toggle.disabled)) || undefined}
+    >
       {toggle ? (
         <label className={css.legendToggle}>
           <input
@@ -192,7 +204,12 @@ function Segmented<T extends string>({
             <span>{option.label}</span>
           </label>
           {option.tip && (
-            <IconButton label={`About ${option.label}`} icon="info" tip={option.tip} />
+            <IconButton
+              label={`About ${option.label}`}
+              icon="info"
+              tip={option.tip}
+              disabled={(disabled ?? false) || (option.disabled ?? false)}
+            />
           )}
         </div>
       ))}
