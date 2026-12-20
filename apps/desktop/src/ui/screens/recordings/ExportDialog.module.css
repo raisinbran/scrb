@@ -95,3 +95,19 @@
   width: var(--space-5);
   height: var(--space-5);
 }
+
+.formatRow {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  padding-left: var(--space-5);
+}
+
+.formatRow .segmented {
+  padding-left: 0;
+}
+
+.subLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}

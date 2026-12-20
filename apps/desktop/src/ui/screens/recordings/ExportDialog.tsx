@@ -52,13 +52,17 @@ const HIDE_OPTIONS: {
 const VTT_TIP =
   'WebVTT, a plain-text subtitle file with a timestamp on each line, for video players and caption tools. Transcript only.';
 
+/** Summaries have no subtitle form, so .vtt is a transcript-only choice. */
+type SummaryFormat = Exclude<ExportFormat, 'vtt'>;
+
 /** What the dialog remembers between exports. The two hide switches follow the transcript view instead. */
 const REMEMBER_KEY = 'scrb.export.last';
 
 interface Remembered {
   transcript: boolean;
   summary: boolean;
-  format: ExportFormat;
+  transcriptFormat: ExportFormat;
+  summaryFormat: SummaryFormat;
   options: Record<OptionKey, boolean>;
   length: SummaryLength;
   openQuestions: boolean;
@@ -80,7 +84,11 @@ function readRemembered(): Remembered | null {
   return {
     transcript: flag(raw.transcript, true),
     summary: flag(raw.summary, false),
-    format: raw.format === 'pdf' || raw.format === 'vtt' ? raw.format : 'docx',
+    transcriptFormat:
+      raw.transcriptFormat === 'pdf' || raw.transcriptFormat === 'vtt'
+        ? raw.transcriptFormat
+        : 'docx',
+    summaryFormat: raw.summaryFormat === 'pdf' ? 'pdf' : 'docx',
     options,
     length: raw.length === 'full' ? 'full' : 'brief',
     openQuestions: flag(raw.openQuestions, true),
@@ -142,6 +150,15 @@ function Section({
       ) : (
         <h3 className={css.legend}>{legend}</h3>
       )}
+      {children}
+    </div>
+  );
+}
+
+function FormatRow({ children }: { children: ReactNode }) {
+  return (
+    <div className={css.formatRow}>
+      <span className={css.subLabel}>Format</span>
       {children}
     </div>
   );
@@ -218,8 +235,11 @@ export function ExportDialog({
   const [remembered] = useState(readRemembered);
   const [wantTranscript, setWantTranscript] = useState(remembered?.transcript ?? true);
   const [wantSummary, setWantSummary] = useState(hasSummary && (remembered?.summary ?? false));
-  const [format, setFormat] = useState<ExportFormat>(
-    remembered?.format === 'vtt' && remembered.summary ? 'docx' : (remembered?.format ?? 'docx'),
+  const [transcriptFormat, setTranscriptFormat] = useState<ExportFormat>(
+    remembered?.transcriptFormat ?? 'docx',
+  );
+  const [summaryFormat, setSummaryFormat] = useState<SummaryFormat>(
+    remembered?.summaryFormat ?? 'docx',
   );
   const [transcriptOptions, setTranscriptOptions] = useState<TranscriptExportOptions>({
     title: true,
@@ -241,6 +261,7 @@ export function ExportDialog({
   const [folderError, setFolderError] = useState<string | null>(null);
   const exportId = useRef<string | null>(null);
   const early = useRef<ExportFinished[]>([]);
+  const waiting = useRef(new Map<string, (event: ExportFinished) => void>());
 
   useEffect(() => {
     if (!hasSummary) return;
@@ -248,10 +269,10 @@ export function ExportDialog({
   }, [backend, hasSummary, meetingId]);
 
   useEffect(() => {
-    const finish = (event: ExportFinished) => setProgress(outcome(event));
     return backend.on('exportFinished', (event) => {
       if (event.meetingId !== meetingId) return;
-      if (exportId.current === event.exportId) finish(event);
+      const waiter = waiting.current.get(event.exportId);
+      if (waiter) waiter(event);
       else early.current.push(event);
     });
   }, [backend, meetingId]);
@@ -266,24 +287,45 @@ export function ExportDialog({
 
   const usesTranscript = wantTranscript;
   const usesSummary = wantSummary;
-  const content: ExportContent | null =
-    usesTranscript && usesSummary
-      ? 'both'
-      : usesTranscript
-        ? 'transcript'
-        : usesSummary
-          ? 'summary'
-          : null;
-  // WebVTT holds the transcript only, so it is unavailable once a summary is included.
-  const effectiveFormat: ExportFormat = usesSummary && format === 'vtt' ? 'docx' : format;
+  const nothingChosen = !usesTranscript && !usesSummary;
+
+  /** One file per card. Matching formats go out as one combined document, as before. */
+  const jobs = (): { content: ExportContent; format: ExportFormat }[] => {
+    if (usesTranscript && usesSummary && transcriptFormat === summaryFormat) {
+      return [{ content: 'both', format: transcriptFormat }];
+    }
+    return [
+      ...(usesTranscript ? [{ content: 'transcript' as const, format: transcriptFormat }] : []),
+      ...(usesSummary ? [{ content: 'summary' as const, format: summaryFormat }] : []),
+    ];
+  };
+
+  const runJob = async (job: { content: ExportContent; format: ExportFormat }) => {
+    const response = await backend.call('exportMeeting', {
+      meetingId,
+      content: job.content,
+      format: job.format,
+      transcript: transcriptOptions,
+      summary: { ...summaryOptions, length: summaryLength },
+    });
+    exportId.current = response.exportId;
+    // The finished event can arrive before this response.
+    const arrived = early.current.find((event) => event.exportId === response.exportId);
+    if (arrived) return arrived;
+    return new Promise<ExportFinished>((resolve) => {
+      waiting.current.set(response.exportId, resolve);
+    });
+  };
 
   const start = async () => {
-    if (content === null) return;
+    const queue = jobs();
+    if (queue.length === 0) return;
     const shown = transcriptOptions;
     writeStored(REMEMBER_KEY, {
       transcript: usesTranscript,
       summary: usesSummary,
-      format: effectiveFormat,
+      transcriptFormat,
+      summaryFormat,
       options: {
         title: shown.title,
         date: shown.date,
@@ -298,17 +340,16 @@ export function ExportDialog({
     } satisfies Remembered);
     setProgress({ step: 'exporting' });
     try {
-      const response = await backend.call('exportMeeting', {
-        meetingId,
-        content,
-        format: effectiveFormat,
-        transcript: transcriptOptions,
-        summary: { ...summaryOptions, length: summaryLength },
-      });
-      exportId.current = response.exportId;
-      // The finished event can arrive before this response.
-      const arrived = early.current.find((event) => event.exportId === response.exportId);
-      if (arrived) setProgress(outcome(arrived));
+      const saved: string[] = [];
+      for (const job of queue) {
+        const event = await runJob(job);
+        if (!event.ok) {
+          setProgress(outcome(event));
+          return;
+        }
+        saved.push(event.fileName);
+      }
+      setProgress({ step: 'done', fileName: saved.join(' and ') });
     } catch (failure) {
       setProgress({
         step: 'failed',
@@ -384,6 +425,19 @@ export function ExportDialog({
             />
           ))}
         </div>
+        <FormatRow>
+          <Segmented<ExportFormat>
+            legend="Transcript format"
+            value={transcriptFormat}
+            disabled={!usesTranscript}
+            onChange={setTranscriptFormat}
+            options={[
+              { value: 'docx', label: '.docx' },
+              { value: 'pdf', label: '.pdf' },
+              { value: 'vtt', label: '.vtt', tip: VTT_TIP },
+            ]}
+          />
+        </FormatRow>
       </Section>
       <Section
         legend="Summary"
@@ -415,26 +469,23 @@ export function ExportDialog({
             }
           />
         </div>
+        <FormatRow>
+          <Segmented<SummaryFormat>
+            legend="Summary format"
+            value={summaryFormat}
+            disabled={!usesSummary}
+            onChange={setSummaryFormat}
+            options={[
+              { value: 'docx', label: '.docx' },
+              { value: 'pdf', label: '.pdf' },
+            ]}
+          />
+        </FormatRow>
         <p className={styles.muted}>Action-item and decision tables are always included.</p>
-      </Section>
-      <Section legend="Format">
-        <Segmented<ExportFormat>
-          legend="Format"
-          value={effectiveFormat}
-          onChange={setFormat}
-          options={[
-            { value: 'docx', label: '.docx' },
-            { value: 'pdf', label: '.pdf' },
-            { value: 'vtt', label: '.vtt', disabled: usesSummary, tip: VTT_TIP },
-          ]}
-        />
-        <p className={styles.muted}>
-          .vtt is for the transcript only; summaries export as .docx or .pdf.
-        </p>
       </Section>
       {/* One line is always reserved, so a hint appearing moves nothing. */}
       <p className={css.hint} role="status">
-        {content === null
+        {nothingChosen
           ? 'Choose something to include.'
           : !hasSummary
             ? 'Generate a summary to export it.'
@@ -448,7 +499,7 @@ export function ExportDialog({
           type="button"
           data-autofocus
           className={styles.primary}
-          disabled={content === null}
+          disabled={nothingChosen}
           onClick={() => void start()}
         >
           {progress.step === 'failed' ? 'Try again' : 'Export'}

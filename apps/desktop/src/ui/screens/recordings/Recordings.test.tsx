@@ -1694,6 +1694,9 @@ describe('Recordings', () => {
   });
 
   describe('export', () => {
+    const pickFormat = (dialog: HTMLElement, group: string, name: string) =>
+      within(within(dialog).getByRole('radiogroup', { name: group })).getByRole('radio', { name });
+
     async function openExport(title: RegExp) {
       await openMeeting(title);
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
@@ -1715,7 +1718,8 @@ describe('Recordings', () => {
       const dialog = await openExport(/Depot rollout/);
       const call = vi.spyOn(backend, 'call');
       fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
-      fireEvent.click(within(dialog).getByRole('radio', { name: '.pdf' }));
+      fireEvent.click(pickFormat(dialog, 'Transcript format', '.pdf'));
+      fireEvent.click(pickFormat(dialog, 'Summary format', '.pdf'));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
       fireEvent.click(await button('Show in folder', SLOW));
       expect(call).toHaveBeenCalledWith(
@@ -1731,16 +1735,29 @@ describe('Recordings', () => {
       );
     });
 
-    it('switches away from WebVTT when a summary is included', async () => {
+    it('exports two files when the cards use different formats', async () => {
       renderScreen();
       const dialog = await openExport(/Depot rollout/);
-      const vtt = within(dialog).getByRole('radio', { name: '.vtt' }) as HTMLInputElement;
-      fireEvent.click(vtt);
-      expect(vtt.checked).toBe(true);
+      const call = vi.spyOn(backend, 'call');
       fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
-      expect(vtt.disabled).toBe(true);
-      const docx = within(dialog).getByRole('radio', { name: '.docx' }) as HTMLInputElement;
-      expect(docx.checked).toBe(true);
+      fireEvent.click(pickFormat(dialog, 'Transcript format', '.vtt'));
+      fireEvent.click(pickFormat(dialog, 'Summary format', '.pdf'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
+      fireEvent.click(await button('Show in folder', SLOW));
+      expect(call).toHaveBeenCalledWith(
+        'exportMeeting',
+        expect.objectContaining({ content: 'transcript', format: 'vtt' }),
+      );
+      expect(call).toHaveBeenCalledWith(
+        'exportMeeting',
+        expect.objectContaining({ content: 'summary', format: 'pdf' }),
+      );
+    });
+
+    it('offers .vtt for the transcript only', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      expect(within(dialog).getAllByRole('radio', { name: '.vtt' })).toHaveLength(1);
     });
 
     it('needs a summary before exporting one', async () => {
@@ -1801,7 +1818,7 @@ describe('Recordings', () => {
       window.localStorage.removeItem('scrb.export.last');
       renderScreen();
       let dialog = await openExport(/Depot rollout/);
-      fireEvent.click(within(dialog).getByRole('radio', { name: '.pdf' }));
+      fireEvent.click(pickFormat(dialog, 'Transcript format', '.pdf'));
       fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Timestamps' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
       await screen.findByText(/^Saved /, {}, SLOW);
@@ -1810,9 +1827,9 @@ describe('Recordings', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Transcript' }));
       dialog = await screen.findByRole('dialog', { name: 'Export meeting' });
-      expect(
-        (within(dialog).getByRole('radio', { name: '.pdf' }) as HTMLInputElement).checked,
-      ).toBe(true);
+      expect((pickFormat(dialog, 'Transcript format', '.pdf') as HTMLInputElement).checked).toBe(
+        true,
+      );
       expect(
         (within(dialog).getByRole('checkbox', { name: 'Timestamps' }) as HTMLInputElement).checked,
       ).toBe(false);
