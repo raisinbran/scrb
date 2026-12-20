@@ -74,8 +74,8 @@ test('places Test mic above Input Profile and preserves downstream audio order',
       };
     });
     expect(boxes.profile).not.toBeNull();
-    expect(boxes.presetControls).toHaveLength(4);
-    expect(boxes.otherControls).toHaveLength(4);
+    expect(boxes.presetControls).toHaveLength(3);
+    expect(boxes.otherControls).toHaveLength(2);
     expect(Math.min(...boxes.presetControls.map((box) => box!.top))).toBeGreaterThan(
       boxes.profile!.bottom,
     );
