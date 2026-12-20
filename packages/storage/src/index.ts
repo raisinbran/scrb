@@ -58,6 +58,8 @@ export { INDEX_VERSION } from './db/migrations.ts';
 export {
   applyDisfluencyFilter,
   countHideable,
+  resolveFilteredDisplay,
+  anyHidden,
   FILLER_WORDS,
   STUTTER_ELIGIBLE,
   MAX_REPEAT_GAP_MS,

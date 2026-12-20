@@ -1,4 +1,4 @@
-import { activeSpeakers, resolveDisplay } from '@scrb/storage';
+import { activeSpeakers, resolveFilteredDisplay, type DisfluencyOptions } from '@scrb/storage';
 import type { MeetingMeta, TranscriptFile } from '@scrb/storage';
 import type { ExportMeeting } from '../../export/src/types.ts';
 import type {
@@ -147,6 +147,7 @@ export function toExportMeeting(
   meeting: MeetingMeta,
   transcript: TranscriptFile,
   summary: SummaryFile | null,
+  hide?: DisfluencyOptions,
 ): ExportMeeting {
   return {
     title: meeting.title,
@@ -156,7 +157,7 @@ export function toExportMeeting(
       id: speaker.id,
       name: speaker.name ?? speaker.label,
     })),
-    segments: resolveDisplay(transcript).map((segment) => ({
+    segments: resolveFilteredDisplay(transcript, hide).map((segment) => ({
       speakerId: segment.speakerId,
       startMs: segment.tokens[0]?.startMs ?? 0,
       parts: segment.tokens.map((token, index) => ({
