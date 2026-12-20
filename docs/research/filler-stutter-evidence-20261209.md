@@ -1,6 +1,6 @@
 # Filler and stutter evidence (slice 2): reference counts only, model run not completed
 
-**Status:** reference side complete over all 171 meetings; model side measured on one 14-minute meeting only (see "Update: model-side run" at the end). Public AMI data only; no owner recordings; no transcript text in this note. Plan: `docs/plans/filler-and-stutter-removal-20261208.md`. Rule module: draft PR 715 (`packages/storage/src/disfluency.ts` at `4a474a12`).
+**Status:** reference side complete over all 171 meetings; model side measured on three meetings, 3,394 s (about 57 minutes) of audio (see "Update 2" at the end). Public AMI data only; no owner recordings; no transcript text in this note. Plan: `docs/plans/filler-and-stutter-removal-20261208.md`. Rule module tested: `packages/storage/src/disfluency.ts` at `4a474a12` (PR 715's first commit); every count in this note comes from that revision. The module merged later differs; see "After this note" at the end.
 
 ## What ran
 
@@ -60,7 +60,7 @@ I hand-read a seeded random sample of 200 collapsed runs from the reference (the
 | Collapsible repeat runs (rule as written) | 2 (1.2 hidden words per 1000) | 15 (7.6 per 1000) |
 | Immediate repeats of any non-filler word | 4 | 28 |
 
-- **The model drops most fillers and most stutters on its own:** it kept about 8% of the reference fillers (6 of 77) and about 13% of the collapsible repeats (2 of 15). On this meeting the filler switch would hide about 4 words per 1000 and the repeat switch about 1 per 1000.
+- **The model drops most fillers and most stutters on its own:** its output has 6 filler tokens against 77 in the reference, and 2 collapsible repeat runs against 15. These are count ratios (about 8% and 13%), not matched retention: the counts were not matched word by word. On this meeting the filler switch would hide about 4 words per 1000 and the repeat switch about 1 per 1000.
 - **False hides on the model side:** both collapses were checked against the reference speaker's own words and by hand: both were real spoken stammers (0 of 2 legitimate). A 200-case sample is not possible from this run; the 200-case hand check above (reference side) still stands.
 
 ## The two cases the owner asked to track
@@ -88,7 +88,7 @@ I hand-read a seeded random sample of 200 collapsed runs from the reference (the
 | ES2004a | 1,049 s | 00:10:20 to 00:19:57 | 576 s | 0.55 | 2,049 |
 | TS3003a | 1,506 s | 00:19:58 to 00:30:29 | 631 s | 0.42 | 2,103 |
 
-All model words are treated as one speaker (no speaker splits), which can only over-count collapses. Still a small sample: 5,780 model words, about 96 minutes of audio, three meetings.
+All model words are treated as one speaker (no speaker splits), which can only over-count collapses. Still a small sample: 5,780 model words, 3,394 s (about 57 minutes) of audio, three meetings.
 
 **Combined model side against the AMI reference on the same three meetings:**
 
@@ -99,7 +99,7 @@ All model words are treated as one speaker (no speaker splits), which can only o
 | Collapsible repeat runs, each one hides one word | 5 (0.9 per 1000) | 22 (3.1 per 1000) |
 | Immediate repeats of any non-filler word | 14 | 55 |
 
-- The model keeps about 3% of the reference fillers (10 of 298) and about 23% of the collapsible repeats (5 of 22). Per meeting, fillers kept: 1 of 87 (ES2004a), 6 of 77 (IS1009a), 3 of 134 (TS3003a). The repeat rule would hide 0, 2 and 3 words in those meetings.
+- Model output against the reference: 10 filler tokens against 298 (a count ratio of about 3%) and 5 collapsible repeat runs against 22 (about 23%). These are count ratios, not matched retention: the tokens were not matched one to one, and 2 of the 5 model collapses below have no counterpart in the reference. Per meeting, filler tokens in model output against the reference: 1 against 87 (ES2004a), 6 against 77 (IS1009a), 3 against 134 (TS3003a). The repeat rule would hide 0, 2 and 3 words in those meetings.
 - **Practical reading:** on the model's own output the filler switch would hide about 2 words per 1000 and the repeat switch about 1 per 1000, so about 3 per 1000 in total. The model already removes nearly all of what the switches target.
 
 **Collapses checked against the reference (all 5 hand-read, with the reference speakers' words beside each):**
@@ -114,3 +114,13 @@ All model words are treated as one speaker (no speaker splits), which can only o
 - Both stay rare or absent in the model's own output here; they would matter mainly if a later model or setting emits more punctuation or more stammers.
 
 **Conclusion for slice 3 (owner decision, no rule change here):** with the model emitting about 3 hideable words per 1000, the two switches change very little of a transcript from this pipeline. The reference counts show what the rule would do on text that keeps its disfluencies, and the rule behaves well there (1 legitimate hide in 200). Whether to ship the switches anyway, or wait for evidence on real meetings and other models, is the owner's call. Open items: the owner's own recordings (not read here), non-English or noisy audio, and any model or setting change that makes the transcript more verbatim.
+
+## After this note (status as of 2026-12-20)
+
+The conclusion above was written for the rule at `4a474a12` and is no longer the current state:
+
+- **Comma rule adopted.** A later stress test on all 171 reference meetings (`docs/research/disfluency-stress-test-20261219.md`) found 38 of 103 comma collapses wrong, all on "it", "you" or "so". The merged module blocks collapsing across a comma for those three words only (PR 715 at merge; PR 739).
+- **Hidden sentence-ending filler.** Owner decision 2026-12-18: a repeat still collapses across a hidden filler that ends a sentence ("I um. I agree").
+- **Switches shipped, default off.** The hide-fillers and hide-repeats settings were added in PR 741 (owner-approved contract change, 2026-12-18), both off by default.
+
+The counts above were not re-run with the merged module.
