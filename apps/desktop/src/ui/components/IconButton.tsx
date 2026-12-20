@@ -26,6 +26,8 @@ export const ICONS = {
   densityCompact: 'M4 8h16M4 12h16M4 16h16',
   /** Lines of text with a word cut out: hide filler and repeated words. */
   hideWords: 'M4 7h5M14 7h6M4 12h16M4 17h8M16 17h4',
+  /** Two lines folded into one: collapse a repeated word. */
+  hideRepeats: 'M4 7h9M4 12h9M17 6v11M14 14l3 3 3-3',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
   folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   audioFolder:

@@ -1300,8 +1300,8 @@ div.editHint button {
 .hideWordsBadge,
 .hideWordsBadgeOn {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: -8px;
+  right: -8px;
   min-width: 16px;
   padding: 0 3px;
   font-size: 10px;
@@ -1318,4 +1318,12 @@ div.editHint button {
   color: var(--color-on-accent);
   background: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+/* Pressed: accent outline and tint, so two pressed switches side by side stay two buttons. */
+.hideToggle[aria-pressed='true'],
+:global([data-design='tonal']) .hideToggle[aria-pressed='true'] {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
