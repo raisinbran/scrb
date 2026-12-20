@@ -1754,6 +1754,23 @@ describe('Recordings', () => {
       );
     });
 
+    it('keeps the first saved file visible when the second save is cancelled', async () => {
+      renderScreen();
+      const dialog = await openExport(/Depot rollout/);
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Summary' }));
+      fireEvent.click(pickFormat(dialog, 'Transcript format', '.vtt'));
+      const original = backend.call.bind(backend) as (...args: unknown[]) => Promise<unknown>;
+      let exports = 0;
+      vi.spyOn(backend, 'call').mockImplementation(((method: string, ...rest: unknown[]) => {
+        if (method === 'exportMeeting' && ++exports === 2) backend.arm('exportCancelled');
+        return original(method, ...rest);
+      }) as typeof backend.call);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
+      expect(await screen.findByText(/^Saved /, {}, SLOW)).toBeTruthy();
+      expect(screen.getByText('The summary was not saved.')).toBeTruthy();
+      expect(exports).toBe(2);
+    });
+
     it('offers .vtt for the transcript only', async () => {
       renderScreen();
       const dialog = await openExport(/Depot rollout/);

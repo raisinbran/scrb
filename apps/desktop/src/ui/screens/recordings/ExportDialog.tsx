@@ -226,7 +226,7 @@ function outcome(event: ExportFinished): Progress {
 type Progress =
   | { step: 'choosing' }
   | { step: 'exporting' }
-  | { step: 'done'; fileName: string }
+  | { step: 'done'; fileName: string; note?: string | undefined }
   | { step: 'failed'; message: string };
 
 interface ExportDialogProps {
@@ -276,7 +276,8 @@ export function ExportDialog({
   });
   const [progress, setProgress] = useState<Progress>({ step: 'choosing' });
   const [folderError, setFolderError] = useState<string | null>(null);
-  const exportId = useRef<string | null>(null);
+  /** The latest file that was really saved, which Show in folder opens. */
+  const savedId = useRef<string | null>(null);
   const early = useRef<ExportFinished[]>([]);
   const waiting = useRef(new Map<string, (event: ExportFinished) => void>());
 
@@ -325,7 +326,6 @@ export function ExportDialog({
       transcript: transcriptOptions,
       summary: { ...summaryOptions, length: summaryLength },
     });
-    exportId.current = response.exportId;
     // The finished event can arrive before this response.
     const arrived = early.current.find((event) => event.exportId === response.exportId);
     if (arrived) return arrived;
@@ -358,13 +358,29 @@ export function ExportDialog({
     setProgress({ step: 'exporting' });
     try {
       const saved: string[] = [];
+      // A later file that is cancelled or fails must not hide the earlier one that was saved.
+      const partial = (job: { content: ExportContent }, why: string) =>
+        setProgress({
+          step: 'done',
+          fileName: saved.join(' and '),
+          note: `The ${job.content} was not saved.${why}`,
+        });
       for (const job of queue) {
-        const event = await runJob(job);
+        let event: ExportFinished;
+        try {
+          event = await runJob(job);
+        } catch (failure) {
+          if (saved.length === 0) throw failure;
+          partial(job, failure instanceof Error ? ` ${failure.message}` : '');
+          return;
+        }
         if (!event.ok) {
-          setProgress(outcome(event));
+          if (saved.length === 0) setProgress(outcome(event));
+          else partial(job, event.cancelled ? '' : ` ${event.message}`);
           return;
         }
         saved.push(event.fileName);
+        savedId.current = event.exportId;
       }
       setProgress({ step: 'done', fileName: saved.join(' and ') });
     } catch (failure) {
@@ -377,9 +393,9 @@ export function ExportDialog({
 
   const openFolder = () => {
     setFolderError(null);
-    if (exportId.current === null) return;
+    if (savedId.current === null) return;
     backend
-      .call('revealExport', { exportId: exportId.current })
+      .call('revealExport', { exportId: savedId.current })
       .catch(() => setFolderError('The folder could not be opened.'));
   };
 
@@ -396,6 +412,7 @@ export function ExportDialog({
     return (
       <Modal title="Export meeting" onClose={onClose}>
         <p role="status">Saved {progress.fileName}.</p>
+        {progress.note && <p role="alert">{progress.note}</p>}
         {folderError && <p role="alert">{folderError}</p>}
         <div className={styles.modalActions}>
           <button type="button" className={styles.button} onClick={onClose}>
