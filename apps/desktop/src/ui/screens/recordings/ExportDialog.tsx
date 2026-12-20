@@ -157,7 +157,7 @@ function Section({
 
 function FormatRow({ children }: { children: ReactNode }) {
   return (
-    <div className={css.formatRow}>
+    <div className={`${css.formatRow} ${css.sub}`}>
       <span className={css.subLabel}>Format</span>
       {children}
     </div>
@@ -403,27 +403,33 @@ export function ExportDialog({
         legend="Transcript"
         toggle={{ checked: wantTranscript, onChange: setWantTranscript }}
       >
-        <div className={css.grid}>
-          {TRANSCRIPT_OPTIONS.map(({ key, label, tip }) => (
-            <Check
-              key={key}
-              label={label}
-              checked={transcriptOptions[key]}
-              disabled={!usesTranscript}
-              {...(tip ? { tip } : {})}
-              onChange={(checked) => setTranscriptOptions({ ...transcriptOptions, [key]: checked })}
-            />
-          ))}
-          {HIDE_OPTIONS.map(({ key, label, tip }) => (
-            <Check
-              key={key}
-              label={label}
-              checked={transcriptOptions[key] === true}
-              disabled={!usesTranscript}
-              tip={tip}
-              onChange={(checked) => setTranscriptOptions({ ...transcriptOptions, [key]: checked })}
-            />
-          ))}
+        <div className={css.sub}>
+          <div className={css.grid}>
+            {TRANSCRIPT_OPTIONS.map(({ key, label, tip }) => (
+              <Check
+                key={key}
+                label={label}
+                checked={transcriptOptions[key]}
+                disabled={!usesTranscript}
+                {...(tip ? { tip } : {})}
+                onChange={(checked) =>
+                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
+                }
+              />
+            ))}
+            {HIDE_OPTIONS.map(({ key, label, tip }) => (
+              <Check
+                key={key}
+                label={label}
+                checked={transcriptOptions[key] === true}
+                disabled={!usesTranscript}
+                tip={tip}
+                onChange={(checked) =>
+                  setTranscriptOptions({ ...transcriptOptions, [key]: checked })
+                }
+              />
+            ))}
+          </div>
         </div>
         <FormatRow>
           <Segmented<ExportFormat>
@@ -443,31 +449,46 @@ export function ExportDialog({
         legend="Summary"
         toggle={{ checked: wantSummary, disabled: !hasSummary, onChange: setWantSummary }}
       >
-        <Segmented<SummaryLength>
-          legend="Length"
-          value={summaryLength}
-          disabled={!usesSummary}
-          onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
-          options={[
-            { value: 'brief', label: 'Brief', disabled: !lengthAvailable('brief') },
-            { value: 'full', label: 'Full', disabled: !lengthAvailable('full') },
-          ]}
-        />
-        <div className={css.grid}>
-          <Check
-            label="Open questions"
-            checked={summaryOptions.openQuestions}
+        <div className={css.sub}>
+          <Segmented<SummaryLength>
+            legend="Length"
+            value={summaryLength}
             disabled={!usesSummary}
-            onChange={(openQuestions) => setSummaryOptions({ ...summaryOptions, openQuestions })}
+            onChange={(length) => setSummaryOptions({ ...summaryOptions, length })}
+            options={[
+              {
+                value: 'brief',
+                label: 'Brief',
+                disabled: !lengthAvailable('brief'),
+                tip: 'A short overview of the meeting in a few paragraphs.',
+              },
+              {
+                value: 'full',
+                label: 'Full',
+                disabled: !lengthAvailable('full'),
+                tip: 'The detailed summary, covering every main topic, key decision and project development.',
+              },
+            ]}
           />
-          <Check
-            label="Source timestamps"
-            checked={summaryOptions.sourceTimestamps}
-            disabled={!usesSummary}
-            onChange={(sourceTimestamps) =>
-              setSummaryOptions({ ...summaryOptions, sourceTimestamps })
-            }
-          />
+          <div className={css.grid}>
+            <Check
+              label="Open questions"
+              tip="Adds a list of questions the meeting left unanswered."
+              checked={summaryOptions.openQuestions}
+              disabled={!usesSummary}
+              onChange={(openQuestions) => setSummaryOptions({ ...summaryOptions, openQuestions })}
+            />
+            <Check
+              label="Source timestamps"
+              tip="Shows when in the meeting each point was said. Example: “Move the launch to May (12:40)”."
+              checked={summaryOptions.sourceTimestamps}
+              disabled={!usesSummary}
+              onChange={(sourceTimestamps) =>
+                setSummaryOptions({ ...summaryOptions, sourceTimestamps })
+              }
+            />
+          </div>
+          <p className={css.note}>Action-item and decision tables are always included.</p>
         </div>
         <FormatRow>
           <Segmented<SummaryFormat>
@@ -481,7 +502,6 @@ export function ExportDialog({
             ]}
           />
         </FormatRow>
-        <p className={styles.muted}>Action-item and decision tables are always included.</p>
       </Section>
       {/* One line is always reserved, so a hint appearing moves nothing. */}
       <p className={css.hint} role="status">
