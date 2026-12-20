@@ -1,5 +1,5 @@
 import type { HiddenWordCounts } from '@scrb/contracts';
-import { MenuButton } from '../../components/Menu.tsx';
+import { IconButton } from '../../components/IconButton.tsx';
 import styles from './recordings.module.css';
 
 interface Props {
@@ -12,42 +12,38 @@ interface Props {
 }
 
 const NONE: HiddenWordCounts = { fillers: 0, repeats: 0 };
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+const words = (count: number) => `${count} ${count === 1 ? 'word' : 'words'}`;
 
-/** Always-visible switches for hiding filler and repeated words, with a count of what they affect. */
-export function HideWordsMenu({ hide, hidden = NONE, hideable = NONE, onChange }: Props) {
-  const hiddenTotal = hidden.fillers + hidden.repeats;
-  const hideableTotal = hideable.fillers + hideable.repeats;
-  const anyOn = hide.fillers || hide.repeats;
-  const count = anyOn ? hiddenTotal : hideableTotal;
-  const tip = anyOn
-    ? `${hiddenTotal} ${plural(hiddenTotal, 'word', 'words')} hidden in this view`
-    : hideableTotal > 0
-      ? `${hideableTotal} ${plural(hideableTotal, 'word', 'words')} can be hidden`
-      : 'Hide filler words such as um, and repeated words';
+interface ToggleProps {
+  label: string;
+  icon: 'hideWords' | 'hideRepeats';
+  on: boolean;
+  hidden: number;
+  hideable: number;
+  onToggle(): void;
+}
+
+/** One switch. Pressed is an accent outline and tint, so two pressed buttons never merge. */
+function Toggle({ label, icon, on, hidden, hideable, onToggle }: ToggleProps) {
+  const count = on ? hidden : hideable;
+  const tip = on
+    ? `${label}: on, ${words(hidden)} hidden`
+    : hideable > 0
+      ? `${label}: off, ${words(hideable)} can be hidden`
+      : `${label}: off`;
   return (
     <span className={styles.hideWords}>
-      <MenuButton
-        label="Hide words"
+      <IconButton
+        label={label}
         tip={tip}
-        icon="hideWords"
-        menuWidth={300}
-        items={[
-          {
-            label: `Hide filler words (${hideable.fillers}): ${hide.fillers ? 'on' : 'off'}`,
-            checked: hide.fillers,
-            onSelect: () => onChange({ ...hide, fillers: !hide.fillers }),
-          },
-          {
-            label: `Hide repeated words (${hideable.repeats}): ${hide.repeats ? 'on' : 'off'}`,
-            checked: hide.repeats,
-            onSelect: () => onChange({ ...hide, repeats: !hide.repeats }),
-          },
-        ]}
+        icon={icon}
+        aria-pressed={on}
+        className={styles.hideToggle}
+        onClick={onToggle}
       />
       {count > 0 && (
         <span
-          className={anyOn ? styles.hideWordsBadgeOn : styles.hideWordsBadge}
+          className={on ? styles.hideWordsBadgeOn : styles.hideWordsBadge}
           data-testid="hide-words-count"
           aria-hidden="true"
         >
@@ -55,5 +51,29 @@ export function HideWordsMenu({ hide, hidden = NONE, hideable = NONE, onChange }
         </span>
       )}
     </span>
+  );
+}
+
+/** Two separate switches, each with its own count, always visible in the transcript toolbar. */
+export function HideWordsMenu({ hide, hidden = NONE, hideable = NONE, onChange }: Props) {
+  return (
+    <>
+      <Toggle
+        label="Hide filler words"
+        icon="hideWords"
+        on={hide.fillers}
+        hidden={hidden.fillers}
+        hideable={hideable.fillers}
+        onToggle={() => onChange({ ...hide, fillers: !hide.fillers })}
+      />
+      <Toggle
+        label="Hide repeated words"
+        icon="hideRepeats"
+        on={hide.repeats}
+        hidden={hidden.repeats}
+        hideable={hideable.repeats}
+        onToggle={() => onChange({ ...hide, repeats: !hide.repeats })}
+      />
+    </>
   );
 }
