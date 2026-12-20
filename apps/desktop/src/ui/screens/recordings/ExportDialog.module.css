@@ -21,7 +21,7 @@
 .grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-1) var(--space-4);
 }
 
 .row {
@@ -36,7 +36,7 @@
   flex: none;
   gap: var(--space-2);
   align-items: center;
-  min-height: var(--control-height);
+  min-height: var(--space-5);
 }
 
 .segmented {
@@ -50,7 +50,7 @@
   flex: none;
   gap: var(--space-2);
   align-items: center;
-  min-height: var(--control-height);
+  min-height: var(--space-5);
 }
 
 .hint {
@@ -88,4 +88,10 @@
 
 .section > p {
   padding-left: var(--space-5);
+}
+
+/* The info button is borderless; at its default 30px it would keep every option row tall. */
+.row button {
+  width: var(--space-5);
+  height: var(--space-5);
 }

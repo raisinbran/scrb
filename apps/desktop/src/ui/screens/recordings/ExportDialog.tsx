@@ -428,6 +428,9 @@ export function ExportDialog({
             { value: 'vtt', label: '.vtt', disabled: usesSummary, tip: VTT_TIP },
           ]}
         />
+        <p className={styles.muted}>
+          .vtt is for the transcript only; summaries export as .docx or .pdf.
+        </p>
       </Section>
       {/* One line is always reserved, so a hint appearing moves nothing. */}
       <p className={css.hint} role="status">
