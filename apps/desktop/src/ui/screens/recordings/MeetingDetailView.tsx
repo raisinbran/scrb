@@ -122,7 +122,7 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
 }
 
 /** The Transcript tools are at most this many buttons (undo, redo, smaller, larger, density). */
-const TOOL_COUNT = 5;
+const TOOL_COUNT = 7;
 
 /**
  * True when the tab buttons and the transcript tools no longer fit one row, so the tabs become one
