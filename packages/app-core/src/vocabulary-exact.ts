@@ -51,7 +51,8 @@ export interface LearnedForm {
 
 /** The broad licensed lexicon; slice 1 only fixes the interface and a loader for a word list. */
 export interface LexiconGuard {
-  isWord(token: string): boolean;
+  /** `alone` is true when the token is the whole form, not one word of several. */
+  isWord(token: string, alone?: boolean): boolean;
   /** Optional: true when the whole token sequence is an everyday phrase (checked after the words). */
   isPhrase?(tokens: readonly string[]): boolean;
 }
@@ -113,6 +114,8 @@ interface FormEntry {
   term: string;
   form: string;
   tokens: string[];
+  /** The tokens as saved, with casing, so the guard can see an acronym. Same length as `tokens`. */
+  rawTokens: string[];
   optIn: boolean;
   rejectedOccurrences: number;
 }
@@ -144,11 +147,21 @@ export function occurrenceKey(
 
 const SUFFIXES = ['s', 'es', 'ed', 'd', 'ing', 'ly', 'er', 'est', "'s"];
 
+/** Spoken noises, matched by shape so no single spelling has to be listed: hmm, mm, mhm, uh, um, erm, ah. */
+const INTERJECTION = /^(?:h?m{1,}|m+h+m+|h?u+h+|u+m+|e+r+m*|a+h+|o+h+|e+h+|h+u+h+|m+h+)$/u;
+/** Shortest piece of a compound that must itself be a listed word. */
+const COMPOUND_MIN_PART = 3;
+/** Unlisted tokens this short are initialisms or fragments, never safe to auto-replace. */
+const SHORT_UNLISTED_MAX = 3;
+
 /**
  * A guard over a plain word list, or null when the list is empty or too small to trust (callers then
- * fail closed). A token counts as a real word if it, or a simple inflection of it (plural, past, -ing,
- * -ly, -er, -est, possessive), is on the list. An unlisted token with a digit or an inner dot is never
- * a word, so acronyms stay eligible; a listed abbreviation such as "e.g" is a word.
+ * fail closed). In this guard "word" means "never auto-replace". A token is a word if it, or a simple
+ * inflection of it (plural, past, -ing, -ly, -er, -est, possessive), is on the list, and also, whatever
+ * the list holds, if it is: written in capitals (an acronym, only when the caller passes the original
+ * casing), containing a digit, containing an apostrophe (a contraction) or an inner dot (an
+ * abbreviation), a spoken interjection such as "hmm", a compound of two listed words ("whiteboard"),
+ * or, as a whole one-word form, an unlisted token of three letters or fewer ("dvd", "rsi").
  */
 export const LEXICON_MIN_WORDS = 1_000;
 
@@ -165,22 +178,41 @@ export function createLexiconGuard(
   // An empty or tiny list would call every token a non-word and let real words through: no guard at all.
   if (set.size < (options.minWords ?? LEXICON_MIN_WORDS)) return null;
   const has = (w: string) => set.has(w);
+  const listed = (t: string): boolean => {
+    if (has(t)) return true;
+    for (const suffix of SUFFIXES) {
+      if (!t.endsWith(suffix) || t.length <= suffix.length + 1) continue;
+      const root = t.slice(0, -suffix.length);
+      if (has(root) || has(`${root}e`)) return true;
+      const last = root.at(-1);
+      if (root.length > 2 && last === root.at(-2) && has(root.slice(0, -1))) return true;
+      if (root.endsWith('i') && has(`${root.slice(0, -1)}y`)) return true;
+    }
+    return false;
+  };
+  const compound = (t: string): boolean => {
+    for (let i = COMPOUND_MIN_PART; i <= t.length - COMPOUND_MIN_PART; i++) {
+      if (listed(t.slice(0, i)) && listed(t.slice(i))) return true;
+    }
+    return false;
+  };
   return {
-    isWord(token) {
+    isWord(token, alone = false) {
       const t = normalizeToken(token);
       if (t === '') return false;
-      // A listed word, abbreviation or digit-containing word is a word, before any acronym heuristic.
-      if (has(t)) return true;
-      if (/[\p{N}.]/u.test(t)) return false;
-      for (const suffix of SUFFIXES) {
-        if (!t.endsWith(suffix) || t.length <= suffix.length + 1) continue;
-        const root = t.slice(0, -suffix.length);
-        if (has(root) || has(`${root}e`)) return true;
-        const last = root.at(-1);
-        if (root.length > 2 && last === root.at(-2) && has(root.slice(0, -1))) return true;
-        if (root.endsWith('i') && has(`${root.slice(0, -1)}y`)) return true;
-      }
-      return false;
+      // Original casing, when the caller kept it: two or more capitals, with an optional plural or
+      // possessive ("DVDs", "RSI's"), is an acronym.
+      if (
+        /^\p{Lu}{2,}(?:['\u2019]?s|es)?$/u.test(
+          token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''),
+        )
+      )
+        return true;
+      if (/[\p{N}.']/u.test(t)) return true;
+      if (t.split('-').every((part) => INTERJECTION.test(part))) return true;
+      if (listed(t)) return true;
+      if (alone && t.length <= SHORT_UNLISTED_MAX) return true;
+      return compound(t);
     },
   };
 }
@@ -210,6 +242,7 @@ export function buildExactIndex(
         term: t.term,
         form,
         tokens,
+        rawTokens: f.text.split(/\s+/u).filter((t) => normalizeToken(t) !== ''),
         optIn: f.optIn === true,
         rejectedOccurrences: f.rejectedOccurrences ?? 0,
       });
@@ -224,6 +257,10 @@ export function buildExactIndex(
     // alias to agree, and the larger rejection count wins.
     const merged: FormEntry = {
       ...(list[0] as FormEntry),
+      // Aliases may differ only in casing; pick one by a fixed order so the result never depends on it.
+      rawTokens: list
+        .map((e) => e.rawTokens)
+        .sort((x, y) => (x.join(' ') < y.join(' ') ? -1 : 1))[0] as string[],
       optIn: list.every((e) => e.optIn),
       rejectedOccurrences: Math.max(...list.map((e) => e.rejectedOccurrences)),
     };
@@ -264,7 +301,7 @@ interface Candidate {
 function lexicalReason(index: ExactIndex, entry: FormEntry): SuggestionReason | null {
   if (!index.guard) return 'no-lexicon'; // fail closed, even with an opt-in
   const guard = index.guard as LexiconGuard;
-  const real = entry.tokens.filter((t) => guard.isWord(t)).length;
+  const real = entry.rawTokens.filter((t) => guard.isWord(t, entry.rawTokens.length === 1)).length;
   // A phrase guard can mark a sequence of non-words (or a multiword name) as an everyday phrase.
   if (guard.isPhrase?.(entry.tokens) && !entry.optIn) return 'real-word';
   if (real === 0 || entry.optIn) return null;

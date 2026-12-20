@@ -406,6 +406,11 @@ export class FinalPassQueue {
   private running: Promise<void> | null = null;
   private closing = false;
   private readonly abort = new AbortController();
+  /** True while a recording is active: no pass runs, and the one in flight is deferred. */
+  private paused = false;
+  private resumeWaiters: (() => void)[] = [];
+  /** Cancels only the pass now running, so shutdown and deferral stay distinguishable. */
+  private current: { meetingId: string; abort: AbortController; committed: boolean } | null = null;
 
   constructor(
     private readonly library: Library,
@@ -446,6 +451,26 @@ export class FinalPassQueue {
     await this.running;
   }
 
+  /**
+   * A recording is starting. Capture is never delayed for background work, so the pass in flight
+   * is stopped (its helper is killed, which frees its memory) and goes back to the front of the
+   * queue, and nothing starts until `resumeAfterRecording`. A pass already writing its result
+   * finishes first, because that step is short and must not be cut in half.
+   */
+  pauseForRecording(): void {
+    this.paused = true;
+    const job = this.current;
+    if (job && !job.committed) job.abort.abort();
+  }
+
+  /** The recording has ended and sealed; deferred and waiting passes run again. */
+  resumeAfterRecording(): void {
+    this.paused = false;
+    const waiters = this.resumeWaiters;
+    this.resumeWaiters = [];
+    for (const wake of waiters) wake();
+  }
+
   /** Stops the workers. Unfinished meetings keep their status and run on the next launch. */
   async shutdown(): Promise<void> {
     this.closing = true;
@@ -453,21 +478,36 @@ export class FinalPassQueue {
     this.active.clear();
     this.latest.clear();
     this.abort.abort();
+    this.resumeAfterRecording();
     await this.running;
   }
 
   private async drain(): Promise<void> {
     for (let id = this.waiting.shift(); id !== undefined; id = this.waiting.shift()) {
-      try {
-        await this.process(id);
-      } finally {
-        this.active.delete(id);
+      while (this.paused && !this.closing) {
+        await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
       }
+      if (this.closing) {
+        this.active.delete(id);
+        continue;
+      }
+      let deferred = false;
+      try {
+        deferred = (await this.process(id)) === 'deferred';
+      } finally {
+        if (!deferred) this.active.delete(id);
+      }
+      // The meeting keeps its `finalPassRunning` status; it is next in line after the recording.
+      if (deferred && !this.closing) this.waiting.unshift(id);
     }
     this.running = null;
   }
 
-  private async process(meetingId: string): Promise<void> {
+  private async process(meetingId: string): Promise<'done' | 'deferred'> {
+    const running = { meetingId, abort: new AbortController(), committed: false };
+    this.current = running;
+    // Cancelled by shutdown or by a recording starting; `committed` ends the second kind.
+    const signal = AbortSignal.any([this.abort.signal, running.abort.signal]);
     const workDir = finalPassDir(this.library, meetingId);
     let matching: ProfileMatchingJob | undefined;
     try {
@@ -478,10 +518,11 @@ export class FinalPassQueue {
     let transcript: FinalTranscript | undefined;
     let modelPath: string | undefined;
     const startedAt = new Date().toISOString();
+    let outcome: 'done' | 'deferred' = 'done';
     let reporting = true;
     let last = 0;
     const report = (stage: FinalPassReport['stage'], fraction: number): void => {
-      if (!reporting || this.abort.signal.aborted) return;
+      if (!reporting || signal.aborted) return;
       last = Math.max(last, Math.min(1, fraction));
       const progress = { meetingId, stage, fraction: last, startedAt };
       this.latest.set(meetingId, progress);
@@ -507,12 +548,12 @@ export class FinalPassQueue {
           await this.library.readTranscript(meetingId).catch(() => null),
         );
         const job = () => {
-          // Shutdown during any await before this point must not start a worker that nothing will stop.
-          this.abort.signal.throwIfAborted();
+          // Shutdown or a recording starting during any await before this point must not start a worker that nothing will stop.
+          signal.throwIfAborted();
           return this.run({
             tracks,
             workDir,
-            signal: this.abort.signal,
+            signal,
             vocabularyHint: jobVocabularyHint(this.library.vocabulary.enabledTerms()),
             micEdited,
             onEmbeddingModel: (path) => {
@@ -528,10 +569,8 @@ export class FinalPassQueue {
             },
           });
         };
-        transcript = this.modelGate
-          ? await this.modelGate.run(job, this.abort.signal)
-          : await job();
-        this.abort.signal.throwIfAborted();
+        transcript = this.modelGate ? await this.modelGate.run(job, signal) : await job();
+        signal.throwIfAborted();
         const incoming = toModelReplacement(transcript);
         const voices = await prepareFinalVoices(
           this.library,
@@ -540,7 +579,10 @@ export class FinalPassQueue {
           modelPath,
           this.fingerprint,
         );
-        this.abort.signal.throwIfAborted();
+        signal.throwIfAborted();
+        // No await since the check above: from here the result is written and a recording no longer
+        // cancels this pass, so a transcript is never half published. Shutdown still can, after.
+        running.committed = true;
         const saved = await this.library.applyFinalPass(meetingId, incoming, voices);
         const ids = finalPassSpeakerIds(incoming, saved);
         transcript = {
@@ -582,13 +624,26 @@ export class FinalPassQueue {
       }
     } catch (error) {
       reporting = false;
-      if (this.abort.signal.aborted) return;
-      await this.fail(meetingId, error);
+      if (this.abort.signal.aborted) return 'done';
+      // A recording started: not a failure. The scratch files go in `finally`, nothing was published.
+      if (running.abort.signal.aborted && !running.committed) outcome = 'deferred';
+      else await this.fail(meetingId, error);
     } finally {
       reporting = false;
+      this.current = null;
       this.latest.delete(meetingId);
       await removeScratchDir(this.library, meetingId, workDir);
     }
+    if (outcome === 'deferred' && !this.closing) {
+      const queued: FinalPassReport = { meetingId, stage: 'queued', fraction: 0, startedAt };
+      this.latest.set(meetingId, queued);
+      try {
+        this.onProgress?.(queued);
+      } catch {
+        // Progress is advisory.
+      }
+    }
+    return outcome;
   }
 
   private async fail(meetingId: string, error: unknown): Promise<void> {
