@@ -49,6 +49,12 @@ export const STUTTER_ELIGIBLE: ReadonlySet<string> = new Set([
   "that's",
 ]);
 
+/**
+ * Words that often repeat legitimately across a comma ("if you drop it, it breaks",
+ * "so, so"). A comma between two of them blocks collapsing; plain repeats still collapse.
+ */
+export const COMMA_BLOCKED: ReadonlySet<string> = new Set(['it', 'you', 'so']);
+
 /** Longest gap between two repeated words for them to count as one stammer. */
 export const MAX_REPEAT_GAP_MS = 700;
 
@@ -101,6 +107,10 @@ function endsSentence(text: string): boolean {
   return /[.?!\u2026][\p{Pe}\p{Pf}"']*$/u.test(text.trim());
 }
 
+function endsWithComma(text: string): boolean {
+  return /[,;\u201a\uff0c][\p{Pe}\p{Pf}"']*$/u.test(text.trim());
+}
+
 function isFiller(token: DisplayToken): boolean {
   return token.correctionId === null && FILLER_WORDS.has(normalizeWord(token.text));
 }
@@ -128,6 +138,13 @@ function continuesRun(last: FilteredToken, next: DisplayToken): boolean {
   if (key === null || key !== repeatKey(next)) return false;
   // A hidden filler can end a sentence too ("I um. I agree"); the boundary must survive.
   if (endsSentence(last.text) || last.hiddenAfter.some((hidden) => endsSentence(hidden.text))) {
+    return false;
+  }
+  // A comma after one of these words, or on a hidden filler between them, is a clause boundary.
+  if (
+    COMMA_BLOCKED.has(key) &&
+    [last, ...last.hiddenAfter].some((token) => endsWithComma(token.text))
+  ) {
     return false;
   }
   return next.startMs - last.endMs <= MAX_REPEAT_GAP_MS;

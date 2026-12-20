@@ -150,6 +150,47 @@ describe('repeats', () => {
   });
 });
 
+describe('comma boundaries', () => {
+  it('collapses a comma repeat when only repeats are on', () => {
+    const r = applyDisfluencyFilter([seg('we, we, we go')], { fillers: false, repeats: true });
+    expect(shown(r)).toEqual(['we go']);
+  });
+
+  it('collapses across a comma with a hidden filler between', () => {
+    expect(shown(applyDisfluencyFilter([seg('I, um, I think')], BOTH))).toEqual(['I think']);
+  });
+
+  it.each(['it', 'you', 'so'])('keeps a comma repeat of "%s"', (w) => {
+    expect(shown(applyDisfluencyFilter([seg(`if ${w}, ${w} breaks`)], BOTH))).toEqual([
+      `if ${w}, ${w} breaks`,
+    ]);
+    expect(
+      shown(
+        applyDisfluencyFilter([seg(`if ${w}, ${w} breaks`)], { fillers: false, repeats: true }),
+      ),
+    ).toEqual([`if ${w}, ${w} breaks`]);
+  });
+
+  it.each(['it', 'you', 'so'])('keeps "%s" apart when a hidden filler carries the comma', (w) => {
+    expect(shown(applyDisfluencyFilter([seg(`if ${w} um, ${w} breaks`)], BOTH))).toEqual([
+      `if ${w} ${w} breaks`,
+    ]);
+    expect(shown(applyDisfluencyFilter([seg(`if ${w} um ${w} breaks`)], BOTH))).toEqual([
+      `if ${w} breaks`,
+    ]);
+  });
+
+  it('still collapses "it", "you" and "so" repeats without a comma', () => {
+    expect(shown(applyDisfluencyFilter([seg('so so we go')], BOTH))).toEqual(['so we go']);
+    expect(shown(applyDisfluencyFilter([seg('it it works')], BOTH))).toEqual(['it works']);
+  });
+
+  it('keeps "if you drop it, it breaks" intact', () => {
+    const text = 'if you drop it, it breaks';
+    expect(shown(applyDisfluencyFilter([seg(text)], BOTH))).toEqual([text]);
+  });
+});
+
 describe('sentence boundaries through hidden fillers', () => {
   it('does not collapse across a hidden sentence-ending filler', () => {
     const r = applyDisfluencyFilter([seg('I um. I agree')], BOTH);
