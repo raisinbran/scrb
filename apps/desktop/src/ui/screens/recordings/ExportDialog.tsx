@@ -488,7 +488,7 @@ export function ExportDialog({
               }
             />
           </div>
-          <p className={css.note}>Action item and decision tables are always included.</p>
+          <p className={css.note}>Action items and decision tables are always included.</p>
         </div>
         <FormatRow>
           <Segmented<SummaryFormat>
