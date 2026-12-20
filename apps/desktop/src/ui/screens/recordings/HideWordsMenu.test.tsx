@@ -59,4 +59,22 @@ describe('HideWordsMenu', () => {
     );
     expect(screen.queryByTestId('hide-words-count')).toBeNull();
   });
+
+  it('folds into one menu button when compact, with the combined count', () => {
+    const onChange = vi.fn();
+    render(
+      <HideWordsMenu
+        hide={{ fillers: false, repeats: false }}
+        hidden={undefined}
+        hideable={hideable}
+        onChange={onChange}
+        compact
+      />,
+    );
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByTestId('hide-words-count').textContent).toBe('50');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide words' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Hide repeated words \(12\)/ }));
+    expect(onChange).toHaveBeenCalledWith({ fillers: false, repeats: true });
+  });
 });
