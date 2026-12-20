@@ -1,0 +1,1 @@
+| 2026-12-20 (PT) | Codex / ChatGPT cloud session | Re-review PR #755 at head 9497ad7 after the partial-export fix. | 2026-12-20 10:29 PT | in progress | unavailable -> unavailable | unavailable -> unavailable | unavailable | GPT-6 / effort unavailable | none | Review in progress; exact-head CI pending | Quota and shared-account overlap surfaces unavailable; no values inferred. |
