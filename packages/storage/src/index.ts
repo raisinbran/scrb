@@ -69,3 +69,5 @@ export {
   type FilteredSegment,
   type FilteredToken,
 } from './disfluency.ts';
+export { previewTranscriptTrim, trimTranscript } from './trim.ts';
+export type { TrimReport, TrimWindow, TrimmedTranscript } from './trim.ts';

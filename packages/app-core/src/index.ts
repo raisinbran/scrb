@@ -17,3 +17,4 @@ export * from './performance-timers.ts';
 export * from './voices.ts';
 export * from './voice-profile-rebuild.ts';
 export * from './profile-learning.ts';
+export * from './trim-timeline.ts';
