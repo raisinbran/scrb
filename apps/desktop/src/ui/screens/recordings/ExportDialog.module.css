@@ -12,10 +12,10 @@
 
 .legend {
   margin: 0;
-  padding: 0;
-  font-size: var(--text-sm);
+  padding: 0 0 var(--space-2);
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .grid {
@@ -64,11 +64,28 @@
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  padding-bottom: var(--space-2);
+  font-size: var(--text-md);
   font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Sub-options sit a step down from the heading: smaller text, indented under its label. */
+.section :is(.choice, .segment) {
+  font-size: var(--text-sm);
+}
+
+.grid,
+.segmented {
+  padding-left: var(--space-5);
 }
 
 /* A greyed option stays in place, so ticking the card on or off moves nothing. */
 .row:has(input:disabled) .choice,
 .row:has(input:disabled) .segment {
   color: var(--color-text-muted);
+}
+
+.section > p {
+  padding-left: var(--space-5);
 }
