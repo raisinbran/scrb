@@ -503,15 +503,15 @@ export function ExportDialog({
           />
         </FormatRow>
       </Section>
-      {/* One line is always reserved, so a hint appearing moves nothing. */}
-      <p className={css.hint} role="status">
-        {nothingChosen
-          ? 'Choose something to include.'
-          : !hasSummary
-            ? 'Generate a summary to export it.'
-            : ''}
-      </p>
       <div className={styles.modalActions}>
+        {/* The hint lives in the button row, which is always there, so showing it moves nothing. */}
+        <p className={css.hint} role="status">
+          {nothingChosen
+            ? 'Choose something to include.'
+            : !hasSummary
+              ? 'Generate a summary to export it.'
+              : ''}
+        </p>
         <button type="button" className={styles.button} onClick={onClose}>
           Cancel
         </button>

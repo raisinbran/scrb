@@ -53,8 +53,8 @@
 }
 
 .hint {
-  min-height: 1lh;
-  margin: 0;
+  flex: 1;
+  align-self: center;
   font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
