@@ -15,6 +15,7 @@ import {
   downloadModels,
   type DownloadSource,
   type DownloadOptions,
+  systemTar,
 } from './model-download.ts';
 import digests from '../../../../scripts/model-digests.json';
 
@@ -425,5 +426,26 @@ describe('model URL table', () => {
   it('has a url for every pinned digest and only https urls on allowed hosts', () => {
     expect(Object.keys(MODEL_URLS).sort()).toEqual(Object.keys(digests).sort());
     for (const { url } of Object.values(MODEL_URLS)) expect(new URL(url).protocol).toBe('https:');
+  });
+});
+
+describe('systemTar', () => {
+  it("uses Windows' own tar.exe by full path, so a GNU tar earlier on PATH is never picked", () => {
+    const checked: string[] = [];
+    expect(
+      systemTar({
+        platform: 'win32',
+        systemRoot: 'D:\\Win',
+        exists: (file) => (checked.push(file), true),
+      }),
+    ).toBe('D:\\Win\\System32\\tar.exe');
+    expect(checked).toEqual(['D:\\Win\\System32\\tar.exe']);
+  });
+
+  it('falls back to plain tar when that file is missing, and on macOS', () => {
+    expect(systemTar({ platform: 'win32', systemRoot: 'C:\\Windows', exists: () => false })).toBe(
+      'tar',
+    );
+    expect(systemTar({ platform: 'darwin', exists: () => true })).toBe('tar');
   });
 });
