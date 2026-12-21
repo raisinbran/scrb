@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,13 +95,16 @@ describe('trusted hosted public-source Windows installer pipeline', () => {
   it.skipIf(process.platform !== 'win32')(
     'refuses actual hosted source-building and installer launch from pull-request CI before side effects',
     () => {
+      // GitHub's runner sets RUNNER_TEMP; a developer PC doesn't, and the script would then stop
+      // on the missing variable before reaching the refusal this test checks.
+      const runnerTemp = process.env.RUNNER_TEMP || os.tmpdir();
       const expected = [
         ['scripts/build-win-hosted-tools.ps1', [
           '-StagingDirectory', path.join(root, 'nonexistent-stage'),
           '-SourceEvidenceFile', path.join(root, 'nonexistent-evidence.json'),
         ], /exact trusted hosted producer dispatch/],
         ['scripts/run-win-installer-smoke-real-standard-user.ps1', [
-          '-RunnerTemp', process.env.RUNNER_TEMP ?? 'C:\\nonexistent-runner-temp',
+          '-RunnerTemp', runnerTemp,
           '-TrustedManifestSha256', 'a'.repeat(64),
           '-TrustedSourceCommit', 'b'.repeat(40),
           '-TrustedProvenanceSha256', 'c'.repeat(64),
@@ -113,7 +117,12 @@ describe('trusted hosted public-source Windows installer pipeline', () => {
         const result = spawnSync('pwsh.exe', [
           '-NoLogo', '-NoProfile', '-NonInteractive',
           '-File', path.join(root, file), ...args,
-        ], { cwd: root, encoding: 'utf8', timeout: 30_000 });
+        ], {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: 30_000,
+          env: { ...process.env, RUNNER_TEMP: runnerTemp },
+        });
         expect(result.error?.message).toBeUndefined();
         expect(result.status).not.toBe(0);
         expect(result.stderr, file).toMatch(rejection);

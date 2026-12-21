@@ -30,6 +30,21 @@ export const SPEECH_MODEL_SOURCES = Object.freeze({
   'segmentation-model.int8.onnx': null,
 });
 
+/**
+ * The tar to run. On Windows this is the system's own tar.exe by full path, because a GNU tar
+ * earlier on PATH (Git for Windows' Unix tools, or Git Bash) reads `C:\...` as a remote host and
+ * fails. Plain `tar` only where System32\tar.exe is missing, and on every other platform.
+ */
+export function systemTar({
+  platform = process.platform,
+  systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT,
+  exists = existsSync,
+} = {}) {
+  if (platform !== 'win32') return 'tar';
+  const candidate = path.win32.join(systemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  return exists(candidate) ? candidate : 'tar';
+}
+
 const ARCHIVE = 'models/sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2';
 const EXTRACTED = 'sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx';
 const MARKER = '@@MODEL_DIGESTS_SHA256@@';
@@ -102,7 +117,7 @@ export async function stageWindowsModels({
     const extracted = path.join(pending, '.extracted');
     mkdirSync(extracted);
     try {
-      execFileSync('tar', ['-xjf', archive, '-C', extracted], { stdio: 'pipe' });
+      execFileSync(systemTar(), ['-xjf', archive, '-C', extracted], { stdio: 'pipe' });
     } catch (error) {
       throw new Error(`segmentation archive extraction failed: ${error.message}`, { cause: error });
     }
