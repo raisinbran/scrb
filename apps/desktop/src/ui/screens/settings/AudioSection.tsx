@@ -45,11 +45,6 @@ const PLACEHOLDER_TIPS: Record<string, string> = {
   deviceSuggestions: "Placeholder: device-change prompts aren't built yet.",
 };
 
-/** Gain control runs in the final pass on Windows only, the one platform that packages the helper. */
-const MAC_GAIN_TIP = 'Placeholder: gain control works on Windows only for now.';
-const gainControlAvailable = (): boolean =>
-  document.documentElement.dataset['platform'] !== 'darwin';
-
 const isPresetControl = (key: string): key is keyof PresetControls =>
   ['echoCancellation', 'automaticGainControl', 'bypassSystemInputProcessing'].includes(key);
 
@@ -57,8 +52,7 @@ const PRESET_TOGGLES = TOGGLES.filter(({ key }) => isPresetControl(key));
 const OTHER_TOGGLES = TOGGLES.filter(({ key }) => !isPresetControl(key));
 const isExperimentalAecControl = (key: string) =>
   key === 'echoCancellation' || key === 'bypassSystemInputProcessing';
-const isEditable = (key: string, gainAvailable: boolean) =>
-  isExperimentalAecControl(key) || (key === 'automaticGainControl' && gainAvailable);
+const isEditable = (key: string) => isExperimentalAecControl(key) || key === 'automaticGainControl';
 
 interface AudioSectionProps {
   audio: AudioSettings;
@@ -77,17 +71,13 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       ? systemDefault
       : devices.find((device) => device.id === audio.micDeviceId);
   const micMissing = audio.micDeviceId !== null && selectedMic === undefined;
-  const gainAvailable = gainControlAvailable();
-  const tips: Record<string, string> = gainAvailable
-    ? PLACEHOLDER_TIPS
-    : { ...PLACEHOLDER_TIPS, automaticGainControl: MAC_GAIN_TIP };
 
   // A disabled control cannot take focus, so its row does: keyboard users reach the tip too.
   const placeholder = (
     key: string,
     node: ReactElement<{ 'aria-describedby'?: string; tabIndex?: number }>,
   ) => {
-    const tip = tips[key];
+    const tip = PLACEHOLDER_TIPS[key];
     if (!tip) return node;
     return <Tooltip label={tip}>{cloneElement(node, { tabIndex: 0 })}</Tooltip>;
   };
@@ -141,8 +131,8 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
               <label className={styles.check}>
                 <input
                   type="checkbox"
-                  disabled={!isEditable(toggle.key, gainAvailable)}
-                  {...(toggle.key === 'automaticGainControl' && gainAvailable
+                  disabled={!isEditable(toggle.key)}
+                  {...(toggle.key === 'automaticGainControl'
                     ? {}
                     : { 'aria-describedby': 'audio-processing-unavailable' })}
                   checked={audio[toggle.key]}

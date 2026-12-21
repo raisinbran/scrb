@@ -39,7 +39,11 @@ const requiredTools = [
   'ffmpeg',
   'ffprobe',
   'llama-server',
+  'scrb-apm-filter',
 ];
+const apmFilter = path.resolve(
+  process.env.SCRB_APM_FILTER ?? path.join(repo, 'native/apm-filter/build/scrb-apm-filter'),
+);
 const expectedUpstreams = {
   'whisper.cpp': '284029c07012d2000941a08d38a31ffb71f4734e',
   'sherpa-onnx': 'af2d8d81dbfa61c4cea4c568da78f3982edca005',
@@ -57,6 +61,10 @@ const requiredLicenses = [
   'jsonhpp-MIT.txt',
   'onnxruntime-THIRD-PARTY-NOTICES.txt',
   'pyannote-segmentation-MIT.txt',
+  'webrtc-audio-processing-COPYING.txt',
+  'webrtc-LICENSE.txt',
+  'webrtc-PATENTS.txt',
+  'abseil-cpp-Apache-2.0.txt',
 ];
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const run = (command, args, options = {}) =>
@@ -148,6 +156,11 @@ const sourceFiles = [
   'native/macos-capture/src/rt.h',
   'native/macos-capture/src/LiveRing.c',
   'native/macos-capture/src/LiveRing.h',
+  'native/apm-filter/apm_filter.cpp',
+  'native/apm-filter/meson.build',
+  'native/apm-filter/build.sh',
+  'native/apm-filter/subprojects/webrtc-audio-processing.wrap',
+  'native/apm-filter/subprojects/abseil-cpp.wrap',
   'packages/transcription/native/scrb-sherpa.cpp',
   'packages/transcription/scripts/build-ffmpeg.sh',
   'packages/transcription/scripts/build-sherpa-sidecar.sh',
@@ -192,6 +205,7 @@ sourceHashManifest.push({
 });
 const sourceArtifacts = [
   ['scrb-capture', capture, 'repository/native/macos-capture/build/scrb-capture'],
+  ['scrb-apm-filter', apmFilter, 'repository/native/apm-filter/build/scrb-apm-filter'],
   [
     'whisper-cli',
     path.join(whisper, 'whisper-cli'),
@@ -239,6 +253,7 @@ const probes = [
   runProbe('ffmpeg', ['-version'], 0, /ffmpeg version 9\.0/i),
   runProbe('ffprobe', ['-version'], 0, /ffprobe version 9\.0/i),
   runProbe('llama-server', ['--version'], 0, /version: 0\.8\.0-dev.*commit 369dcf3/i),
+  runProbe('scrb-apm-filter', [], 64, /usage: scrb-apm-filter/),
 ];
 const buildConf = runProbe(
   'ffmpeg',

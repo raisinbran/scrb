@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copies the eight tools and every dynamic library they load into <out>/bin and <out>/bin/lib,
+// Copies the eight tools (nine with SCRB_APM_FILTER, the audio filter for gain control) and every dynamic library they load into <out>/bin and <out>/bin/lib,
 // points them at each other, and fails if anything still refers outside the bundle or the system.
 // Usage: node scripts/stage-mac-tools.mjs <out> <capture> <whisper-bin-dir> <tools-dir> <llama-bin-dir> <extra-lib-dir>...
 import { execFileSync } from 'node:child_process';
@@ -37,6 +37,7 @@ const tools = {
   ffmpeg: path.join(toolsDir, 'ffmpeg'),
   ffprobe: path.join(toolsDir, 'ffprobe'),
   'llama-server': path.join(llamaDir, 'llama-server'),
+  ...(process.env.SCRB_APM_FILTER ? { 'scrb-apm-filter': process.env.SCRB_APM_FILTER } : {}),
 };
 
 const bin = path.join(out, 'bin');

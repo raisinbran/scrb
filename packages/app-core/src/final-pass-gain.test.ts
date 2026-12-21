@@ -24,13 +24,12 @@ const TRANSCRIPT: FinalTranscript = {
 };
 
 describe('gainControlWanted', () => {
-  it('follows the Automatic gain control setting on Windows', () => {
-    expect(gainControlWanted({ automaticGainControl: true }, 'win32')).toBe(true);
-    expect(gainControlWanted({ automaticGainControl: false }, 'win32')).toBe(false);
+  it.each(['win32', 'darwin'])('follows the Automatic gain control setting on %s', (platform) => {
+    expect(gainControlWanted({ automaticGainControl: true }, platform)).toBe(true);
+    expect(gainControlWanted({ automaticGainControl: false }, platform)).toBe(false);
   });
 
-  it('is Windows only, the one platform that packages the helper', () => {
-    expect(gainControlWanted({ automaticGainControl: true }, 'darwin')).toBe(false);
+  it('is off where no package ships the helper', () => {
     expect(gainControlWanted({ automaticGainControl: true }, 'linux')).toBe(false);
   });
 });

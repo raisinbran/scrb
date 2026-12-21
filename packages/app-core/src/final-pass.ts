@@ -267,13 +267,13 @@ export function echoRemovalWanted(
 /**
  * Automatic gain control evens out the level of a disposable copy of the mic track before the final
  * pass transcribes it (measured in PR #752 and confirmed in PR #756 on public AMI audio). It follows
- * the saved setting and runs on Windows only, the one platform that packages the helper.
+ * the saved setting on Windows and macOS, the platforms whose packages ship the helper.
  */
 export function gainControlWanted(
   audio: { automaticGainControl: boolean },
   platform: string = process.platform,
 ): boolean {
-  return platform === 'win32' && audio.automaticGainControl;
+  return (platform === 'win32' || platform === 'darwin') && audio.automaticGainControl;
 }
 
 /** The helper settings for gain control alone: no noise suppression, no echo cancellation. */

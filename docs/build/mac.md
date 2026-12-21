@@ -70,6 +70,10 @@ SHERPA_ONNX_DIR="$SCRB_DEV_ASSETS/upstream/sherpa-onnx/build/install" \
 These put `ffmpeg`, `ffprobe` and `scrb-sherpa` in `packages/transcription/.bin`. They stay there
 for later builds, so you only redo this step if the build says one is missing.
 
+The build also compiles the audio filter used by automatic gain control, which needs meson and
+ninja (for example `brew install meson ninja`). The first build downloads the pinned WebRTC audio
+processing source.
+
 ## Part 2: Build and install
 
 1. **Quit Scribe** (Cmd+Q) if it is open. The install refuses to run while Scribe is open.
