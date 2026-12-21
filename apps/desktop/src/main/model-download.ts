@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -473,8 +473,27 @@ export function sourcesFor(
 }
 
 /**
+ * The tar to run. On Windows this is the system's own tar.exe by full path, because a GNU tar
+ * earlier on PATH (for example Git for Windows' Unix tools) reads `C:\...` as a remote host and
+ * fails. Plain `tar` only where System32\tar.exe is missing, and on every other platform.
+ */
+export function systemTar({
+  platform = process.platform,
+  systemRoot = process.env['SystemRoot'] ?? process.env['SYSTEMROOT'],
+  exists = existsSync,
+}: {
+  platform?: string;
+  systemRoot?: string | undefined;
+  exists?: (file: string) => boolean;
+} = {}): string {
+  if (platform !== 'win32') return 'tar';
+  const candidate = path.win32.join(systemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  return exists(candidate) ? candidate : 'tar';
+}
+
+/**
  * Unpacks one member of a hash-verified .tar.bz2 with the system `tar` (macOS and Windows 10+
- * ship one). Only the named member is extracted, to a temp folder, then moved to `outFile`.
+ * ship one; see `systemTar`). Only the named member is extracted, to a temp folder, then moved to `outFile`.
  */
 export async function extractWithTar(
   archive: string,
@@ -487,7 +506,7 @@ export async function extractWithTar(
   const { tmpdir } = await import('node:os');
   const work = await mkdtemp(path.join(tmpdir(), 'scrb-extract-'));
   try {
-    await promisify(execFile)('tar', ['-xjf', archive, '-C', work, member]);
+    await promisify(execFile)(systemTar(), ['-xjf', archive, '-C', work, member]);
     await copyFile(path.join(work, member), outFile);
   } finally {
     await rm(work, { recursive: true, force: true });
