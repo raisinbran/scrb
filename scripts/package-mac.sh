@@ -75,6 +75,18 @@ capture="$repo/native/macos-capture/build/scrb-capture"
   OUT="$capture" bash ./build.sh
 )
 
+# The audio filter (gain control in the final pass) is built from this checkout every time too,
+# against the pinned WebRTC audio processing source. Needs meson and ninja.
+apm_dir="$repo/native/apm-filter"
+apm="$apm_dir/build/scrb-apm-filter"
+command -v meson >/dev/null && command -v ninja >/dev/null || {
+  echo "Missing meson or ninja, needed for the audio filter (brew install meson ninja)" >&2
+  exit 1
+}
+( cd "$apm_dir" && bash ./build.sh )
+[[ -x "$apm" ]] || { echo "Audio filter build did not produce $apm" >&2; exit 1; }
+assert_asset_commit "$apm_dir/subprojects/webrtc-audio-processing" 846fe90a289f58b7c9303a635142aa2c7caa93e5
+
 # Runtime tools are built into this checkout. Do not select binaries from a
 # different checkout, whose source provenance may not match this package.
 tools="$repo/packages/transcription/.bin"
@@ -92,12 +104,12 @@ llama="${assets}/upstream/llama.cpp/build/bin"
 }
 
 echo "Scribe build"
-echo "  tools from:   $capture, $whisper, $tools, $sherpa_lib, $llama"
+echo "  tools from:   $capture, $apm, $whisper, $tools, $sherpa_lib, $llama"
 echo "  output:       $repo/apps/desktop/release/mac-arm64/Scribe.app"
 [[ "$mode" == install ]] && echo "  then replaces: /Applications/Scribe.app (your library, settings and models are not touched)"
 
 cd "$repo/apps/desktop"
-node "$repo/scripts/stage-mac-tools.mjs" build/mac-stage "$capture" "$whisper" "$tools" "$llama" "$sherpa_lib"
+SCRB_APM_FILTER="$apm" node "$repo/scripts/stage-mac-tools.mjs" build/mac-stage "$capture" "$whisper" "$tools" "$llama" "$sherpa_lib"
 license_out="build/mac-stage/bin/licenses"
 mkdir -p "$license_out"
 cp "$repo/third_party/THIRD_PARTY_NOTICES.md" build/mac-stage/bin/THIRD_PARTY_NOTICES.md
@@ -117,6 +129,11 @@ copy_license "$assets/upstream/llama.cpp/vendor/cpp-httplib/LICENSE" cpp-httplib
 copy_license "$assets/upstream/llama.cpp/licenses/LICENSE-jsonhpp" jsonhpp-MIT.txt
 copy_license "$assets/upstream/sherpa-onnx/build/_deps/onnxruntime-src/ThirdPartyNotices.txt" onnxruntime-THIRD-PARTY-NOTICES.txt
 copy_license "$assets/models/sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0/LICENSE" pyannote-segmentation-MIT.txt
+for notice in webrtc-audio-processing-COPYING.txt webrtc-LICENSE.txt webrtc-PATENTS.txt \
+  webrtc-olesen-fft-LICENSE.txt webrtc-ooura-fft-LICENSE.txt webrtc-pffft-LICENSE.txt \
+  webrtc-rnnoise-COPYING.txt webrtc-spl-sqrt-floor-LICENSE.txt abseil-cpp-Apache-2.0.txt; do
+  copy_license "$repo/third_party/licenses/$notice" "$notice"
+done
 npm run build
 rm -rf release
 npx electron-builder --mac dir --arm64 --publish never
@@ -126,7 +143,7 @@ app="release/mac-arm64/Scribe.app"
 node "$repo/scripts/verify-mac-renderer.mjs" dist "$app/Contents/Resources/app/dist"
 # Inside-out ad-hoc signing: libraries and tools first, then the whole bundle.
 find "$app/Contents/Resources/bin" -type f \( -name '*.dylib' -o -perm -111 \) -exec codesign --force --sign - {} \;
-node "$repo/scripts/write-mac-provenance.mjs" "$app" "$repo" "$assets" "$capture" "$whisper" "$tools" "$llama" "$sherpa_lib"
+SCRB_APM_FILTER="$apm" node "$repo/scripts/write-mac-provenance.mjs" "$app" "$repo" "$assets" "$capture" "$whisper" "$tools" "$llama" "$sherpa_lib"
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 echo "Built and verified: $PWD/$app ($(du -sh "$app" | cut -f1))"

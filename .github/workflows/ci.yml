@@ -40,6 +40,42 @@ jobs:
           & .\native\windows-capture\build\bin\LivePcmTests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Live PCM feed tests failed' }
 
+  macos-apm-filter-build:
+    # The audio filter behind automatic gain control: proves it builds on macOS and runs gain
+    # control on a short invented tone (no recordings involved).
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install meson and ninja
+        run: brew install meson ninja
+      - name: Build the audio filter
+        run: bash native/apm-filter/build.sh
+      - name: Run gain control on an invented tone
+        run: |
+          set -euo pipefail
+          bin=native/apm-filter/build/scrb-apm-filter
+          set +e; "$bin" >/dev/null 2>&1; status=$?; set -e
+          [ "$status" -eq 64 ] || { echo "usage exit was $status, expected 64"; exit 1; }
+          tmp="$(mktemp -d)"
+          python3 - "$tmp" <<'PY'
+          import math, struct, sys, wave
+          def write(path, amp):
+              with wave.open(path, 'wb') as w:
+                  w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+                  w.writeframes(b''.join(struct.pack('<h', int(amp * math.sin(2 * math.pi * 220 * i / 16000))) for i in range(16000 * 3)))
+          write(sys.argv[1] + '/mic.wav', 300)
+          write(sys.argv[1] + '/ref.wav', 0)
+          PY
+          "$bin" --mic "$tmp/mic.wav" --ref "$tmp/ref.wav" --out "$tmp/out.wav" --ns off --aec off --agc on
+          python3 - "$tmp" <<'PY'
+          import sys, wave
+          a = wave.open(sys.argv[1] + '/mic.wav'); b = wave.open(sys.argv[1] + '/out.wav')
+          assert (b.getnchannels(), b.getsampwidth(), b.getframerate()) == (1, 2, 16000), 'format changed'
+          assert abs(b.getnframes() - a.getnframes()) <= 160, (a.getnframes(), b.getnframes())
+          print('gain control output', b.getnframes(), 'frames')
+          PY
+
   strip-attribution-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5

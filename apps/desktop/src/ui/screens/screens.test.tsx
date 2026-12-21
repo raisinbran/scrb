@@ -628,46 +628,36 @@ describe('screens', () => {
       expect(screen.queryByText('You have unsaved changes.')).toBeNull();
     });
 
-    it('lets you switch automatic gain control on Windows and saves it as Custom', async () => {
-      document.documentElement.dataset['platform'] = 'win32';
-      try {
-        const original = (await backend.call('getSettings')).audio;
-        renderScreen(backend, <SettingsScreen />);
-        const agc = (await screen.findByRole('checkbox', {
-          name: /Automatic gain control/,
-        })) as HTMLInputElement;
-        expect(agc.disabled).toBe(false);
-        expect(agc.hasAttribute('aria-describedby')).toBe(false);
-        expect(agc.closest('label')?.textContent).toMatch(/Recordings are unchanged/);
-        fireEvent.click(agc);
-        expect(await saveBar()).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-        await vi.waitFor(() => expect(screen.queryByText('You have unsaved changes.')).toBeNull());
-        const updated = (await backend.call('getSettings')).audio;
-        expect(updated.automaticGainControl).toBe(!original.automaticGainControl);
-        expect(updated.preset).toBe('custom');
-        expect(updated.echoCancellation).toBe(original.echoCancellation);
-      } finally {
-        delete document.documentElement.dataset['platform'];
-      }
-    });
-
-    it('greys out automatic gain control on macOS, where it does nothing yet', async () => {
-      document.documentElement.dataset['platform'] = 'darwin';
-      try {
-        renderScreen(backend, <SettingsScreen />);
-        const agc = (await screen.findByRole('checkbox', {
-          name: /Automatic gain control/,
-        })) as HTMLInputElement;
-        expect(agc.disabled).toBe(true);
-        fireEvent.focus(agc.closest('label') as HTMLElement);
-        expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
-          'Placeholder: gain control works on Windows only for now.',
-        );
-      } finally {
-        delete document.documentElement.dataset['platform'];
-      }
-    });
+    it.each(['win32', 'darwin'])(
+      'lets you switch automatic gain control on %s and saves it as Custom',
+      async (platform) => {
+        document.documentElement.dataset['platform'] = platform;
+        try {
+          const original = (await backend.call('getSettings')).audio;
+          renderScreen(backend, <SettingsScreen />);
+          const agc = (await screen.findByRole('checkbox', {
+            name: /Automatic gain control/,
+          })) as HTMLInputElement;
+          expect(agc.disabled).toBe(false);
+          expect(agc.hasAttribute('aria-describedby')).toBe(false);
+          expect(agc.closest('label')?.textContent).toMatch(/Recordings are unchanged/);
+          fireEvent.focus(agc.closest('label') as HTMLElement);
+          expect(document.querySelector('[role="tooltip"][data-open="true"]')).toBeNull();
+          fireEvent.click(agc);
+          expect(await saveBar()).toBeTruthy();
+          fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+          await vi.waitFor(() =>
+            expect(screen.queryByText('You have unsaved changes.')).toBeNull(),
+          );
+          const updated = (await backend.call('getSettings')).audio;
+          expect(updated.automaticGainControl).toBe(!original.automaticGainControl);
+          expect(updated.preset).toBe('custom');
+          expect(updated.echoCancellation).toBe(original.echoCancellation);
+        } finally {
+          delete document.documentElement.dataset['platform'];
+        }
+      },
+    );
 
     it('preserves experimental macOS AEC opt-out controls without enabling normal DSP', async () => {
       const original = (await backend.call('getSettings')).audio;
