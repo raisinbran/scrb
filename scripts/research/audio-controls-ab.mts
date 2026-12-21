@@ -18,6 +18,8 @@ const optBabble = opt('--babble');
 const optArms = opt('--arms');
 const SCORED = flag('--scored-counts');
 const REPEAT = flag('--repeat');
+// --loud adds a Test B condition (+10 dB, limited at full scale) and every Test A/B row records clipped samples.
+const LOUD = flag('--loud');
 // Tests A (noise suppression) and B (gain control) need the apm-filter helper (built on Windows):
 // --test A|B  --helper <scrb-apm-filter path>  --cli <whisper-cli path>  --small <small.en model>  --python <python>  --runs <n>
 const TEST = opt('--test');
@@ -224,6 +226,16 @@ function score(w: Win, hyp: string[], file: string): { refWords: number; errors:
 }
 
 function writeWav(path: string, x: Float32Array) { writeFileSync(path, encodeWav(x, RATE)); }
+/** 16-bit samples at or within 1 LSB of full scale (|s| >= 32766) in a mono PCM WAV, as the recognizer reads it. */
+function clippedSamples(path: string): number {
+  const b = readFileSync(path);
+  let at = 12;
+  while (at + 8 <= b.length && b.toString('ascii', at, at + 4) !== 'data') at += 8 + b.readUInt32LE(at + 4);
+  const end = Math.min(at + 8 + b.readUInt32LE(at + 4), b.length);
+  let n = 0;
+  for (let o = at + 8; o + 2 <= end; o += 2) if (Math.abs(b.readInt16LE(o)) >= 32766) n++;
+  return n;
+}
 
 const wins = pickWindows();
 if (SCORED) {
@@ -250,6 +262,7 @@ if (TEST) {
     { id: 'normal', make: (_w, _i, x) => x },
     { id: 'quiet-14dB', make: (_w, _i, x) => gainDb(x, -14) },
     { id: 'veryquiet-28dB', make: (_w, _i, x) => gainDb(x, -28) },
+    ...(LOUD ? [{ id: 'loud+10dB', make: (_w: Win, _i: number, x: Float32Array) => gainDb(x, 10).map((v) => Math.max(-1, Math.min(1, v))) }] : []),
   ];
   const A_ARMS: F[] = [{ id: 'off' }, { id: 'ns-standard', ns: 'moderate' }, { id: 'ns-strong', ns: 'high' }];
   const B_ARMS: F[] = [{ id: 'off' }, { id: 'agc-on', ns: 'off', agc: true }];
@@ -272,6 +285,7 @@ if (TEST) {
         const r = spawnSync(optHelper, ['--mic', base, '--ref', silent, '--out', wav, '--ns', fa.ns, '--aec', 'off', '--agc', fa.agc ? 'on' : 'off'], { stdio: ['ignore', 'ignore', 'pipe'] });
         if (r.status !== 0) throw new Error(`helper failed (${fa.id}/${c.id}): ${r.stderr?.toString().slice(-300)}`);
       }
+      const clipped = LOUD ? clippedSamples(wav) : undefined;
       for (const m of MODELS) {
         for (let run = 0; run < RUNS; run++) {
           const arm: Arm = { id: fa.id, vad: true };
@@ -283,9 +297,9 @@ if (TEST) {
             const s = score(w, words.filter((h) => h.t >= offs[i] && h.t < offs[i] + WIN + GAP).map((h) => h.w), join(tmp, 'hyp.txt'));
             errors += s.errors; ref += s.refWords;
           });
-          rows.push({ test: TEST, condition: c.id, arm: fa.id, model: m.id, run, errors, refWords: ref, wer: +(100 * errors / ref).toFixed(1), secs });
-          console.log(TEST, c.id, fa.id, m.id, run, errors, ref, (100 * errors / ref).toFixed(1), Math.round(secs));
-          if (REPEAT && TEST === 'A' && c.id === 'clean' && fa.id === 'off' && m.id === 'large' && run === 0) {
+          rows.push({ test: TEST, condition: c.id, arm: fa.id, model: m.id, run, errors, refWords: ref, wer: +(100 * errors / ref).toFixed(1), secs, clipped });
+          console.log(TEST, c.id, fa.id, m.id, run, errors, ref, (100 * errors / ref).toFixed(1), Math.round(secs), 'clipped', clipped);
+          if (REPEAT && (TEST === 'A' ? c.id === 'clean' : c.id === 'normal') && fa.id === 'off' && m.id === 'large' && run === 0) {
             const again = transcribe(wav, arm, `${tag}.rep`, m.path);
             const same = JSON.stringify(again.words.map((h) => h.w)) === JSON.stringify(words.map((h) => h.w));
             let e2 = 0;
