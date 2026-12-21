@@ -6,6 +6,7 @@ import {
   createConfiguredImportRunner,
   createFinalPassRunner,
   echoRemovalWanted,
+  gainControlWanted,
   startProfileMatching,
   LargeModelGate,
   createSettingsHandlers,
@@ -389,6 +390,8 @@ export async function openBackend(
                 };
               },
               (r) => library.logger.log('info', 'echo-removal', r),
+              () => gainControlWanted(settings.getSettings().audio),
+              (r) => library.logger.log('info', 'gain-control', r),
             ),
             modelGate,
             (store) =>
