@@ -20,7 +20,11 @@ const TOGGLES: { key: ToggleKey; label: string; description?: string }[] = [
     description:
       'Experimental, off unless switched on for testing. Windows: removes speaker echo from your words in the transcript. macOS: voice processing during capture that may duck other audio. No effect on normal capture.',
   },
-  { key: 'automaticGainControl', label: 'Automatic gain control' },
+  {
+    key: 'automaticGainControl',
+    label: 'Automatic gain control',
+    description: 'Evens out quiet speech for the final transcript. Recordings are unchanged.',
+  },
   {
     key: 'bypassSystemInputProcessing',
     label: 'Bypass system audio input processing',
@@ -37,10 +41,14 @@ const TOGGLES: { key: ToggleKey; label: string; description?: string }[] = [
  */
 const PLACEHOLDER_TIPS: Record<string, string> = {
   preset: "Placeholder: profiles don't change capture yet.",
-  automaticGainControl: "Placeholder: this doesn't change microphone gain yet.",
   noAudioWarning: "Placeholder: silence warnings aren't built yet.",
   deviceSuggestions: "Placeholder: device-change prompts aren't built yet.",
 };
+
+/** Gain control runs in the final pass on Windows only, the one platform that packages the helper. */
+const MAC_GAIN_TIP = 'Placeholder: gain control works on Windows only for now.';
+const gainControlAvailable = (): boolean =>
+  document.documentElement.dataset['platform'] !== 'darwin';
 
 const isPresetControl = (key: string): key is keyof PresetControls =>
   ['echoCancellation', 'automaticGainControl', 'bypassSystemInputProcessing'].includes(key);
@@ -49,6 +57,8 @@ const PRESET_TOGGLES = TOGGLES.filter(({ key }) => isPresetControl(key));
 const OTHER_TOGGLES = TOGGLES.filter(({ key }) => !isPresetControl(key));
 const isExperimentalAecControl = (key: string) =>
   key === 'echoCancellation' || key === 'bypassSystemInputProcessing';
+const isEditable = (key: string, gainAvailable: boolean) =>
+  isExperimentalAecControl(key) || (key === 'automaticGainControl' && gainAvailable);
 
 interface AudioSectionProps {
   audio: AudioSettings;
@@ -67,13 +77,17 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
       ? systemDefault
       : devices.find((device) => device.id === audio.micDeviceId);
   const micMissing = audio.micDeviceId !== null && selectedMic === undefined;
+  const gainAvailable = gainControlAvailable();
+  const tips: Record<string, string> = gainAvailable
+    ? PLACEHOLDER_TIPS
+    : { ...PLACEHOLDER_TIPS, automaticGainControl: MAC_GAIN_TIP };
 
   // A disabled control cannot take focus, so its row does: keyboard users reach the tip too.
   const placeholder = (
     key: string,
     node: ReactElement<{ 'aria-describedby'?: string; tabIndex?: number }>,
   ) => {
-    const tip = PLACEHOLDER_TIPS[key];
+    const tip = tips[key];
     if (!tip) return node;
     return <Tooltip label={tip}>{cloneElement(node, { tabIndex: 0 })}</Tooltip>;
   };
@@ -88,9 +102,9 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
         devices={devices}
       />
       <p id="audio-processing-unavailable" className={styles.help}>
-        Gain and the profiles below are coming in a later version. They do not change your
-        recordings yet. Echo cancellation and Bypass only affect experimental echo paths (Windows
-        transcript echo removal, macOS capture) that are off by default.
+        The profiles below are coming in a later version. They do not change your recordings yet.
+        Echo cancellation and Bypass only affect experimental echo paths (Windows transcript echo
+        removal, macOS capture) that are off by default.
       </p>
       <fieldset className={styles.group}>
         <legend className={`${styles.groupLabel} ${styles.legendRow}`}>
@@ -127,12 +141,16 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
               <label className={styles.check}>
                 <input
                   type="checkbox"
-                  disabled={!isExperimentalAecControl(toggle.key)}
-                  aria-describedby="audio-processing-unavailable"
+                  disabled={!isEditable(toggle.key, gainAvailable)}
+                  {...(toggle.key === 'automaticGainControl' && gainAvailable
+                    ? {}
+                    : { 'aria-describedby': 'audio-processing-unavailable' })}
                   checked={audio[toggle.key]}
                   onChange={(event) => {
                     if (toggle.key === 'echoCancellation') {
                       onChange({ echoCancellation: event.target.checked, preset: 'custom' });
+                    } else if (toggle.key === 'automaticGainControl') {
+                      onChange({ automaticGainControl: event.target.checked, preset: 'custom' });
                     } else if (toggle.key === 'bypassSystemInputProcessing') {
                       onChange({
                         bypassSystemInputProcessing: event.target.checked,

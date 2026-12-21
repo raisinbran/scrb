@@ -264,6 +264,25 @@ export function echoRemovalWanted(
   );
 }
 
+/**
+ * Automatic gain control evens out the level of a disposable copy of the mic track before the final
+ * pass transcribes it (measured in PR #752 and confirmed in PR #756 on public AMI audio). It follows
+ * the saved setting and runs on Windows only, the one platform that packages the helper.
+ */
+export function gainControlWanted(
+  audio: { automaticGainControl: boolean },
+  platform: string = process.platform,
+): boolean {
+  return platform === 'win32' && audio.automaticGainControl;
+}
+
+/** The helper settings for gain control alone: no noise suppression, no echo cancellation. */
+export const GAIN_CONTROL_ONLY = {
+  noiseSuppression: 'off',
+  echoCancellation: false,
+  autoGain: true,
+} as const;
+
 /** Benchmark-measured settings for one final pass; every field is optional. */
 export interface FinalPassTuning {
   useGpu?: boolean;
@@ -286,6 +305,10 @@ export function createFinalPassRunner(
   getTuning?: () => FinalPassTuning | undefined,
   /** Outcome only (applied or why not): no audio, text or paths. */
   onEchoRemoval?: (r: { applied: boolean; bypassReason?: string }) => void,
+  /** True when gain control is switched on; it also needs `tools.apmFilter` in the config. */
+  gainControlEnabled?: () => boolean,
+  /** Outcome only (filtered or why not): no audio, text or paths. */
+  onGainControl?: (r: { filtered: boolean; bypassReason?: string }) => void,
 ): RunFinalPass {
   return async ({
     tracks,
@@ -306,6 +329,10 @@ export function createFinalPassRunner(
     if (wanted && apmFilter === undefined)
       onEchoRemoval?.({ applied: false, bypassReason: 'helper-missing' });
     const echoRemoval = wanted && apmFilter !== undefined;
+    const gainWanted = gainControlEnabled?.() === true;
+    if (gainWanted && apmFilter === undefined)
+      onGainControl?.({ filtered: false, bypassReason: 'helper-missing' });
+    const gainControl = gainWanted && apmFilter !== undefined;
     onEmbeddingModel?.(models.embedding);
     return runFinalPass({
       tools,
@@ -323,6 +350,15 @@ export function createFinalPassRunner(
             echoRemoval: {
               helperPath: apmFilter,
               ...(onEchoRemoval ? { onResult: onEchoRemoval } : {}),
+            },
+          }
+        : {}),
+      ...(gainControl
+        ? {
+            noiseFilter: {
+              helperPath: apmFilter,
+              settings: { ...GAIN_CONTROL_ONLY },
+              ...(onGainControl ? { onResult: onGainControl } : {}),
             },
           }
         : {}),
