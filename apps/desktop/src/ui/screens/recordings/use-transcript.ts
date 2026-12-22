@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MeetingId, Speaker, TranscriptSegment } from '@scrb/contracts';
+import type { HiddenWordCounts, MeetingId, Speaker, TranscriptSegment } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { applyTranscriptChange, mergeSpeakers } from './transcript-model.ts';
 
@@ -9,6 +9,9 @@ export interface TranscriptData {
   segments: TranscriptSegment[];
   speakers: Speaker[];
   totalSegments: number;
+  /** Words the switches hide now, and words they would hide. Refreshed when the text reloads. */
+  hiddenCounts?: HiddenWordCounts;
+  hideableCounts?: HiddenWordCounts;
   loading: boolean;
   error: string | null;
 }
@@ -67,6 +70,8 @@ export function useTranscript(meetingId: MeetingId, reloadKey: string): Transcri
                 segments: loaded,
                 speakers: page.speakers,
                 totalSegments: total,
+                ...(page.hiddenCounts && { hiddenCounts: page.hiddenCounts }),
+                ...(page.hideableCounts && { hideableCounts: page.hideableCounts }),
                 loading: !finished,
                 error: null,
               },

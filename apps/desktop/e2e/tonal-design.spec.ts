@@ -26,6 +26,10 @@ test('the Electron renderer carries the tonal design on every screen', async () 
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env });
   try {
     const page = await app.firstWindow();
+    // A small CI display clamps the window; the meeting tabs only stay tabs at the default width.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(1280, 800);
+    });
     await page.evaluate(() =>
       window.scribeBridge!.invoke('updateSettings', { location: { country: 'US', usState: 'IL' } }),
     );

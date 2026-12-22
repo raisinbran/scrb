@@ -14,13 +14,21 @@ import { Modal } from './Modal.tsx';
 import { Progress } from '../../components/Progress.tsx';
 import styles from './recordings.module.css';
 
-const TRANSCRIPT_OPTIONS: [keyof TranscriptExportOptions, string][] = [
+const TRANSCRIPT_OPTIONS: [
+  Exclude<keyof TranscriptExportOptions, 'hideFillerWords' | 'hideRepeatedWords'>,
+  string,
+][] = [
   ['title', 'Title'],
   ['date', 'Date'],
   ['duration', 'Duration'],
   ['speakerNames', 'Speaker names'],
   ['timestamps', 'Timestamps'],
   ['showCorrections', 'Show corrections'],
+];
+
+const HIDE_OPTIONS: ['hideFillerWords' | 'hideRepeatedWords', string][] = [
+  ['hideFillerWords', 'Hide filler words'],
+  ['hideRepeatedWords', 'Hide repeated words'],
 ];
 
 function Choice<T extends string>({
@@ -77,10 +85,19 @@ type Progress =
 interface ExportDialogProps {
   meeting: MeetingDetail;
   defaultLength: SummaryLength;
+  /** The transcript view's switches; each export option starts there and changes only this export. */
+  hideFillerWords: boolean;
+  hideRepeatedWords: boolean;
   onClose(): void;
 }
 
-export function ExportDialog({ meeting, defaultLength, onClose }: ExportDialogProps) {
+export function ExportDialog({
+  meeting,
+  defaultLength,
+  hideFillerWords,
+  hideRepeatedWords,
+  onClose,
+}: ExportDialogProps) {
   const backend = useBackend();
   const meetingId = meeting.id;
   const hasSummary = meeting.summaryState !== 'notGenerated';
@@ -94,6 +111,8 @@ export function ExportDialog({ meeting, defaultLength, onClose }: ExportDialogPr
     speakerNames: true,
     timestamps: true,
     showCorrections: false,
+    hideFillerWords,
+    hideRepeatedWords,
   });
   const [summaryOptions, setSummaryOptions] = useState<SummaryExportOptions>({
     length: defaultLength,
@@ -224,6 +243,18 @@ export function ExportDialog({ meeting, defaultLength, onClose }: ExportDialogPr
                 <input
                   type="checkbox"
                   checked={transcriptOptions[key]}
+                  onChange={(event) =>
+                    setTranscriptOptions({ ...transcriptOptions, [key]: event.target.checked })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+            {HIDE_OPTIONS.map(([key, label]) => (
+              <label key={key} className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={transcriptOptions[key] === true}
                   onChange={(event) =>
                     setTranscriptOptions({ ...transcriptOptions, [key]: event.target.checked })
                   }
