@@ -53,8 +53,8 @@ interface TextPart {
 const ICON_TEXT: Partial<Record<keyof typeof ICONS, TextPart[]>> = {
   hideFillers: [{ t: 'um', x: 12, y: 17.5, size: 18 }],
   hideRepeats: [
-    { t: 'a', x: 5, y: 17.5, size: 18 },
-    { t: 'a', x: 18, y: 17.5, size: 18 },
+    { t: 'a', x: 4, y: 17.5, size: 18 },
+    { t: 'a', x: 17, y: 17.5, size: 18 },
   ],
   textSmaller: [
     { t: 'A', x: 9, y: 18, size: 20 },
@@ -66,13 +66,13 @@ const ICON_TEXT: Partial<Record<keyof typeof ICONS, TextPart[]>> = {
   ],
 };
 
-/** A slash is 15 units long at the same angle on every icon, so two slashes never differ. */
-const slashAt = (x: number, y = 12) => `M${x - 7.5} ${y + 7.5}L${x + 7.5} ${y - 7.5}`;
+/** A slash is 19 units long at the same angle on every icon, so two slashes never differ. */
+const slashAt = (x: number, y = 12) => `M${x - 9.5} ${y + 9.5}L${x + 9.5} ${y - 9.5}`;
 
 /** Icons with a slash laid straight over them, centred where it is given. */
 const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
   hideFillers: slashAt(12),
-  hideRepeats: slashAt(18),
+  hideRepeats: slashAt(17),
   hideWords: slashAt(12),
 };
 
@@ -101,7 +101,7 @@ export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
       ) : (
         <path d={ICONS[name]} />
       )}
-      {slash && <path d={slash} strokeWidth="1.5" />}
+      {slash && <path d={slash} strokeWidth="2.1" />}
     </>
   );
 }
