@@ -24,11 +24,10 @@ export const ICONS = {
   textLarger: 'M3 19l6-13 6 13M5.5 14h7M17 9h5M19.5 6.5v5',
   densityDefault: 'M4 5h16M4 12h16M4 19h16',
   densityCompact: 'M4 8h16M4 12h16M4 16h16',
-  /** "um" with a diagonal slash: hide filler words. The slash is in ICON_SLASHES. */
-  hideFillers:
-    'M3 8v6a4.9 3.25 0 0 0 9.8 0M12.8 8v9.5M19 17.5V8M19 11a3.6 2.6 0 0 1 7.1 0v6.5M26.1 11a3.6 2.6 0 0 1 7.1 0v6.5',
-  /** "a a" with the second one slashed: hide repeated words. */
-  hideRepeats: 'M12 8.5v9M12 13a4.5 4.2 0 1 0 0 .1M29 8.5v9M29 13a4.5 4.2 0 1 0 0 .1',
+  /** Set as text, see ICON_TEXT: "um" with a slash hides filler words. */
+  hideFillers: '',
+  /** Set as text: "a a" with the second one slashed hides repeated words. */
+  hideRepeats: '',
   /** A crossed-out eye: hide words, both switches in one button. */
   hideWords:
     'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 14.75a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5z',
@@ -41,29 +40,42 @@ export const ICONS = {
     'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.8V8h-4.2M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.2V16h4.2M9 10.2v3.6M12 8.5v7M15 10.2v3.6',
 } as const;
 
-/** Icons with a thin slash laid straight over the letters. */
-export const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
-  hideFillers: 'M5 20L31 4',
-  hideRepeats: 'M22 20.5L31.5 5.5',
-  hideWords: 'M4 20L20 4',
+/** Icons set as text in the app's font, the weight and size of the A- and A+ beside them. */
+const ICON_TEXT: Partial<Record<keyof typeof ICONS, string>> = {
+  hideFillers: 'um',
+  hideRepeats: 'a a',
 };
 
-/** Icons drawn on a 36 by 24 grid, wide enough for two letters; the rest use 24 by 24. */
-const WIDE: ReadonlySet<keyof typeof ICONS> = new Set(['hideFillers', 'hideRepeats']);
-
-/** The size of the svg for one icon: a wide icon is drawn at the same scale, 1.5 times as wide. */
-export function iconBox(name: keyof typeof ICONS) {
-  return WIDE.has(name) ? { viewBox: '0 0 36 24', style: { width: 24 } } : { viewBox: '0 0 24 24' };
-}
+/** Icons with a thin slash laid straight over them. */
+const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
+  hideFillers: 'M4 20L20 4',
+  hideRepeats: 'M12.5 19.5L20.5 5',
+  hideWords: 'M4 20L20 4',
+};
 
 /** The drawing of one icon; use inside an svg element of viewBox 0 0 24 24. */
 export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
   const slash = ICON_SLASHES[name];
-  if (!slash) return <path d={ICONS[name]} />;
+  const text = ICON_TEXT[name];
   return (
     <>
-      <path d={ICONS[name]} strokeWidth="1.8" />
-      <path d={slash} strokeWidth="1" />
+      {text ? (
+        <text
+          x="12"
+          y="17.5"
+          textAnchor="middle"
+          fontSize="18"
+          fontWeight="500"
+          fill="currentColor"
+          stroke="none"
+          style={{ fontFamily: 'inherit' }}
+        >
+          {text}
+        </text>
+      ) : (
+        <path d={ICONS[name]} />
+      )}
+      {slash && <path d={slash} strokeWidth="1.5" />}
     </>
   );
 }
@@ -100,7 +112,7 @@ export function IconButton({
   return (
     <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
       <button type="button" aria-label={label} {...props} className={classes}>
-        <svg {...iconBox(icon)} aria-hidden="true" className={styles.icon}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
           <IconGlyph name={icon} />
         </svg>
       </button>

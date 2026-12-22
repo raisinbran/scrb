@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconGlyph, iconBox, type ICONS } from './IconButton.tsx';
+import { IconGlyph, type ICONS } from './IconButton.tsx';
 import iconStyles from './IconButton.module.css';
 import { Tooltip } from './Tooltip.tsx';
 import styles from './Menu.module.css';
@@ -118,7 +118,7 @@ export function MenuButton({
       onClick={toggle}
     >
       {icon ? (
-        <svg {...iconBox(icon)} aria-hidden="true" className={iconStyles.icon}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={iconStyles.icon}>
           <IconGlyph name={icon} />
         </svg>
       ) : (
