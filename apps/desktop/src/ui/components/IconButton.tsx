@@ -53,8 +53,8 @@ interface TextPart {
 const ICON_TEXT: Partial<Record<keyof typeof ICONS, TextPart[]>> = {
   hideFillers: [{ t: 'um', x: 12, y: 17.5, size: 18 }],
   hideRepeats: [
-    { t: 'a', x: 4, y: 17.5, size: 18 },
-    { t: 'a', x: 17, y: 17.5, size: 18 },
+    { t: 'a', x: 3, y: 17.5, size: 18 },
+    { t: 'a', x: 20, y: 17.5, size: 18 },
   ],
   textSmaller: [
     { t: 'A', x: 9, y: 18, size: 20 },
@@ -72,7 +72,7 @@ const slashAt = (x: number, y = 12) => `M${x - 9.5} ${y + 9.5}L${x + 9.5} ${y - 
 /** Icons with a slash laid straight over them, centred where it is given. */
 const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
   hideFillers: slashAt(12),
-  hideRepeats: slashAt(17),
+  hideRepeats: slashAt(20),
   hideWords: slashAt(12),
 };
 
