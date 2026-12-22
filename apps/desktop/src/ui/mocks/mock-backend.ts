@@ -70,6 +70,7 @@ import {
   generateTranscript,
   withWordStates,
 } from './transcript.ts';
+import { hideWords, withDisfluencies } from './hide-words.ts';
 import { readStored, writeStored } from '../lib/stored-value.ts';
 import { isListedState } from '../lib/us-states.ts';
 
@@ -549,7 +550,10 @@ export class MockBackend implements Backend {
       const words = meetingId === LONG_MEETING_ID ? LONG_MEETING_WORDS : SHORT_MEETING_WORDS;
       const generated = generateTranscript(meetingId, words, meetingId.length * 7919).segments;
       const finalPass = this.findMeeting(meetingId).status === 'finalPassRunning';
-      segments = withWordStates(generated, finalPass ? 'provisional' : 'final');
+      segments = withWordStates(
+        meetingId === LONG_MEETING_ID ? generated : withDisfluencies(generated),
+        finalPass ? 'provisional' : 'final',
+      );
       if (meetingId === LONG_MEETING_ID) {
         // Invented stress fixture for virtualized jumps: a very long turn with a short overlap.
         const startMs = 4 * 60 * 60_000;
@@ -1378,7 +1382,11 @@ export class MockBackend implements Backend {
     stopAudioCheck: () => this.endAudioCheck('stopped'),
 
     getTranscript: ({ meetingId, offset, limit }) => {
-      const all = this.transcriptOf(meetingId);
+      const raw = this.transcriptOf(meetingId);
+      const { segments: all, hidden } = hideWords(raw, {
+        fillers: this.settings.hideFillerWords,
+        repeats: this.settings.hideRepeatedWords,
+      });
       return {
         meetingId,
         revision: this.revisionOf(meetingId),
@@ -1386,6 +1394,8 @@ export class MockBackend implements Backend {
         totalWords: all.reduce((sum, segment) => sum + segment.words.length, 0),
         segments: all.slice(offset, offset + limit),
         speakers: this.speakersOf(meetingId),
+        hiddenCounts: hidden,
+        hideableCounts: hideWords(raw, { fillers: true, repeats: true }).hidden,
       };
     },
     getUndoState: ({ meetingId }) => {

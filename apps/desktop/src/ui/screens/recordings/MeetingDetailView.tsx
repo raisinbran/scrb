@@ -19,6 +19,8 @@ import { CopyTranscriptAction } from './CopyTranscriptAction.tsx';
 import { AudioExportDialog } from './AudioExportDialog.tsx';
 import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { HideWordsMenu } from './HideWordsMenu.tsx';
+import { useHideWords } from './use-hide-words.ts';
 import { ImportNotices } from './ImportPanel.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
@@ -121,7 +123,7 @@ function usePlayerKeys(meeting: MeetingDetail, playback: Playback, enabled: bool
 }
 
 /** The Transcript tools are at most this many buttons (undo, redo, smaller, larger, density). */
-const TOOL_COUNT = 5;
+const TOOL_COUNT = 7;
 
 /**
  * True when the tab buttons and the transcript tools no longer fit one row, so the tabs become one
@@ -132,8 +134,10 @@ function useCollapseTabs(
   row: { current: HTMLElement | null },
   tools: { current: HTMLElement | null },
   tab: string,
-): boolean {
+): { collapsed: boolean; compactHide: boolean } {
   const [collapsed, setCollapsed] = useState(false);
+  const [compactHide, setCompactHide] = useState(false);
+  const compactNow = useRef(false);
   const needed = useRef(0);
   const toolsWidth = useRef(0);
   useLayoutEffect(() => {
@@ -142,8 +146,11 @@ function useCollapseTabs(
     const measure = () => {
       const style = getComputedStyle(element);
       const gap = parseFloat(style.columnGap) || 0;
-      if (tools.current) toolsWidth.current = tools.current.offsetWidth;
-      else if (toolsWidth.current === 0) {
+      // The two Hide buttons fold into one menu button when the row is tight, before tabs collapse.
+      const extra = (parseFloat(style.getPropertyValue('--control-height')) || 0) + gap;
+      if (tools.current) {
+        toolsWidth.current = tools.current.offsetWidth + (compactNow.current ? extra : 0);
+      } else if (toolsWidth.current === 0) {
         // Not shown yet (another tab): assume a full set of square buttons, so every tab decides alike.
         const side = parseFloat(style.getPropertyValue('--control-height')) || 0;
         toolsWidth.current = TOOL_COUNT * side + (TOOL_COUNT - 1) * gap;
@@ -153,14 +160,19 @@ function useCollapseTabs(
         const tabsWidth = tabs.reduce((sum, tab) => sum + tab.offsetWidth, 0) + gap * tabs.length;
         needed.current = tabsWidth + toolsWidth.current;
       }
-      if (needed.current > 0) setCollapsed(element.clientWidth < needed.current);
+      if (needed.current > 0) {
+        const compact = element.clientWidth < needed.current;
+        compactNow.current = compact;
+        setCompactHide(compact);
+        setCollapsed(element.clientWidth < needed.current - extra);
+      }
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, [row, tools, tab]);
-  return collapsed;
+  return { collapsed, compactHide };
 }
 
 /** Below this player width the volume track moves into a popover so the seek track keeps its room. */
@@ -701,7 +713,11 @@ function LoadedDetail(props: LoadedDetailProps) {
   const [copyError, setCopyError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const playback = useMeetingPlayback(meetingId);
-  const transcript = useTranscript(meetingId, meeting.status);
+  const [hide, changeHide] = useHideWords({
+    fillers: settings.hideFillerWords,
+    repeats: settings.hideRepeatedWords,
+  });
+  const transcript = useTranscript(meetingId, `${meeting.status}:${hide.fillers}:${hide.repeats}`);
   const undoState = useMeetingUndo(meetingId);
 
   const selectTab = (next: Tab) => {
@@ -764,7 +780,7 @@ function LoadedDetail(props: LoadedDetailProps) {
   usePlayerKeys(meeting, playback, !live && dialog === null && !editorOpen);
   const tabsRow = useRef<HTMLDivElement>(null);
   const toolsBox = useRef<HTMLSpanElement>(null);
-  const collapseTabs = useCollapseTabs(tabsRow, toolsBox, tab);
+  const { collapsed: collapseTabs, compactHide } = useCollapseTabs(tabsRow, toolsBox, tab);
   const { undo, redo } = undoState;
   useEffect(() => {
     if (!canEdit || tab !== 'Transcript' || dialog !== null) return;
@@ -972,6 +988,13 @@ function LoadedDetail(props: LoadedDetailProps) {
                 />
               </>
             )}
+            <HideWordsMenu
+              hide={hide}
+              hidden={transcript.hiddenCounts}
+              hideable={transcript.hideableCounts}
+              onChange={changeHide}
+              compact={compactHide}
+            />
             <IconButton
               label="Smaller transcript text"
               tip="Decrease text size"
@@ -1153,6 +1176,8 @@ function LoadedDetail(props: LoadedDetailProps) {
         <ExportDialog
           meeting={meeting}
           defaultLength={settings.summaryDefaultLength}
+          hideFillerWords={hide.fillers}
+          hideRepeatedWords={hide.repeats}
           onClose={() => setDialog(null)}
         />
       )}

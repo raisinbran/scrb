@@ -1290,3 +1290,41 @@ div.editHint button {
   display: inline-block;
   line-height: 1;
 }
+
+/* The count sits on the corner of the Hide words icon so the toolbar stays one icon wide. */
+.hideWords {
+  position: relative;
+  display: inline-flex;
+}
+
+.hideWordsBadge,
+.hideWordsBadgeOn {
+  position: absolute;
+  top: -11px;
+  right: -5px;
+  min-width: 16px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  z-index: 2; /* above the neighbouring button, so no digit is clipped */
+  pointer-events: none;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.hideWordsBadgeOn {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+/* Pressed: accent outline and tint, so two pressed switches side by side stay two buttons. */
+.hideToggle[aria-pressed='true'],
+:global([data-design='tonal']) .hideToggle[aria-pressed='true'] {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
