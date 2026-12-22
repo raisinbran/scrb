@@ -30,8 +30,11 @@ document.documentElement.dataset['platform'] = bridge?.platform ?? 'browser';
 
 async function start() {
   const blocked = realBackend ? await detectSetupBlocked(realBackend) : null;
+  // The main process asks for sample meetings in development builds only.
+  const sampleMeetings =
+    blocked === null && new URLSearchParams(window.location.search).has('samples');
   const backend = realBackend
-    ? createHybridBackend(realBackend, mock, { setupBlocked: blocked !== null })
+    ? createHybridBackend(realBackend, mock, { setupBlocked: blocked !== null, sampleMeetings })
     : mock;
   startFinalPassProgress(backend);
   const mockRecording = realBackend ? await detectMockMode(realBackend) : true;

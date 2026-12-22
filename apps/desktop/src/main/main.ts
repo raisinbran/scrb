@@ -59,7 +59,10 @@ if (!app.commandLine.hasSwitch('user-data-dir')) pinUserData(app);
 
 // Ignored in packaged builds, so the environment can never point the app at another page.
 const devServerUrl = app.isPackaged ? undefined : process.env['SCRB_DEV_SERVER_URL'];
-const appUrl = devServerUrl ?? `${APP_ORIGIN}/index.html`;
+const page = new URL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
+// Development builds list the built-in sample meetings; a packaged build lists only real ones.
+if (!app.isPackaged) page.searchParams.set('samples', '1');
+const appUrl = page.toString();
 const appTrust: AppTrust = { appUrl: new URL(appUrl), owned: new Set<number>() };
 const ownWindow = (contents: WebContents): void => {
   (appTrust.owned as Set<number>).add(contents.id);

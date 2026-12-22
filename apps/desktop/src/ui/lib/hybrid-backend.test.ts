@@ -20,6 +20,27 @@ describe('createHybridBackend', () => {
     return { call: vi.fn(async () => settings), on: vi.fn() } as unknown as Backend;
   };
 
+  it('lists, searches and announces only real meetings without sample meetings', async () => {
+    const realOn = vi.fn(() => () => undefined);
+    const real = { call: vi.fn(async () => []), on: realOn } as unknown as Backend;
+    const mockOn = vi.spyOn(mock, 'on');
+    const backend = createHybridBackend(real, mock, { sampleMeetings: false });
+
+    await expect(backend.call('listMeetings', {})).resolves.toEqual([]);
+    await expect(backend.call('searchMeetings', { query: 'budget' })).resolves.toEqual([]);
+    backend.on('meetingChanged', () => undefined);
+    backend.on('finalPassProgress', () => undefined);
+
+    expect(realOn).toHaveBeenCalledTimes(2);
+    expect(mockOn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sample meetings for development builds', async () => {
+    const real = { call: vi.fn(async () => []), on: vi.fn() } as unknown as Backend;
+    const listed = await createHybridBackend(real, mock).call('listMeetings', {});
+    expect(listed.length).toBeGreaterThan(0);
+  });
+
   it('sends settings to the real backend and copies them to the mock', async () => {
     const real = await realReturning();
     const backend = createHybridBackend(real, mock);
