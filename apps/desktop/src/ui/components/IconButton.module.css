@@ -67,3 +67,17 @@
   width: 28px;
   height: 28px;
 }
+
+/* A value beside the icon (a count): the button grows from 30px to fit it. */
+.withBadge {
+  width: auto;
+  min-width: 30px;
+  gap: 4px;
+  padding-inline: 7px;
+}
+
+.badge {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}

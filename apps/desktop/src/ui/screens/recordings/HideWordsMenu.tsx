@@ -19,7 +19,7 @@ const words = (count: number) => `${count} ${count === 1 ? 'word' : 'words'}`;
 
 interface ToggleProps {
   label: string;
-  icon: 'hideWords' | 'hideRepeats';
+  icon: 'hideFillers' | 'hideRepeats';
   on: boolean;
   hidden: number;
   hideable: number;
@@ -35,25 +35,19 @@ function Toggle({ label, icon, on, hidden, hideable, onToggle }: ToggleProps) {
       ? `${label}: off, ${words(hideable)} can be hidden`
       : `${label}: off`;
   return (
-    <span className={styles.hideWords}>
-      <IconButton
-        label={label}
-        tip={tip}
-        icon={icon}
-        aria-pressed={on}
-        className={styles.hideToggle}
-        onClick={onToggle}
-      />
-      {count > 0 && (
-        <span
-          className={on ? styles.hideWordsBadgeOn : styles.hideWordsBadge}
-          data-testid="hide-words-count"
-          aria-hidden="true"
-        >
-          {count > 999 ? '999+' : count}
-        </span>
-      )}
-    </span>
+    <IconButton
+      label={label}
+      tip={tip}
+      icon={icon}
+      aria-pressed={on}
+      badge={
+        count > 0 ? (
+          <span data-testid="hide-words-count">{count > 999 ? '999+' : count}</span>
+        ) : undefined
+      }
+      className={styles.hideToggle}
+      onClick={onToggle}
+    />
   );
 }
 
@@ -106,7 +100,7 @@ export function HideWordsMenu({
     <>
       <Toggle
         label="Hide filler words"
-        icon="hideWords"
+        icon="hideFillers"
         on={hide.fillers}
         hidden={hidden.fillers}
         hideable={hideable.fillers}
