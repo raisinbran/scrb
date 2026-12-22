@@ -20,8 +20,9 @@ export const ICONS = {
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
   speaker: 'M4 9v6h4l5 4V5L8 9H4zM16.5 8.5a5 5 0 0 1 0 7',
   speakerOff: 'M4 9v6h4l5 4V5L8 9H4zM17 9l5 6M22 9l-5 6',
-  textSmaller: 'M3 19l6-13 6 13M5.5 14h7M17 9h5',
-  textLarger: 'M3 19l6-13 6 13M5.5 14h7M17 9h5M19.5 6.5v5',
+  /** Set as text, see ICON_TEXT. */
+  textSmaller: '',
+  textLarger: '',
   densityDefault: 'M4 5h16M4 12h16M4 19h16',
   densityCompact: 'M4 8h16M4 12h16M4 16h16',
   /** Set as text, see ICON_TEXT: "um" with a slash hides filler words. */
@@ -40,17 +41,39 @@ export const ICONS = {
     'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.8V8h-4.2M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.2V16h4.2M9 10.2v3.6M12 8.5v7M15 10.2v3.6',
 } as const;
 
-/** Icons set as text in the app's font, the weight and size of the A- and A+ beside them. */
-const ICON_TEXT: Partial<Record<keyof typeof ICONS, string>> = {
-  hideFillers: 'um',
-  hideRepeats: 'a a',
+/** One piece of an icon set as text: x is its middle, size and baseline are in grid units. */
+interface TextPart {
+  t: string;
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** Icons set as text in the app's font, so they match the rest of the app. */
+const ICON_TEXT: Partial<Record<keyof typeof ICONS, TextPart[]>> = {
+  hideFillers: [{ t: 'um', x: 12, y: 17.5, size: 18 }],
+  hideRepeats: [
+    { t: 'a', x: 5, y: 17.5, size: 18 },
+    { t: 'a', x: 18, y: 17.5, size: 18 },
+  ],
+  textSmaller: [
+    { t: 'A', x: 9, y: 18, size: 20 },
+    { t: '\u2212', x: 19.5, y: 11.5, size: 14 },
+  ],
+  textLarger: [
+    { t: 'A', x: 9, y: 18, size: 20 },
+    { t: '+', x: 19.5, y: 11.5, size: 14 },
+  ],
 };
 
-/** Icons with a thin slash laid straight over them. */
+/** A slash is 15 units long at the same angle on every icon, so two slashes never differ. */
+const slashAt = (x: number, y = 12) => `M${x - 7.5} ${y + 7.5}L${x + 7.5} ${y - 7.5}`;
+
+/** Icons with a slash laid straight over them, centred where it is given. */
 const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
-  hideFillers: 'M4 20L20 4',
-  hideRepeats: 'M12.5 19.5L20.5 5',
-  hideWords: 'M4 20L20 4',
+  hideFillers: slashAt(12),
+  hideRepeats: slashAt(18),
+  hideWords: slashAt(12),
 };
 
 /** The drawing of one icon; use inside an svg element of viewBox 0 0 24 24. */
@@ -60,18 +83,21 @@ export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
   return (
     <>
       {text ? (
-        <text
-          x="12"
-          y="17.5"
-          textAnchor="middle"
-          fontSize="18"
-          fontWeight="500"
-          fill="currentColor"
-          stroke="none"
-          style={{ fontFamily: 'inherit' }}
-        >
-          {text}
-        </text>
+        text.map((part, i) => (
+          <text
+            key={i}
+            x={part.x}
+            y={part.y}
+            textAnchor="middle"
+            fontSize={part.size}
+            fontWeight="500"
+            fill="currentColor"
+            stroke="none"
+            style={{ fontFamily: 'inherit' }}
+          >
+            {part.t}
+          </text>
+        ))
       ) : (
         <path d={ICONS[name]} />
       )}
