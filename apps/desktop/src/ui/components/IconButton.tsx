@@ -56,14 +56,8 @@ const ICON_TEXT: Partial<Record<keyof typeof ICONS, TextPart[]>> = {
     { t: 'a', x: 3, y: 17.5, size: 18 },
     { t: 'a', x: 20, y: 17.5, size: 18 },
   ],
-  textSmaller: [
-    { t: 'A', x: 9, y: 18, size: 20 },
-    { t: '\u2212', x: 19.5, y: 11.5, size: 14 },
-  ],
-  textLarger: [
-    { t: 'A', x: 9, y: 18, size: 20 },
-    { t: '+', x: 19.5, y: 11.5, size: 14 },
-  ],
+  textSmaller: [{ t: 'A', x: 12, y: 17.5, size: 15 }],
+  textLarger: [{ t: 'A', x: 12, y: 19, size: 22 }],
 };
 
 /** A slash is 19 units long at the same angle on every icon, so two slashes never differ. */
