@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Tooltip } from './Tooltip.tsx';
 import styles from './IconButton.module.css';
 
@@ -41,7 +41,7 @@ export const ICONS = {
     'M4.6 9.2A8.4 8.4 0 0 1 19.6 8M20 3.8V8h-4.2M19.4 14.8A8.4 8.4 0 0 1 4.4 16M4 20.2V16h4.2M9 10.2v3.6M12 8.5v7M15 10.2v3.6',
 } as const;
 
-/** Icons with a slash across them. The slash is drawn over a gap cut out of the rest of the icon. */
+/** Icons with a thin slash laid straight over the letters. */
 export const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
   hideFillers: 'M5 20L31 4',
   hideRepeats: 'M22 20.5L31.5 5.5',
@@ -58,17 +58,12 @@ export function iconBox(name: keyof typeof ICONS) {
 
 /** The drawing of one icon; use inside an svg element of viewBox 0 0 24 24. */
 export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
-  const maskId = useId();
   const slash = ICON_SLASHES[name];
   if (!slash) return <path d={ICONS[name]} />;
   return (
     <>
-      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="24">
-        <rect width="36" height="24" fill="white" stroke="none" />
-        <path d={slash} stroke="black" strokeWidth="3.2" />
-      </mask>
-      <path d={ICONS[name]} mask={`url(#${maskId})`} />
-      <path d={slash} />
+      <path d={ICONS[name]} strokeWidth="1.8" />
+      <path d={slash} strokeWidth="1" />
     </>
   );
 }
