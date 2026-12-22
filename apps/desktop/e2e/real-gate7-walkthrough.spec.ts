@@ -213,7 +213,10 @@ test.describe('Gate 7 walkthrough', () => {
         await page.getByRole('button', { name: 'Export', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Transcript', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Export meeting' });
-        await dialog.getByLabel(format, { exact: true }).check();
+        await dialog
+          .getByRole('radiogroup', { name: 'Transcript format' })
+          .getByLabel(format, { exact: true })
+          .check();
         await dialog.getByRole('button', { name: 'Export', exact: true }).click();
         await expect(dialog.getByRole('status')).toContainText('Saved', { timeout: 120_000 });
         await dialog.getByRole('button', { name: 'Close' }).click();
