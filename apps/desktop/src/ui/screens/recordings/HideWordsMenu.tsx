@@ -19,7 +19,7 @@ const words = (count: number) => `${count} ${count === 1 ? 'word' : 'words'}`;
 
 interface ToggleProps {
   label: string;
-  icon: 'hideWords' | 'hideRepeats';
+  icon: 'hideFillers' | 'hideRepeats';
   on: boolean;
   hidden: number;
   hideable: number;
@@ -106,7 +106,7 @@ export function HideWordsMenu({
     <>
       <Toggle
         label="Hide filler words"
-        icon="hideWords"
+        icon="hideFillers"
         on={hide.fillers}
         hidden={hidden.fillers}
         hideable={hideable.fillers}

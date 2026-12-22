@@ -20,6 +20,7 @@ import { AudioExportDialog } from './AudioExportDialog.tsx';
 import { audioExportCommands } from './audio-export-draft.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { HideWordsMenu } from './HideWordsMenu.tsx';
+import { useHideWords } from './use-hide-words.ts';
 import { ImportNotices } from './ImportPanel.tsx';
 import { Modal } from './Modal.tsx';
 import { ScreenLink } from '../../lib/navigation.tsx';
@@ -712,7 +713,7 @@ function LoadedDetail(props: LoadedDetailProps) {
   const [copyError, setCopyError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
   const playback = useMeetingPlayback(meetingId);
-  const [hide, setHide] = useState({
+  const [hide, changeHide] = useHideWords({
     fillers: settings.hideFillerWords,
     repeats: settings.hideRepeatedWords,
   });
@@ -738,13 +739,6 @@ function LoadedDetail(props: LoadedDetailProps) {
     backend
       .call('openMeetingFolder', { meetingId, folder })
       .catch(() => setFolderError('The folder could not be opened.'));
-  };
-
-  const changeHide = (next: { fillers: boolean; repeats: boolean }) => {
-    setHide(next);
-    backend
-      .call('updateSettings', { hideFillerWords: next.fillers, hideRepeatedWords: next.repeats })
-      .catch(() => setHide(hide));
   };
 
   const changeFont = (delta: number) => {

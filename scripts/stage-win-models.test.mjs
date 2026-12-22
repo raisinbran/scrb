@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SPEECH_MODEL_SOURCES, stageWindowsModels } from './stage-win-models.mjs';
+import { SPEECH_MODEL_SOURCES, stageWindowsModels, systemTar } from './stage-win-models.mjs';
 
 const rootScript = path.dirname(fileURLToPath(import.meta.url));
 const temp = [];
@@ -40,7 +40,7 @@ function fixture() {
   const archive = path.join(assetsDir, 'models/sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2');
   mkdirSync(path.dirname(archive), { recursive: true });
   const createArchive = () =>
-    execFileSync('tar', ['-cjf', archive, '-C', path.join(root, 'extract'), 'sherpa-onnx-pyannote-segmentation-3-0']);
+    execFileSync(systemTar(), ['-cjf', archive, '-C', path.join(root, 'extract'), 'sherpa-onnx-pyannote-segmentation-3-0']);
   createArchive();
   const options = {
     assetsDir, outputDir: path.join(root, 'handover'), manifestPath,
@@ -185,4 +185,31 @@ describe('portable Windows speech-model handover', () => {
       expect(readdirSync(dest)).toEqual(['keep.txt']);
     });
   }
+});
+
+describe('systemTar', () => {
+  it("uses Windows' own tar.exe by full path when it exists", () => {
+    const seen = [];
+    const tar = systemTar({
+      platform: 'win32',
+      systemRoot: 'C:\\Windows',
+      exists: (file) => (seen.push(file), true),
+    });
+    expect(tar).toBe('C:\\Windows\\System32\\tar.exe');
+    expect(seen).toEqual(['C:\\Windows\\System32\\tar.exe']);
+  });
+
+  it('falls back to plain tar when System32 has none, and off Windows', () => {
+    expect(systemTar({ platform: 'win32', systemRoot: 'C:\\Windows', exists: () => false })).toBe(
+      'tar',
+    );
+    expect(systemTar({ platform: 'darwin', exists: () => true })).toBe('tar');
+    expect(systemTar({ platform: 'linux', exists: () => true })).toBe('tar');
+  });
+
+  it('assumes C:\\Windows when SystemRoot is unset', () => {
+    expect(systemTar({ platform: 'win32', systemRoot: undefined, exists: () => true })).toBe(
+      'C:\\Windows\\System32\\tar.exe',
+    );
+  });
 });

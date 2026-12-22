@@ -70,7 +70,7 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 
 ## 12. Settings
 
-**Audio:** microphone, preset (**Voice Isolation**, **Studio**, **Custom**) and input sensitivity. These preset choices are saved, but real noise suppression, echo cancellation and automatic gain effects are not yet verified; do not assume they are applied to your recording. **Transcription quality:** Fast, Balanced or Accurate. **Summary default length.** **Theme:** Light, Dark or System. Changes are saved with the save bar.
+**Audio:** microphone, preset (**Voice Isolation**, **Studio**, **Custom**). These preset choices are saved, but they do not change capture yet. **Automatic gain control** evens out quiet speech in the final transcript; your saved recording is never changed. Echo cancellation effects are not yet verified; do not assume they are applied to your recording. **Transcription quality:** Fast, Balanced or Accurate. **Summary default length.** **Theme:** Light, Dark or System. Changes are saved with the save bar.
 
 ## 13. Packaged app and Windows
 

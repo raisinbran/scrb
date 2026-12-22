@@ -1,5 +1,7 @@
 # Build Scribe 0.3.0 locally on Apple Silicon
 
+> For the current step-by-step build and install guide, see [docs/build/mac.md](../build/mac.md).
+
 The standard app and drag-to-install disk image were built from
 `6ce21464fb51c1f7b544958477b602f010b59911`. The build used Apple Command Line
 Tools, Node 22.23.4, and the existing pinned native assets under

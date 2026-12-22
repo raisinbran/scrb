@@ -125,10 +125,14 @@ const REAL_EVENTS: ReadonlySet<EventName> = new Set([
 export function createHybridBackend(
   real: Backend,
   mock: Backend,
-  /** A packaged app that cannot record yet: no sample meetings, and the idle snapshot stays. */
-  options: { setupBlocked?: boolean } = {},
+  /**
+   * `setupBlocked`: a packaged app that cannot record yet, so the idle snapshot stays.
+   * `sampleMeetings: false`: meeting lists and searches show the real library only.
+   */
+  options: { setupBlocked?: boolean; sampleMeetings?: boolean } = {},
 ): Backend {
   const blocked = options.setupBlocked === true;
+  const samples = !blocked && options.sampleMeetings !== false;
   const callReal = async (name: CallName, request: unknown): Promise<unknown> => {
     const call = real.call as (name: CallName, request?: unknown) => Promise<unknown>;
     const value = await call(name, request);
@@ -188,19 +192,21 @@ export function createHybridBackend(
       // Real meetings are searched on the real side, like the list, so a real meeting can be found.
       if (name === 'searchMeetings') {
         const found = await searchRealMeetings(request);
+        if (!samples) return found;
         await synced;
         return [...found, ...((await callMock(name, request)) as SearchResult[])];
       }
       if (name === 'listMeetings') {
         const meetings = await listRealMeetings(request);
-        if (blocked) return meetings;
+        if (!samples) return meetings;
         await synced;
         return [...meetings, ...((await callMock(name, request)) as MeetingListItem[])];
       }
       const meetingId = meetingIdForCall(name, request);
       if (meetingId !== undefined) {
         // Outside the fallback below: a real meeting's own notImplemented must reach the user.
-        if (await isRealMeeting(meetingId)) return await callReal(name, request);
+        // Without samples a sample id (one remembered from an older build) is simply not found.
+        if (!samples || (await isRealMeeting(meetingId))) return await callReal(name, request);
         await synced;
         return callMock(name, request);
       }
@@ -244,7 +250,9 @@ export function createHybridBackend(
       }
     }) as Backend['call'],
     on: ((name: EventName, listener: never) => {
-      const offMock = mock.on(name, listener);
+      // A hidden sample must not announce itself through a progress or finished event.
+      const hidden = !samples && (name === 'meetingChanged' || name === 'finalPassProgress');
+      const offMock = hidden ? () => undefined : mock.on(name, listener);
       if (!REAL_EVENTS.has(name)) return offMock;
       const offReal = real.on(name, listener);
       return () => {

@@ -234,6 +234,11 @@ describe('helperArgs', () => {
     expect(helperArgs('m', 'r', 'o', { ...ON, echoTailMs: 5 }).at(-1)).toBe('53');
     expect(helperArgs('m', 'r', 'o', { ...ON, echoTailMs: 99_999 }).at(-1)).toBe('1000');
   });
+
+  it('sends no echo tail when echo cancellation is off, so gain control runs alone', () => {
+    const a = helperArgs('m', 'r', 'o', { ...ON, echoCancellation: false, autoGain: true });
+    expect(a).not.toContain('--aec-tail-ms');
+  });
 });
 
 // Runs only where the pinned WebRTC helper has been built (native/apm-filter/build.*).

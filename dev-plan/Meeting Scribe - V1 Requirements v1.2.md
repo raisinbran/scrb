@@ -28,6 +28,8 @@ Meeting Scribe is a personal, solo-developed desktop tool for Windows 11 and App
 
 **Amendment, Oct 29, 2026 (owner approved):** audio-file import moved from "Not in V1" to a V1 feature. See V1 item 15 and "Audio file import."
 
+**Amendment, Dec 19, 2026 (owner approved):** the Noise suppression, Input sensitivity and Advanced voice activity settings are removed from V1. Measured on public AMI audio (PR #752), none helped recognition: noise suppression was worse than Off, input sensitivity did not hold up on 9 separate meetings, and advanced voice activity was worse in babble. Speech detection keeps its default. The Audio settings table below no longer lists them. Gate 8 rows G8-IN-02, 06 and 07 are N/A.
+
 ## V1 requirements and non-goals
 
 **V1 must:**
@@ -91,11 +93,8 @@ The app records the way Teams' recording feature appears to: your microphone plu
 | Setting | Behavior in this app |
 | --- | --- |
 | Input device and output source | Mic picker and meeting-app picker, with live level meters and a mic test |
-| Input sensitivity (0 to −100 dB slider, plus Automatic) | Sets what the transcriber treats as speech. Never cuts audio from the recording. |
-| Noise suppression | Off / Standard / Strong, using a free model (RNNoise or DeepFilterNet class) |
 | Echo cancellation | On by default; prevents the mic from re-transcribing remote voices when not on a headset |
 | Automatic gain control | Toggle |
-| Advanced voice activity | Toggle for the transcriber's speech detection |
 | Bypass system audio input processing | Toggle; skips Windows or macOS mic enhancements |
 | No audio detected warning | On by default |
 | Audio device suggestions | Prompt when a new device is plugged in, including mid-meeting |

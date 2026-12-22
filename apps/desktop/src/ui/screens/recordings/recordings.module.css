@@ -1300,13 +1300,14 @@ div.editHint button {
 .hideWordsBadge,
 .hideWordsBadgeOn {
   position: absolute;
-  top: -8px;
-  right: -8px;
+  top: -11px;
+  right: -5px;
   min-width: 16px;
   padding: 0 3px;
   font-size: 10px;
   line-height: 16px;
   text-align: center;
+  z-index: 2; /* above the neighbouring button, so no digit is clipped */
   pointer-events: none;
   color: var(--color-text-muted);
   background: var(--color-surface);

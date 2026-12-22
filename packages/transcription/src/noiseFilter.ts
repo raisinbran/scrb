@@ -102,8 +102,13 @@ export function helperArgs(
     s.echoCancellation ? 'on' : 'off',
     '--agc',
     s.autoGain ? 'on' : 'off',
-    '--aec-tail-ms',
-    String(Math.max(53, Math.min(1000, Math.round(s.echoTailMs ?? DEFAULT_ECHO_TAIL_MS)))),
+    // The helper runs its long-tail canceller whenever it gets a tail, even with --aec off.
+    ...(s.echoCancellation
+      ? [
+          '--aec-tail-ms',
+          String(Math.max(53, Math.min(1000, Math.round(s.echoTailMs ?? DEFAULT_ECHO_TAIL_MS)))),
+        ]
+      : []),
   ];
 }
 

@@ -408,17 +408,21 @@ describe('screens', () => {
       expect(await screen.findByText('No terms yet')).toBeTruthy();
     });
 
-    it('marks a disabled entry and enables it', async () => {
+    it('marks a disabled entry and greys out Enable as a placeholder', async () => {
       renderScreen(backend, <VocabularyScreen />);
       await pick('Q-Track');
       // One badge in the list row, one beside the name in the panel.
       expect((await screen.findAllByText('Disabled', { selector: 'span' })).length).toBe(2);
-      fireEvent.click(screen.getByRole('button', { name: 'Enable Q-Track' }));
-      await vi.waitFor(() =>
-        expect(screen.queryAllByText('Disabled', { selector: 'span' }).length).toBe(0),
+      const enable = screen.getByRole('button', { name: 'Enable Q-Track' });
+      expect(enable.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.focus(enable);
+      expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
+        "Placeholder: words aren't used for transcription yet.",
       );
+      fireEvent.click(enable);
+      expect(screen.getAllByText('Disabled', { selector: 'span' }).length).toBe(2);
       const terms = await backend.call('listTerms');
-      expect(terms.find((term) => term.id === 'term-3')?.history.at(-1)?.action).toBe('enabled');
+      expect(terms.find((term) => term.id === 'term-3')?.enabled).toBe(false);
     });
 
     it('edits spelling and misheard versions', async () => {
@@ -469,12 +473,9 @@ describe('screens', () => {
       const ordered = [
         testMic,
         profile,
-        within(section).getByRole('combobox', { name: 'Noise suppression' }),
         within(section).getByRole('checkbox', { name: /Echo cancellation/ }),
         within(section).getByRole('checkbox', { name: /Automatic gain control/ }),
         within(section).getByRole('checkbox', { name: /Bypass system audio/ }),
-        within(section).getByLabelText('Input sensitivity'),
-        within(section).getByRole('checkbox', { name: /Advanced voice activity/ }),
         within(section).getByRole('checkbox', { name: /No audio detected warning/ }),
         within(section).getByRole('checkbox', { name: /Audio device suggestions/ }),
         within(section).getByRole('combobox', { name: 'Microphone' }),
@@ -585,34 +586,29 @@ describe('screens', () => {
       await backend.call('updateSettings', {
         audio: {
           preset: 'custom',
-          noiseSuppression: 'strong',
           echoCancellation: true,
-          advancedVoiceActivity: true,
-          inputSensitivityDb: -27,
         },
       });
       const saved = (await backend.call('getSettings')).audio;
       renderScreen(backend, <SettingsScreen />);
-      const noiseSuppression = await screen.findByRole('combobox', {
-        name: 'Noise suppression',
-      });
+      const warning = await screen.findByRole('checkbox', { name: /No audio detected warning/ });
+      expect(screen.queryByRole('combobox', { name: 'Noise suppression' })).toBeNull();
+      expect(screen.queryByLabelText('Input sensitivity')).toBeNull();
+      expect(screen.queryByRole('checkbox', { name: /Advanced voice activity/ })).toBeNull();
       const controls = [
-        noiseSuppression,
-        screen.getByRole('checkbox', { name: /Automatic gain control/ }),
-        screen.getByLabelText('Input sensitivity'),
-        screen.getByRole('checkbox', { name: /^Automatic$/ }),
-        screen.getByRole('checkbox', { name: /Advanced voice activity/ }),
-        screen.getByRole('checkbox', { name: /No audio detected warning/ }),
+        warning,
         screen.getByRole('checkbox', { name: /Audio device suggestions/ }),
       ];
       for (const control of controls) {
         expect((control as HTMLInputElement).disabled).toBe(true);
         expect(control.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
       }
-      expect(
-        (screen.getByRole('combobox', { name: 'Noise suppression' }) as HTMLSelectElement).value,
-      ).toBe('strong');
-      expect((screen.getByLabelText('Input sensitivity') as HTMLInputElement).value).toBe('-27');
+      // Each greyed-out row says why in a tooltip that starts with one word.
+      const warningRow = warning.closest('label') as HTMLElement;
+      fireEvent.focus(warningRow);
+      expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
+        "Placeholder: silence warnings aren't built yet.",
+      );
       const echo = screen.getByRole('checkbox', {
         name: /Echo cancellation/,
       }) as HTMLInputElement;
@@ -624,10 +620,6 @@ describe('screens', () => {
         expect(experimental.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
       }
       expect(echo.checked).toBe(true);
-      expect(
-        (screen.getByRole('checkbox', { name: /Advanced voice activity/ }) as HTMLInputElement)
-          .checked,
-      ).toBe(true);
       expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(
         true,
       );
@@ -635,6 +627,37 @@ describe('screens', () => {
       expect(saved.preset).not.toBe(original.preset);
       expect(screen.queryByText('You have unsaved changes.')).toBeNull();
     });
+
+    it.each(['win32', 'darwin'])(
+      'lets you switch automatic gain control on %s and saves it as Custom',
+      async (platform) => {
+        document.documentElement.dataset['platform'] = platform;
+        try {
+          const original = (await backend.call('getSettings')).audio;
+          renderScreen(backend, <SettingsScreen />);
+          const agc = (await screen.findByRole('checkbox', {
+            name: /Automatic gain control/,
+          })) as HTMLInputElement;
+          expect(agc.disabled).toBe(false);
+          expect(agc.hasAttribute('aria-describedby')).toBe(false);
+          expect(agc.closest('label')?.textContent).toMatch(/Recordings are unchanged/);
+          fireEvent.focus(agc.closest('label') as HTMLElement);
+          expect(document.querySelector('[role="tooltip"][data-open="true"]')).toBeNull();
+          fireEvent.click(agc);
+          expect(await saveBar()).toBeTruthy();
+          fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+          await vi.waitFor(() =>
+            expect(screen.queryByText('You have unsaved changes.')).toBeNull(),
+          );
+          const updated = (await backend.call('getSettings')).audio;
+          expect(updated.automaticGainControl).toBe(!original.automaticGainControl);
+          expect(updated.preset).toBe('custom');
+          expect(updated.echoCancellation).toBe(original.echoCancellation);
+        } finally {
+          delete document.documentElement.dataset['platform'];
+        }
+      },
+    );
 
     it('preserves experimental macOS AEC opt-out controls without enabling normal DSP', async () => {
       const original = (await backend.call('getSettings')).audio;
@@ -659,7 +682,6 @@ describe('screens', () => {
       expect(updated.echoCancellation).toBe(!original.echoCancellation);
       expect(updated.bypassSystemInputProcessing).toBe(!original.bypassSystemInputProcessing);
       expect(updated.preset).toBe('custom');
-      expect(updated.noiseSuppression).toBe(original.noiseSuppression);
       expect(updated.automaticGainControl).toBe(original.automaticGainControl);
     });
 
@@ -681,7 +703,6 @@ describe('screens', () => {
       const updated = (await backend.call('getSettings')).audio;
       expect(updated.meetingAppId).toBe(alternate!.value);
       expect(updated.preset).toBe(original.preset);
-      expect(updated.noiseSuppression).toBe(original.noiseSuppression);
     });
 
     it('saves a draft and clears the unsaved state', async () => {

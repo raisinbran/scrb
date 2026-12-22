@@ -28,7 +28,7 @@ ApplicationLoopback sample (adds a duration argument).
 | `models/whisper/ggml-large-v3-turbo-q5_0.bin` | huggingface ggerganov/whisper.cpp | `39422170...55ffa7e2` | MIT |
 | `models/whisper/ggml-silero-v6.2.0.bin` | huggingface ggml-org/whisper-vad @ `9ffd54a1` | `2aa269b7...c9f7fb6987` | MIT |
 | `models/sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0/` | k2-fsa release speaker-segmentation-models | tarball `24615ee8...e4996488` | MIT (pyannote) |
-| `models/sherpa-onnx/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx` | k2-fsa release speaker-recongition-models | `1a331345...3c7a5e4b` | Apache-2.0 |
+| `models/sherpa-onnx/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx` | huggingface csukuangfj/speaker-embedding-models @ `8be2a75c` (sherpa-onnx) | `1a331345...3c7a5e4b` | Apache-2.0 |
 | `models/sherpa-onnx/wespeaker_en_voxceleb_resnet34_LM.onnx` | k2-fsa release speaker-recongition-models | `e9848563...d9c39012` | Apache-2.0 |
 | `models/llm/Qwen3.5-9B-Q4_K_M.gguf` | huggingface unsloth/Qwen3.5-9B-GGUF @ `3885219b` | `03b74727...52b7e8` | Apache-2.0 |
 | `models/llm/granite-4.2-8b-Q4_K_M.gguf` | huggingface ibm-granite/granite-4.2-8b-GGUF @ `93f3f6a8` | `16a9369d...aab311` | Apache-2.0 |

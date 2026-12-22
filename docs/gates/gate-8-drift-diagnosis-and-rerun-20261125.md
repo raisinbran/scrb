@@ -24,15 +24,15 @@ What this does not show: no shared sound was recorded in the Nov 15 run, so true
 
 Method: `scripts/long-run/overnight-mac.sh --hours 1.2 --out ~/scrb-long-run/ve-drift-20261125` on the owner Mac (outside the repo, own folder, no app profile or library used). The real capture helper (built from this branch) recorded the default microphone (the room) and a generated 880 Hz tone on the meeting track for **4320 s (72 min)**, 2026-11-25 08:55 to 10:07 UTC, with the speakers muted (the process tap records before the volume; mute confirmed true during the run and restored after). No audio was played aloud. The verdicts below are the verifier's own report; drift is measured from track timelines, **not a shared sound**.
 
-| Check | Result |
-| --- | --- |
-| Helper clean stop, timeline 4320.465 s vs 4320.0 s wall | PASS |
-| Chunk continuity (864 mic, 864 meeting), no stalls | PASS |
-| Drift between tracks in any 4 h (limit 50 ms) | **PASS: worst 10.68 ms**, 863 rollover steps |
-| Memory / CPU (helper) | PASS (peak 41.9 MB; 2.07% of a core) |
-| Meeting no lost audio | FAIL: one unmarked 10.64 ms gap at minute 19.1 (limit 10 ms) |
-| Microphone no lost audio | FAIL: worst-hour net sample-clock overlap 18.6 ms (limit 10 ms, "provisional, not calibrated") |
-| **Overall RESULT** | **FAIL** (not Gate 8 evidence; 72 min, not 8 h) |
+| Check                                                   | Result                                                                                         |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Helper clean stop, timeline 4320.465 s vs 4320.0 s wall | PASS                                                                                           |
+| Chunk continuity (864 mic, 864 meeting), no stalls      | PASS                                                                                           |
+| Drift between tracks in any 4 h (limit 50 ms)           | **PASS: worst 10.68 ms**, 863 rollover steps                                                   |
+| Memory / CPU (helper)                                   | PASS (peak 41.9 MB; 2.07% of a core)                                                           |
+| Meeting no lost audio                                   | FAIL: one unmarked 10.64 ms gap at minute 19.1 (limit 10 ms)                                   |
+| Microphone no lost audio                                | FAIL: worst-hour net sample-clock overlap 18.6 ms (limit 10 ms, "provisional, not calibrated") |
+| **Overall RESULT**                                      | **FAIL** (not Gate 8 evidence; 72 min, not 8 h)                                                |
 
 Reading the drift number: the per-chunk step logs show mic -22.49 ms and meeting -11.82 ms in total. The only large step is the single 10.64 ms meeting gap at minute 19.1; without it both tracks accumulate the same -22.5 ms (differential about 0.03 ms in 72 min, 0.02 ms per hour). The 10.68 ms is that one lost-audio gap counted as drift (the verifier treats steps up to 12 ms as drift); it needs its own verdict, and the lost-audio FAIL stands. The cause of the gap is unknown and was not investigated. The -22.5 ms per track is the audio device's sample clock running about 5 ppm faster than the host clock; it is the same on both tracks, so it is not drift between them. It does trip the "worst hour net 10 ms" lost-audio rule on both tracks (the Nov 15 run showed 25.3 ms on both as well). These two lost-audio rules are existing, uncalibrated limits; they are a separate finding, left unchanged here.
 
@@ -44,3 +44,26 @@ Growth: the differential rate is about 0.02 ms per hour, so 8 hours would add un
 - **Shared-sound alignment** (`scripts/b0-track-sync.mjs`): needs the same beep in both tracks, which needs speakers or the owner. The tool was not run. NOT VERIFIED. Both tracks here are placed by the same host clock, so the timeline result is evidence, not proof of acoustic alignment.
 - **8 h endurance, installed build, Windows**: not run. Gate 8 and V03 stay NOT VERIFIED.
 - **Gate 8 / V03 status:** the 65.81 ms is explained as a measurement artifact. This run's 10.68 ms is a lost-audio gap counted as drift, with its own FAIL verdict. Gate 8 is not accepted until the lost-audio results are resolved and an 8 h installed run passes.
+
+## 6. Repeat after the capture fixes, 2026-12-22
+
+Owner approval (chat, 2026-12-22): 72 minutes, with no speaker noise. The sections above are unchanged and describe the Nov 25 run.
+
+Method: `scripts/long-run/overnight.mjs --seconds 4320` on the owner's MacBook Air, helper built from main `d0455b7`, which includes [#571](https://github.com/raisinbran/scrb/pull/571) (split and mark device skips) and [#582](https://github.com/raisinbran/scrb/pull/582) (timeline follows the device clock). The test tone played at zero volume (`SCRB_TEST_TONE_VOLUME=0`) and the speakers were not muted or changed. Run from 00:14 to 01:26 PT. A 300 s smoke with the same settings passed first. Evidence is kept outside git in `~/scrb-long-run/g8-72min-20261222-001420`.
+
+| Check                                                                                                 | Result                                                       |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Clean stop (exit 0), timeline 4320.226 s vs 4320 s                                                    | PASS                                                         |
+| Chunk continuity (864 per track, none partial, damaged or recovered), no stalled minute               | PASS                                                         |
+| Lost audio, each track: 0.000 s of gaps, 0 marked, 0 unmarked, 0 overlaps of 2 ms or more, net 0.0 ms | PASS                                                         |
+| Drift between tracks (limit 50 ms)                                                                    | PASS: 0.00 ms over 863 rollover steps                        |
+| Helper memory and CPU                                                                                 | PASS: peak 32.5 MB, growth 1.0 MB, average 5.12% of one core |
+| **Overall RESULT**                                                                                    | **PASS** (72 min, not 8 h)                                   |
+
+Clock report: 0 marked device skips, 0 skips inside chunks, 0 host-only steps of 2 ms or more, 0 dropped frames. Each track delivered 28.194 ms more audio than the host clock predicted (about 6.5 ppm), largest step 0.034 ms. No sleep, wake or device change was seen.
+
+Limits:
+
+- The meeting track was digital silence for the whole run. This shows the recorder kept running without gaps, not that meeting sound was captured correctly.
+- Recorder only: no transcription, installed app or app memory budget. No device switch, no shared-sound alignment, no Windows run.
+- The Nov 25 single 10.64 ms gap did not recur, so its cause is still unknown. One missed 512-frame buffer at 48 kHz (10.67 ms) would still fail the 10 ms per-gap limit.
