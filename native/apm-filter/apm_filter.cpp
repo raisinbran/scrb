@@ -145,7 +145,8 @@ int main(int argc, char** argv) {
   cfg.high_pass_filter.enabled = false;
 
   webrtc::AudioProcessingBuilder builder;
-  if (tailMs > 52) builder.SetEchoControlFactory(std::make_unique<LongTailFactory>(static_cast<size_t>(tailMs / 4)));
+  // An injected factory runs the canceller whatever cfg.echo_canceller.enabled says.
+  if (aec == "on" && tailMs > 52) builder.SetEchoControlFactory(std::make_unique<LongTailFactory>(static_cast<size_t>(tailMs / 4)));
   rtc::scoped_refptr<webrtc::AudioProcessing> apm = builder.Create();
   apm->ApplyConfig(cfg);
 

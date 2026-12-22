@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -231,7 +238,8 @@ describe('runFinalPass noise filter', () => {
       });
       expect(results).toEqual([{ filtered: true }]);
       expect(transcribed[0]).not.toBe(mic);
-      expect(transcribed[0]!.startsWith(join(dir, 'work'))).toBe(true);
+      // The filter resolves links, and macOS's temporary folder is one.
+      expect(transcribed[0]!.startsWith(join(realpathSync(dir), 'work'))).toBe(true);
       expect(transcribed[1]).toBe(meeting);
       expect([hash(mic), hash(meeting)]).toEqual(before);
       expect(existsSync(join(dir, 'work'))).toBe(false);
