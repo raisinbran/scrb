@@ -77,8 +77,6 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   /** Lets the pointer move onto the tooltip, for tips that hold a link. */
   interactiveTip?: boolean;
   danger?: boolean;
-  /** A short value drawn beside the icon, such as a count. The button grows to hold it. */
-  badge?: ReactNode;
 }
 
 /** A fixed-size icon button; the label is its accessible name and tooltip. */
@@ -88,7 +86,6 @@ export function IconButton({
   tip,
   interactiveTip,
   danger,
-  badge,
   className,
   ...props
 }: IconButtonProps) {
@@ -96,7 +93,6 @@ export function IconButton({
     styles.button,
     icon === 'info' && styles.info,
     danger && styles.danger,
-    badge !== undefined && styles.withBadge,
     className,
   ]
     .filter(Boolean)
@@ -107,7 +103,6 @@ export function IconButton({
         <svg {...iconBox(icon)} aria-hidden="true" className={styles.icon}>
           <IconGlyph name={icon} />
         </svg>
-        {badge !== undefined && <span className={styles.badge}>{badge}</span>}
       </button>
     </Tooltip>
   );

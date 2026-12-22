@@ -35,19 +35,25 @@ function Toggle({ label, icon, on, hidden, hideable, onToggle }: ToggleProps) {
       ? `${label}: off, ${words(hideable)} can be hidden`
       : `${label}: off`;
   return (
-    <IconButton
-      label={label}
-      tip={tip}
-      icon={icon}
-      aria-pressed={on}
-      badge={
-        count > 0 ? (
-          <span data-testid="hide-words-count">{count > 999 ? '999+' : count}</span>
-        ) : undefined
-      }
-      className={styles.hideToggle}
-      onClick={onToggle}
-    />
+    <span className={styles.hideWords}>
+      <IconButton
+        label={label}
+        tip={tip}
+        icon={icon}
+        aria-pressed={on}
+        className={styles.hideToggle}
+        onClick={onToggle}
+      />
+      {count > 0 && (
+        <span
+          className={on ? styles.hideWordsBadgeOn : styles.hideWordsBadge}
+          data-testid="hide-words-count"
+          aria-hidden="true"
+        >
+          {count > 999 ? '999+' : count}
+        </span>
+      )}
+    </span>
   );
 }
 
