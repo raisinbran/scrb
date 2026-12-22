@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBridgeBackend, type ScribeBridge } from '@scrb/contracts';
 import { App } from './App.tsx';
+import { OPEN_MEETING_KEY } from './screens/RecordingsScreen.tsx';
+import { readStored, writeStored } from './lib/stored-value.ts';
 import { BackendProvider } from './lib/backend-context.tsx';
 import { MockModeProvider, detectMockMode, detectSetupBlocked } from './lib/mock-mode.tsx';
 import { startFinalPassProgress } from './lib/final-pass-progress.ts';
@@ -36,6 +38,13 @@ async function start() {
   const backend = realBackend
     ? createHybridBackend(realBackend, mock, { setupBlocked: blocked !== null, sampleMeetings })
     : mock;
+  // Forget a remembered recording that no longer opens, such as a sample from an older build.
+  const openId = readStored<string>(OPEN_MEETING_KEY);
+  if (openId && realBackend && blocked === null && !sampleMeetings) {
+    await realBackend
+      .call('getMeeting', { meetingId: openId })
+      .catch(() => writeStored(OPEN_MEETING_KEY, null));
+  }
   startFinalPassProgress(backend);
   const mockRecording = realBackend ? await detectMockMode(realBackend) : true;
   createRoot(document.getElementById('root') as HTMLElement).render(

@@ -35,6 +35,24 @@ describe('createHybridBackend', () => {
     expect(mockOn).not.toHaveBeenCalled();
   });
 
+  it('never answers a sample meeting by id without sample meetings', async () => {
+    const [sample] = await mock.call('listMeetings', {});
+    const real = {
+      call: vi.fn(async (name: string) => {
+        if (name === 'getSettings') return mock.call('getSettings');
+        throw new ContractError({ code: 'notFound', message: 'Meeting not found.' });
+      }),
+      on: vi.fn(),
+    } as unknown as Backend;
+    const mockCall = vi.spyOn(mock, 'call');
+    const backend = createHybridBackend(real, mock, { sampleMeetings: false });
+
+    await expect(backend.call('getMeeting', { meetingId: sample!.id })).rejects.toThrow(
+      'Meeting not found.',
+    );
+    expect(mockCall).not.toHaveBeenCalledWith('getMeeting', { meetingId: sample!.id });
+  });
+
   it('keeps the sample meetings for development builds', async () => {
     const real = { call: vi.fn(async () => []), on: vi.fn() } as unknown as Backend;
     const listed = await createHybridBackend(real, mock).call('listMeetings', {});

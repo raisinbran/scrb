@@ -205,7 +205,8 @@ export function createHybridBackend(
       const meetingId = meetingIdForCall(name, request);
       if (meetingId !== undefined) {
         // Outside the fallback below: a real meeting's own notImplemented must reach the user.
-        if (await isRealMeeting(meetingId)) return await callReal(name, request);
+        // Without samples a sample id (one remembered from an older build) is simply not found.
+        if (!samples || (await isRealMeeting(meetingId))) return await callReal(name, request);
         await synced;
         return callMock(name, request);
       }
