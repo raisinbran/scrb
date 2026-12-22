@@ -26,9 +26,9 @@ export const ICONS = {
   densityCompact: 'M4 8h16M4 12h16M4 16h16',
   /** "um" with a diagonal slash: hide filler words. The slash is in ICON_SLASHES. */
   hideFillers:
-    'M2 8v6a3.25 3.25 0 0 0 6.5 0M8.5 8v9.5M12.5 17.5V8M12.5 11a2.4 2.6 0 0 1 4.75 0v6.5M17.25 11a2.4 2.6 0 0 1 4.75 0v6.5',
+    'M3 8v6a4.9 3.25 0 0 0 9.8 0M12.8 8v9.5M19 17.5V8M19 11a3.6 2.6 0 0 1 7.1 0v6.5M26.1 11a3.6 2.6 0 0 1 7.1 0v6.5',
   /** "a a" with the second one slashed: hide repeated words. */
-  hideRepeats: 'M9 8.5v9M9 13a4 4.2 0 1 0 0 .1M21.5 8.5v9M21.5 13a4 4.2 0 1 0 0 .1',
+  hideRepeats: 'M12 8.5v9M12 13a4.5 4.2 0 1 0 0 .1M29 8.5v9M29 13a4.5 4.2 0 1 0 0 .1',
   /** A crossed-out eye: hide words, both switches in one button. */
   hideWords:
     'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 14.75a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5z',
@@ -43,10 +43,18 @@ export const ICONS = {
 
 /** Icons with a slash across them. The slash is drawn over a gap cut out of the rest of the icon. */
 export const ICON_SLASHES: Partial<Record<keyof typeof ICONS, string>> = {
-  hideFillers: 'M3 21L21 3',
-  hideRepeats: 'M13 21L23 5',
+  hideFillers: 'M5 20L31 4',
+  hideRepeats: 'M22 20.5L31.5 5.5',
   hideWords: 'M4 20L20 4',
 };
+
+/** Icons drawn on a 36 by 24 grid, wide enough for two letters; the rest use 24 by 24. */
+const WIDE: ReadonlySet<keyof typeof ICONS> = new Set(['hideFillers', 'hideRepeats']);
+
+/** The size of the svg for one icon: a wide icon is drawn at the same scale, 1.5 times as wide. */
+export function iconBox(name: keyof typeof ICONS) {
+  return WIDE.has(name) ? { viewBox: '0 0 36 24', style: { width: 24 } } : { viewBox: '0 0 24 24' };
+}
 
 /** The drawing of one icon; use inside an svg element of viewBox 0 0 24 24. */
 export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
@@ -55,9 +63,9 @@ export function IconGlyph({ name }: { name: keyof typeof ICONS }) {
   if (!slash) return <path d={ICONS[name]} />;
   return (
     <>
-      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
-        <rect width="24" height="24" fill="white" stroke="none" />
-        <path d={slash} stroke="black" strokeWidth="4.5" />
+      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="36" height="24">
+        <rect width="36" height="24" fill="white" stroke="none" />
+        <path d={slash} stroke="black" strokeWidth="3.2" />
       </mask>
       <path d={ICONS[name]} mask={`url(#${maskId})`} />
       <path d={slash} />
@@ -101,7 +109,7 @@ export function IconButton({
   return (
     <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
       <button type="button" aria-label={label} {...props} className={classes}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
+        <svg {...iconBox(icon)} aria-hidden="true" className={styles.icon}>
           <IconGlyph name={icon} />
         </svg>
         {badge !== undefined && <span className={styles.badge}>{badge}</span>}
