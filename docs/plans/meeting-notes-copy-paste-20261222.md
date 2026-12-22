@@ -20,7 +20,7 @@ Made in the real app on the mock backend with invented text. The prototype code 
 
 - The existing on-device summary stays below, under its own heading. Its **Generate Summary** button becomes secondary so the tab has one primary button.
 - While the transcript is not finished, **Prepare for ChatGPT** is greyed with the tooltip "Waiting: the final transcript isn't ready yet."
-- **Add notes** is greyed until every part has a readable reply.
+- **Add notes** is greyed until every part has a readable reply. While greyed it uses the standard button style, and it becomes the primary button when enabled: a greyed primary button keeps the accent fill and looks pressable.
 - "See exactly what gets copied" expands to the full text, read-only.
 
 ## Privacy wording (needs approval)
