@@ -19,6 +19,7 @@ import {
   type MicDecision,
   type MicDiagnostics,
 } from './micSeparation.js';
+import { fileMark, PassProgress } from './passProgress.js';
 import { SherpaWorker, type RawSegment } from './sherpa.js';
 import {
   assignSpeakers,
@@ -75,6 +76,11 @@ export interface FinalPassOptions {
   tracks: TrackInput[];
   /** Scratch space; removed when the pass ends. */
   workDir: string;
+  /**
+   * Keeps the results of finished stages here, outside `workDir`, so a pass that is stopped and run
+   * again repeats only the stage it was in. The caller removes it once the pass is over.
+   */
+  progressDir?: string;
   /** Test seam for removing scratch files; defaults to fs.rm. */
   removeScratch?: (path: string) => Promise<void>;
   /** Called with only the error code (never a path) when the scratch directory could not be removed. */
@@ -151,44 +157,56 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     }
 
     const meetingWav = prepared.find((t) => t.kind === 'meeting')?.wavPath;
-    const recognitionPath = new Map<string, string>();
-    if (o.noiseFilter) {
-      for (const track of prepared) {
-        if (track.kind !== 'mic') continue;
-        const r = await filterMicCopy({
-          helperPath: o.noiseFilter.helperPath,
-          micWav: track.wavPath,
-          meetingWav,
-          workDir: o.workDir,
-          settings: o.noiseFilter.settings,
-          ...(o.removeScratch ? { remove: o.removeScratch } : {}),
-          ...(o.signal ? { signal: o.signal } : {}),
-        });
-        if (r.kind === 'filtered') recognitionPath.set(track.wavPath, r.wavPath);
-        o.noiseFilter.onResult?.(
-          r.kind === 'filtered' ? { filtered: true } : { filtered: false, bypassReason: r.reason },
-        );
-      }
-    }
+    const progress = new PassProgress(o.progressDir);
+    /** The file recognition reads: a filtered copy of the mic when that is on and works. */
+    const recognitionPath = async (track: { kind: TrackKind; wavPath: string }) => {
+      if (!o.noiseFilter || track.kind !== 'mic') return track.wavPath;
+      const r = await filterMicCopy({
+        helperPath: o.noiseFilter.helperPath,
+        micWav: track.wavPath,
+        meetingWav,
+        workDir: o.workDir,
+        settings: o.noiseFilter.settings,
+        ...(o.removeScratch ? { remove: o.removeScratch } : {}),
+        ...(o.signal ? { signal: o.signal } : {}),
+      });
+      o.noiseFilter.onResult?.(
+        r.kind === 'filtered' ? { filtered: true } : { filtered: false, bypassReason: r.reason },
+      );
+      return r.kind === 'filtered' ? r.wavPath : track.wavPath;
+    };
 
     const transcribeStart = Date.now();
     const results: TrackResult[] = [];
     for (const [i, track] of prepared.entries()) {
-      const words = await transcribeWholeFile(
-        o.tools,
-        recognitionPath.get(track.wavPath) ?? track.wavPath,
-        o.workDir,
-        {
-          model: o.models.speechFinal,
-          vadModel: o.models.vad,
-          threads,
-          ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
-          ...(o.language ? { language: o.language } : {}),
-          ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
-          ...(o.signal ? { signal: o.signal } : {}),
-          onFraction: (f) => report('transcribing', (i + f) / prepared.length),
-        },
+      const words = await progress.stage(
+        `words-${i}`,
+        async () => ({
+          kind: track.kind,
+          // The mic filter also hears the meeting track, so its words depend on every track.
+          audio: await audioMarks(
+            o.noiseFilter && track.kind === 'mic' ? o.tracks : [o.tracks[i]!],
+          ),
+          models: await Promise.all([o.models.speechFinal, o.models.vad].map(fileMark)),
+          language: o.language ?? null,
+          prompt: o.vocabularyHint ?? null,
+          filter: (track.kind === 'mic' && o.noiseFilter?.settings) || null,
+        }),
+        isWords,
+        async () =>
+          transcribeWholeFile(o.tools, await recognitionPath(track), o.workDir, {
+            model: o.models.speechFinal,
+            vadModel: o.models.vad,
+            threads,
+            ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
+            ...(o.language ? { language: o.language } : {}),
+            ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
+            ...(o.signal ? { signal: o.signal } : {}),
+            onFraction: (f) => report('transcribing', (i + f) / prepared.length),
+          }),
       );
+      // A saved track reports nothing while it is read back, so the bar moves past it here.
+      report('transcribing', (i + 1) / prepared.length);
       results.push({ kind: track.kind, wavPath: track.wavPath, words });
     }
     const transcribeMs = Date.now() - transcribeStart;
@@ -206,7 +224,13 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     const speakerReport = (part: number) => (f: number) =>
       report('diarizing', (part + Math.min(1, Math.max(0, f))) / Math.max(1, speakerParts));
     const speakers = meeting
-      ? await diarizeTrack(o, meeting.wavPath, o.sherpaThreads ?? threads, speakerReport(0))
+      ? await meetingSpeakers(
+          o,
+          progress,
+          meeting.wavPath,
+          o.sherpaThreads ?? threads,
+          speakerReport(0),
+        )
       : { spans: [], speakers: [] };
     if (meeting && 'diagnostics' in speakers) {
       o.onDiagnostics?.({
@@ -340,12 +364,67 @@ async function separateMic(
   }
 }
 
-async function diarizeTrack(
+/** What the speaker models heard, before any decision about who is who. */
+interface HeardVoices {
+  raw: RawSegment[];
+  /** One per `embeddingSpans(raw)`; null when a span gave no voice. */
+  vectors: (number[] | null)[];
+}
+
+async function audioMarks(tracks: TrackInput[]): Promise<unknown> {
+  return Promise.all(
+    tracks.map(({ kind, source }) =>
+      'wavPath' in source
+        ? fileMark(source.wavPath)
+        : Promise.all(
+            source.chunks.map(async ({ path, startMs, durationMs }) => [
+              kind,
+              await fileMark(path),
+              startMs,
+              durationMs,
+            ]),
+          ),
+    ),
+  );
+}
+
+const isWords = (value: unknown): value is WhisperWord[] => Array.isArray(value);
+
+const isHeardVoices = (value: unknown): value is HeardVoices => {
+  const heard = value as Partial<HeardVoices> | null | undefined;
+  return Array.isArray(heard?.raw) && Array.isArray(heard.vectors);
+};
+
+async function meetingSpeakers(
   o: FinalPassOptions,
+  progress: PassProgress,
   wavPath: string,
   threads: number,
   onFraction: (fraction: number) => void,
 ): Promise<DecidedSpeakers> {
+  const { raw, vectors } = await progress.stage(
+    'meeting-voices',
+    async () => ({
+      audio: await audioMarks(o.tracks.filter((t) => t.kind === 'meeting')),
+      models: await Promise.all([o.models.segmentation, o.models.embedding].map(fileMark)),
+      threshold: resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
+    }),
+    isHeardVoices,
+    () => hearVoices(o, wavPath, threads, onFraction),
+  );
+  onFraction(1);
+  const embedded = embeddingSpans(raw).flatMap((s, i) =>
+    vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
+  );
+  return decideSpeakers(raw, embedded, o.relabel);
+}
+
+async function hearVoices(
+  o: FinalPassOptions,
+  wavPath: string,
+  threads: number,
+  onFraction: (fraction: number) => void,
+): Promise<HeardVoices> {
   const sherpa = await SherpaWorker.start(o.tools, o.models, threads, o.signal);
   try {
     const raw = await sherpa.diarizeFile(
@@ -353,15 +432,11 @@ async function diarizeTrack(
       resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
       (f) => onFraction(f * DIARIZE_SHARE),
     );
-    const toEmbed = embeddingSpans(raw);
-    const vectors = await sherpa.embedSpans(wavPath, toEmbed, (f) =>
+    const vectors = await sherpa.embedSpans(wavPath, embeddingSpans(raw), (f) =>
       onFraction(DIARIZE_SHARE + f * (1 - DIARIZE_SHARE)),
     );
     await sherpa.close();
-    const embedded = toEmbed.flatMap((s, i) =>
-      vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
-    );
-    return decideSpeakers(raw, embedded, o.relabel);
+    return { raw, vectors };
   } catch (err) {
     sherpa.kill();
     throw err;
