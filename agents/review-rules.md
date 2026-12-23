@@ -19,6 +19,7 @@
 - Review the PR's own changes and what they affect: changed files, callers and tests of changed code, and the claims in its body. Approve when that content is correct and meets what the PR says it does.
 - Do not add scope to reach `APPROVED`. A missing feature, a wider plan requirement, a refactor or a style preference outside the PR is not a blocker. Name it as an optional note or a follow-up issue instead.
 - A defect the PR introduces elsewhere, for example a broken caller, is in scope.
+- An agent or model named in a usage row (`agents/usage-log/`) or an incident file (`agents/incidents/`) is required, not a blocker. The no-agent-names rule covers PR text and credit lines (owner decision, 2026-12-23).
 
 ## 3. First pass is complete
 
