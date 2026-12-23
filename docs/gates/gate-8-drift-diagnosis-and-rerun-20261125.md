@@ -104,3 +104,27 @@ One overload report at 19:27 named page faults on the audio thread, and the help
 Checker fix found on the way: the chunk log and the sealed manifest can differ by 1 ns for the same gap, so `overnight.mjs` counted some gaps twice and said the lists disagreed. It now aligns them first. Re-reported on a copy, the 8-hour run has 4 marked and 4 matched gaps per track and still fails.
 
 A repeat needs mains power, an open lid and no local AI model running. Passing it would show the recorder can run for 8 hours, not that it is immune to memory shortage.
+
+## 9. Repeat 8-hour Mac run, 2026-12-23: PASS
+
+Owner approved the repeat in chat. Same method as section 7, helper built from main `67bddeb`, 03:43 to 11:43 PT on the same MacBook Air. This time the Mac stayed on mains power with the lid open, and Ollama was closed for the whole run. A 300 s smoke passed first. Evidence: `~/scrb-long-run/g8-8h-20261223-034301`, outside git.
+
+| Check                                                                                                 | Result                                                         |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Clean stop (exit 0), timeline 28800.442 s vs 28800 s                                                  | PASS                                                           |
+| Chunk continuity (5758 per track, none partial, damaged or recovered), no stalled minute              | PASS                                                           |
+| Lost audio, each track: 0.000 s of gaps, 0 marked, 0 unmarked, 0 overlaps of 2 ms or more, net 0.0 ms | PASS                                                           |
+| Marked gaps, whole run (limit 100 ms)                                                                 | PASS: 0.0 ms                                                   |
+| Drift between tracks (limit 50 ms)                                                                    | PASS: 0.00 ms over 5757 rollover steps                         |
+| Helper memory and CPU                                                                                 | PASS: peak 93.7 MB, growth -18.8 MB, average 6.43% of one core |
+| **Overall RESULT**                                                                                    | **PASS**                                                       |
+
+Clock report: 0 marked device skips, 0 skips inside chunks, 0 host-only steps of 2 ms or more, 0 dropped frames. Each track delivered 214.5 ms more audio than the host clock predicted (about 7.4 ppm), largest step 0.040 ms.
+
+A once-a-minute log shows no sleep, 31 to 51% of memory free, and 12 minutes with a load above 4 (peak 9.4) without loss.
+
+Limits:
+
+- The meeting track was digital silence, so this does not show that meeting sound was captured correctly.
+- Recorder only: no transcription, installed app or whole-app memory budget. No Windows run.
+- Conditions were controlled. Section 8 still applies: a model load by another app on a memory-short Mac can cost audio.
