@@ -57,10 +57,7 @@ final class Track {
     private var blocked = false
     let mutex = NSLock()
 
-    init(name: String) {
-        self.name = name
-        rt_ring_wire(ring)
-    }
+    init(name: String) { self.name = name }
 
     func drain(session: Session) {
         guard let writer else { return }
@@ -473,8 +470,7 @@ final class Session {
         checkAccess(micTrack)
         checkAccess(meetingTrack)
         say(["type": "event", "event": "health", "micDb": toDb(rt_peak(micTrack.ring)),
-             "meetingDb": toDb(rt_peak(meetingTrack.ring)),
-             "ringsWired": micTrack.ring.pointee.wired == 1 && meetingTrack.ring.pointee.wired == 1])
+             "meetingDb": toDb(rt_peak(meetingTrack.ring))])
     }
 
     private func streamSilent(_ track: Track) -> Bool {
