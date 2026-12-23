@@ -1,0 +1,1 @@
+| 2026-12-22 (PT) | Claude Code / cloud session | Plan and mock-ups for meeting notes by copy and paste (docs only). | 00:01 | unavailable | unavailable -> unavailable | unavailable -> unavailable | unavailable | planning / Sonnet 5.6 / unavailable | 0 | draft PR; pending independent review and owner approval | Allowance meters and effort are not readable from a cloud session. |

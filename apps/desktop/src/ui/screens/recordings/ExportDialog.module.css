@@ -1,0 +1,129 @@
+/* The export dialog's own layout. Colours, radii and gaps come from the shared tokens. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-card-inset);
+  border-radius: var(--radius);
+}
+
+.legend {
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1) var(--space-4);
+}
+
+.row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.choice {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--space-5);
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.segment {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--space-5);
+}
+
+.hint {
+  flex: 1;
+  align-self: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.legendToggle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+/* Sub-options sit a step down from the heading: smaller text, indented under its label. */
+.section :is(.choice, .segment) {
+  font-size: var(--text-sm);
+}
+
+/* A greyed option stays in place, so ticking the card on or off moves nothing. */
+.row:has(input:disabled) .choice,
+.row:has(input:disabled) .segment {
+  color: var(--color-text-muted);
+}
+
+/* The info button is borderless; at its default 30px it would keep every option row tall. */
+.row button {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.formatRow {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.subLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Second tier: a lighter card inside the section card, one radius step tighter. */
+.sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-card);
+  border-radius: var(--radius-control);
+}
+
+.sub.formatRow {
+  flex-direction: row;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* The browser's default margins on checkboxes and radios sit them below the label's centre. */
+.choice input,
+.segment input {
+  margin: 0;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* Everything under a card that is ticked off is dimmed to the guide's disabled level. */
+.section[data-off] .sub {
+  opacity: 0.55;
+}
