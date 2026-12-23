@@ -19,7 +19,6 @@ import type {
   SummaryProgress,
 } from '@scrb/contracts';
 import { useBackend } from '../../lib/backend-context.tsx';
-import { formatElapsed } from '../../lib/format.ts';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { useOpenModels } from '../../lib/models-missing.tsx';
 import { DataView } from '../Screen.tsx';
@@ -32,22 +31,11 @@ import {
 } from './labels.ts';
 import { Progress } from '../../components/Progress.tsx';
 import { formatPercent } from '../../lib/progress-format.ts';
+import { ChatNotesSection } from './ChatNotesSection.tsx';
+import { TimeLink } from './TimeLink.tsx';
 import styles from './recordings.module.css';
 
 const loadSetupStatus = (backend: Backend) => backend.call('getSetupStatus');
-
-function TimeLink({ ms, onPlay }: { ms: number; onPlay(ms: number): void }) {
-  return (
-    <button
-      type="button"
-      className={styles.timeLink}
-      aria-label={`Play from ${formatElapsed(ms)}`}
-      onClick={() => onPlay(ms)}
-    >
-      {formatElapsed(ms)}
-    </button>
-  );
-}
 
 function optionalText(value: string | null, unconfirmed: boolean): string {
   if (value === null) return unconfirmed ? 'Unconfirmed' : 'Not specified';
@@ -518,6 +506,8 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
           : undefined
       }
     >
+      <ChatNotesSection meetingId={meetingId} unfinished={unfinished} onPlay={onPlay} />
+      <h3 className={styles.sectionTitle}>Summary made on this computer</h3>
       {error && (
         <p role="alert" className={styles.bannerDanger}>
           {error}
@@ -570,7 +560,7 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
                     <LengthToggle length={length} onChange={setLength} />
                     <button
                       type="button"
-                      className={styles.primary}
+                      className={styles.button}
                       disabled={unfinished}
                       onClick={() => void generate(length)}
                     >
