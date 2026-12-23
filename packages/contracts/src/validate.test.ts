@@ -358,7 +358,12 @@ describe('isValidRequest', () => {
     expect(details([{ ...person, present: 'yes' }])).toBe(false);
   });
 
-  it('caps the size and number of pasted ChatGPT replies', () => {
+  it('checks what a picked document is for', () => {
+    expect(isValidRequest('pickNotesDocument', { purpose: 'agenda' })).toBe(true);
+    expect(isValidRequest('pickNotesDocument', { purpose: 'notes' })).toBe(false);
+  });
+
+  it('caps the size and number of replies', () => {
     const request = (replies: unknown) =>
       isValidRequest('addChatNotes', { meetingId: 'one', revision: 3, replies });
     expect(request(['{"claims":[]}', ''])).toBe(true);

@@ -6,6 +6,8 @@ Status: draft for owner approval, independent review pending. Plan and mock-ups 
 
 These replace the parts of the plan below that they touch.
 
+- **Files instead of pasting (owner, 2026-12-23).** The user chooses the agenda and the AI's reply as files, since pasting raw text loses its formatting. Word, PDF, saved email, web page, Markdown and text files are read on this computer, in a separate worker with size and time limits. Pasting stays as a fallback. The finished notes can be saved as a Word file.
+- **ChatGPT is recommended, not required (owner, 2026-12-23).** The screen recommends ChatGPT Business and warns that personal accounts, of any AI, do not have its privacy protection by default.
 - **One file instead of copies.** Scribe saves one transcript file to attach, plus a short message to paste. The tests behind this are in #769.
 - **The notes format is picked, with no default.** The first time nothing is picked; after that the last pick is. The three formats:
   - **Agenda minutes:** the user pastes the agenda sent before the meeting. The notes keep its items in its own words and put short points under each, in spoken order, starting with the speaker's initials. Action Items and Open Discussion come last. A header, an attendee table and a distribution line follow the owner's sample.

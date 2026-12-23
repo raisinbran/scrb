@@ -43,7 +43,7 @@ import {
   type VoiceProfile,
   type WordRange,
 } from '@scrb/contracts';
-import { initialsOf, notesParts, readReplies, withoutLine } from './chat-notes.ts';
+import { initialsOf, notesParts, PICKED, readReplies, withoutLine } from './chat-notes.ts';
 import {
   APP_INFO,
   DEFAULT_SETTINGS,
@@ -1749,8 +1749,9 @@ export class MockBackend implements Backend {
       if (!parts[part - 1])
         throw new ContractError({ code: 'notFound', message: 'That part does not exist.' });
       const suffix = parts.length > 1 ? `-part-${part}-of-${parts.length}` : '';
-      return { ok: true, fileName: `transcript-for-ChatGPT${suffix}.txt` };
+      return { ok: true, fileName: `transcript-for-AI-chat${suffix}.txt` };
     },
+    pickNotesDocument: ({ purpose }) => ({ ok: true, ...PICKED[purpose] }),
     addChatNotes: ({ meetingId, revision, replies }) => {
       if (revision !== this.revisionOf(meetingId))
         return { ok: false, reason: 'transcriptChanged' };
@@ -1802,6 +1803,11 @@ export class MockBackend implements Backend {
         throw new ContractError({ code: 'notFound', message: 'That note no longer exists.' });
       this.chatNotes.set(meetingId, { ...saved, notes: { ...saved.notes, lines } });
       return this.chatNotesOf(meetingId)!;
+    },
+    saveNotesDocument: ({ meetingId }) => {
+      if (!this.chatNotesOf(meetingId))
+        throw new ContractError({ code: 'notFound', message: 'This meeting has no notes.' });
+      return { fileName: 'meeting-notes.docx' };
     },
     deleteChatNotes: ({ meetingId }) => {
       this.findMeeting(meetingId);

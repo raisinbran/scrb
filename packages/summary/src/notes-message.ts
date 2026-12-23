@@ -1,13 +1,13 @@
-/** The notes formats, and the message that asks ChatGPT for one of them. */
+/** The notes formats, and the message that asks an AI chat for one of them. */
 import { readAgenda, withClosingSections, type AgendaItem } from './agenda.js';
 
 /**
- * `minutes` files what each person said under the meeting's agenda, `topics` under topics that ChatGPT
+ * `minutes` files what each person said under the meeting's agenda, `topics` under topics that the AI
  * picks, and `decisions` lists only decisions, actions and open points.
  */
 export type NotesFormat = 'minutes' | 'topics' | 'decisions';
 
-/** `agenda` is the text the user pasted, for `minutes`. It may be empty. */
+/** `agenda` is the text the user chose or pasted, for `minutes`. It may be empty. */
 export interface NotesLayout {
   format: NotesFormat;
   agenda: string;
@@ -16,7 +16,7 @@ export interface NotesLayout {
 export interface NotesOutline {
   /** The lines the notes go under, whose words stay as they are here. */
   items: AgendaItem[];
-  /** ChatGPT writes numbered items of its own above them. */
+  /** The AI writes numbered items of its own above them. */
   ownTopics: boolean;
 }
 
@@ -90,7 +90,7 @@ function rulesOf(format: NotesFormat, items: AgendaItem[]): string[] {
     '- If a new topic comes up while an item is discussed, add a line with its title one level below that item, and put its notes below that.',
     '- Write what matters after the meeting. Put an agreement, a repeat or a yes into the note it answers, not on a line of its own. Leave out how the meeting itself was run.',
     `- Topics that fit no item go under ${label('open')}.`,
-    `- Under ${label('actions')}, list every task someone took on, and below each task a line saying who does it and by when.`,
+    `- Under ${label('actions')}, list every task someone took on, as the task alone. Below it, write one line for each person who does it: their initials, then by when.`,
   ];
 }
 
@@ -117,11 +117,11 @@ export function notesMessage(
       : []),
     'Rules:',
     ...rulesOf(format, items),
-    '- Use only what the transcript says. Never invent. Keep names and numbers as said.',
-    '- End every line that says something about the meeting with the transcript lines that show it, like [L120-L131] or [L45].',
+    '- Use only what the transcript says. Never invent. Keep names and numbers as said. Call people by name or initials, never he or she.',
+    '- End every line that says something about the meeting with the transcript lines that show it, like [L120-L131] or [L45]. If they are in two places, give both: [L45] [L120-L131].',
     '- A line has at most 40 words. Do not shorten the notes because the meeting is long.',
     '- Start each line with the mark of its level: a number, then •, then o, then -.',
-    'Reply with only the notes, in one code block, like this:',
+    'Give the notes as one text file to download, named meeting-notes.txt, with nothing else in it. If you cannot make a file, reply with only the notes, in one code block. Either way, they look like this:',
     '```',
     ...EXAMPLES[format],
     '```',

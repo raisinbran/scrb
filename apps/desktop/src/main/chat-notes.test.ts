@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   AddChatNotesResult,
@@ -11,6 +11,7 @@ import type {
   NotesPrompt,
   SaveNotesFileResult,
 } from '@scrb/contracts';
+import type { ExportNotes } from '@scrb/export';
 import { Library } from '@scrb/storage';
 import { createChatNotesHandlers } from './chat-notes.ts';
 import { dispatchCall } from './dispatch.ts';
@@ -32,14 +33,30 @@ describe('chat notes handlers', () => {
   let library: Library;
   let meetingId: string;
   let revealed: string[];
+  let folder: string;
+  let offered: string;
+  let saveAs: string | null;
+  let rendered: ExportNotes | null;
 
   const call = (name: CallName, request: object = {}) =>
     dispatchCall(
-      createChatNotesHandlers(
+      createChatNotesHandlers({
         library,
-        (file) => revealed.push(file),
-        () => new Date('2026-12-22T10:00:00.000Z'),
-      ),
+        revealPath: (file) => revealed.push(file),
+        now: () => new Date('2026-12-22T10:00:00.000Z'),
+        save: {
+          library,
+          locationFile: join(folder, 'location.json'),
+          chooseSavePath: async ({ defaultPath }) => {
+            offered = defaultPath;
+            return saveAs;
+          },
+        },
+        renderNotes: async (notes) => {
+          rendered = notes;
+          return new Uint8Array([1, 2]);
+        },
+      }),
       name,
       { meetingId, ...request },
     );
@@ -71,6 +88,9 @@ describe('chat notes handlers', () => {
 
   beforeEach(async () => {
     revealed = [];
+    folder = mkdtempSync(join(tmpdir(), 'scrb-chat-notes-save-'));
+    saveAs = null;
+    rendered = null;
     library = await Library.open({ root: mkdtempSync(join(tmpdir(), 'scrb-chat-notes-')) });
     ({ id: meetingId } = await library.createMeeting({
       title: 'Invented: a/b',
@@ -138,7 +158,7 @@ describe('chat notes handlers', () => {
   it('saves the transcript file with the meeting and shows it, but not for an older transcript', async () => {
     const { revision } = await pick();
     const save = (part = 1) => value<SaveNotesFileResult>('saveNotesFile', { revision, part });
-    const fileName = 'Invented a b-2026-12-22-for-ChatGPT.txt';
+    const fileName = 'Invented a b-2026-12-22-for-AI-chat.txt';
     expect(await save()).toEqual({ ok: true, fileName });
     expect(await save()).toEqual({ ok: true, fileName });
     const [file] = revealed;
@@ -154,6 +174,26 @@ describe('chat notes handlers', () => {
     expect(revealed).toHaveLength(2);
     await library.deleteMeeting(meetingId);
     expect(existsSync(file!)).toBe(false);
+  });
+
+  it('saves the notes as a Word file where the user chooses', async () => {
+    expect(await call('saveNotesDocument')).toMatchObject({ error: { code: 'notFound' } });
+    await add();
+    expect(await value('saveNotesDocument')).toBeNull();
+    expect(rendered).toBeNull();
+    expect(basename(offered)).toBe('Invented a b-2026-12-22-notes.docx');
+
+    saveAs = join(folder, 'Minutes');
+    expect(await value('saveNotesDocument')).toEqual({ fileName: 'Minutes.docx' });
+    expect([...readFileSync(`${saveAs}.docx`)]).toEqual([1, 2]);
+    expect(rendered).toMatchObject({
+      title: 'Invented: a/b',
+      minutes: { attendees: [{ present: true, name: 'Pat Example (PE)' }] },
+      lines: [{ level: 0, text: 'Launch' }, { level: 1 }, { level: 2 }, { level: 3 }, {}, {}],
+    });
+
+    saveAs = join(folder, 'Minutes.pdf');
+    expect(await call('saveNotesDocument')).toMatchObject({ error: { code: 'conflict' } });
   });
 
   it('keeps the earlier notes when a reply cannot be used', async () => {

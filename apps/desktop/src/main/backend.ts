@@ -25,6 +25,7 @@ import { Library, readLibraryLocation, StorageError, writeLibraryLocation } from
 import { LlamaServerWorker, extractItems, generateTitle, writeSummary } from '@scrb/summary';
 import { AutoTitleController } from './auto-title.ts';
 import type { RecordingState, SettingsPatch } from '@scrb/contracts';
+import { DOCUMENT_EXTENSIONS } from '@scrb/documents/extensions';
 import type { BackendEvents, EventName, ModelRole } from '@scrb/contracts';
 import type { CallHandlers } from './dispatch.ts';
 import { createChatNotesHandlers } from './chat-notes.ts';
@@ -35,9 +36,10 @@ import { PerformanceCheckService } from './performance-check.ts';
 import { loadCheckChoice } from './performance-profile.ts';
 import { applyLivePerformance, readLiveSetup, readWhisperOverride } from './live-feed.ts';
 import { ImportCoordinator } from './imports.ts';
-import { createExportHandlers, ExportRefused } from './export.ts';
+import { createExportHandlers, ExportRefused, type SaveDialogDeps } from './export.ts';
 import { SummaryController, type SummaryEngine } from './summary.ts';
-import { createDocxRenderer } from './export-worker.ts';
+import { createDocxRenderer, createNotesDocxRenderer } from './export-worker.ts';
+import { createDocumentReader, createPickDocumentHandler } from './pick-document.ts';
 import { printHtmlToPdf } from './export-print.ts';
 import { createSetupStatusHandler, readVerifiedConfiguredModels } from './setup-status.ts';
 import { createAppInfoHandler } from './app-info.ts';
@@ -539,14 +541,10 @@ export async function openBackend(
         stopRetention = startRetention(false);
       };
     };
-    const exportHandlers = createExportHandlers({
+    const exportWorker = path.join(__dirname, 'exportWorkerEntry.mjs');
+    const saveDialog: SaveDialogDeps = {
       library,
-      emit,
-      hideWords: hiddenWords,
-      print: printHtmlToPdf,
-      renderDocx: createDocxRenderer(path.join(__dirname, 'exportWorkerEntry.mjs')),
       locationFile: path.join(app.getPath('userData'), 'export-location.json'),
-      revealPath: (file) => shell.showItemInFolder(file),
       chooseSavePath: async ({ defaultPath, format }) => {
         const parent = parentWindow();
         if (!parent) throw new ExportRefused('The window was closed.');
@@ -557,6 +555,14 @@ export async function openBackend(
         });
         return picked.canceled ? null : (picked.filePath ?? null);
       },
+    };
+    const exportHandlers = createExportHandlers({
+      ...saveDialog,
+      emit,
+      hideWords: hiddenWords,
+      print: printHtmlToPdf,
+      renderDocx: createDocxRenderer(exportWorker),
+      revealPath: (file) => shell.showItemInFolder(file),
     });
     const storageLocationHandler = createStorageLocationHandler({
       sourceRoot: root,
@@ -712,7 +718,24 @@ export async function openBackend(
             summaries,
           ),
           ...summaries.handlers,
-          ...createChatNotesHandlers(library, (file) => shell.showItemInFolder(file)),
+          ...createChatNotesHandlers({
+            library,
+            revealPath: (file) => shell.showItemInFolder(file),
+            save: saveDialog,
+            renderNotes: createNotesDocxRenderer(exportWorker),
+          }),
+          ...createPickDocumentHandler({
+            chooseFile: async () => {
+              const parent = parentWindow();
+              if (!parent) return null;
+              const picked = await dialog.showOpenDialog(parent, {
+                properties: ['openFile'],
+                filters: [{ name: 'Documents', extensions: [...DOCUMENT_EXTENSIONS] }],
+              });
+              return picked.canceled ? null : (picked.filePaths[0] ?? null);
+            },
+            read: createDocumentReader(path.join(__dirname, 'documentWorkerEntry.mjs')),
+          }),
           ...exportHandlers,
           ...makeAudioExportHandlers({
             library,

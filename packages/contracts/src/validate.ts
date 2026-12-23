@@ -366,6 +366,7 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
     revision: int(0, Number.MAX_SAFE_INTEGER),
     part: int(1, 100),
   }),
+  pickNotesDocument: shape({ purpose: oneOf('agenda', 'reply') }),
   addChatNotes: shape({
     meetingId: id,
     revision: int(0, Number.MAX_SAFE_INTEGER),
@@ -374,6 +375,7 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   getChatNotes: meeting,
   updateNotesDetails: shape({ meetingId: id, details: notesDetails }),
   removeChatNote: shape({ meetingId: id, noteId: id }),
+  saveNotesDocument: meeting,
   deleteChatNotes: meeting,
 
   listMeetings: shape({}, { filter: meetingFilter }),
