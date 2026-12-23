@@ -64,6 +64,12 @@ describe('buildNotesParts', () => {
     }
   });
 
+  it('suggests Instant only for a file as short as the one it was tested on', () => {
+    const lines = (count: number) => ({ lines: Array(count).fill(long.lines[0]!) });
+    expect(buildNotesParts(lines(1200))[0]!.level).toBe('instant');
+    expect(buildNotesParts(lines(1201))[0]!.level).toBe('medium');
+  });
+
   it('still moves forward when one line is larger than a part', () => {
     const parts = buildNotesParts(meeting, 1);
     expect(parts.at(-1)!.lastLine).toBe(4);
