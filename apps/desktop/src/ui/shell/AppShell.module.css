@@ -55,7 +55,8 @@
 
 .sidebarCollapsed,
 :global([data-design='tonal']) .sidebarCollapsed {
-  width: 52px;
+  /* One 36px item and the sidebar's padding on both sides. */
+  width: 44px;
 }
 
 :global([data-design='tonal']) .workspace {
@@ -71,5 +72,5 @@
 }
 
 :global([data-design='tonal']:not([data-sidebar-card='off'])) .sidebarCollapsed {
-  width: calc(52px + var(--space-card-gap));
+  width: calc(44px + var(--space-card-gap));
 }

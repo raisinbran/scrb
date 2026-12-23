@@ -92,6 +92,7 @@ describe('Recordings', () => {
       await openMeeting(/Weekly project sync/);
       expect(screen.queryByText(/Your edits and speaker names are kept/)).toBeNull();
       const button = screen.getByRole('button', { name: 'Re-process transcription' });
+      fireEvent.keyDown(window, { key: 'Tab' });
       fireEvent.focus(button);
       expect(screen.getByRole('tooltip').textContent).toBe(
         'Re-process transcription. Recommended if the model in Settings was upgraded from before. Edits and speaker names are kept where the words still match. The summary may become outdated.',

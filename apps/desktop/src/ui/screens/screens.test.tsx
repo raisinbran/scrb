@@ -415,6 +415,7 @@ describe('screens', () => {
       expect((await screen.findAllByText('Disabled', { selector: 'span' })).length).toBe(2);
       const enable = screen.getByRole('button', { name: 'Enable Q-Track' });
       expect(enable.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.keyDown(window, { key: 'Tab' });
       fireEvent.focus(enable);
       expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
         "Placeholder: words aren't used for transcription yet.",
@@ -605,6 +606,7 @@ describe('screens', () => {
       }
       // Each greyed-out row says why in a tooltip that starts with one word.
       const warningRow = warning.closest('label') as HTMLElement;
+      fireEvent.keyDown(window, { key: 'Tab' });
       fireEvent.focus(warningRow);
       expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
         "Placeholder: silence warnings aren't built yet.",
@@ -641,6 +643,7 @@ describe('screens', () => {
           expect(agc.disabled).toBe(false);
           expect(agc.hasAttribute('aria-describedby')).toBe(false);
           expect(agc.closest('label')?.textContent).toMatch(/Recordings are unchanged/);
+          fireEvent.keyDown(window, { key: 'Tab' });
           fireEvent.focus(agc.closest('label') as HTMLElement);
           expect(document.querySelector('[role="tooltip"][data-open="true"]')).toBeNull();
           fireEvent.click(agc);

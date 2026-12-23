@@ -1,0 +1,17 @@
+/* A fixed height, so the dialog keeps its size whichever notice is chosen. */
+.text {
+  height: 50vh;
+  padding: var(--space-3);
+  overflow-y: auto;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
+}
+
+.part {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3900px;
+}

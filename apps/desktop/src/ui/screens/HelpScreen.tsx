@@ -1,26 +1,26 @@
 import { useMemo, useState } from 'react';
 import type { Backend } from '@scrb/contracts';
+import { Button } from '../components/Button.tsx';
 import { useBackendData } from '../lib/use-backend-data.ts';
 import { DataView, Item, ItemList } from './Screen.tsx';
 import { MANUAL_SECTIONS } from './help/manual-content.ts';
 import { ManualText } from './help/ManualText.tsx';
+import { NoticesDialog } from './help/NoticesDialog.tsx';
 import { SettingsNav, type SettingsGroup } from './settings/SettingsNav.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import styles from './HelpScreen.module.css';
 
 const load = (backend: Backend) => backend.call('getAppInfo');
-const loadLicenses = (backend: Backend) => backend.call('getLicenses');
 
 const EXTRA_GROUPS: SettingsGroup[] = [
   { id: 'help-models', label: 'How models are chosen' },
   { id: 'help-about', label: 'About' },
-  { id: 'help-credits', label: 'Credits' },
-  { id: 'help-notices', label: 'Third-party notices' },
+  { id: 'help-credits', label: 'Credits and notices' },
 ];
 
 export function HelpScreen() {
   const { state } = useBackendData(load);
-  const { state: licenses } = useBackendData(loadLicenses);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   const [query, setQuery] = useState('');
   const term = query.trim().toLocaleLowerCase();
   const results = MANUAL_SECTIONS.filter(
@@ -88,9 +88,7 @@ export function HelpScreen() {
             <h2 id={'manual-' + section.id} className={styles.topicTitle}>
               {section.title}
             </h2>
-            <div className={styles.article}>
-              <ManualText content={section.content} onNavigate={jumpTo} />
-            </div>
+            <ManualText content={section.content} onNavigate={jumpTo} />
           </section>
         ))}
         {!term && (
@@ -140,39 +138,18 @@ export function HelpScreen() {
             </section>
             <section className={styles.topic} aria-labelledby="help-credits">
               <h2 id="help-credits" className={styles.topicTitle}>
-                Credits
+                Credits and third-party notices
               </h2>
               <p>
                 Scribe includes third-party software. Only notices that have been verified for this
-                build are listed below; the project's development-only sources are not part of the
-                app.
+                build are listed; the project's development-only sources are not part of the app.
               </p>
-            </section>
-            <section className={styles.topic} aria-labelledby="help-notices">
-              <h2 id="help-notices" className={styles.topicTitle}>
-                Third-party notices
-              </h2>
-              <DataView state={licenses}>
-                {(entries) =>
-                  entries.length === 0 ? (
-                    <p>Verified third-party notices are not yet available in this build.</p>
-                  ) : (
-                    <ItemList>
-                      {entries.map((entry) => (
-                        <Item
-                          key={`${entry.name}-${entry.version}`}
-                          primary={`${entry.name} ${entry.version} (${entry.license})`}
-                          secondary={entry.text}
-                        />
-                      ))}
-                    </ItemList>
-                  )
-                }
-              </DataView>
+              <Button onClick={() => setNoticesOpen(true)}>View third-party notices</Button>
             </section>
           </>
         )}
       </div>
+      {noticesOpen && <NoticesDialog onClose={() => setNoticesOpen(false)} />}
     </SplitLayout>
   );
 }

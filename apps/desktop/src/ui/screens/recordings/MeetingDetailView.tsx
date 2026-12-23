@@ -247,6 +247,7 @@ function VolumePopover({ playback }: { playback: Playback }) {
   return (
     <span ref={wrap} className={styles.volumeWrap}>
       <IconButton
+        tipPlacement="above"
         className={styles.muteButton}
         label="Volume"
         icon={muted ? 'speakerOff' : 'speaker'}
@@ -256,6 +257,7 @@ function VolumePopover({ playback }: { playback: Playback }) {
       {open && (
         <div className={styles.volumePanel} role="group" aria-label="Volume">
           <IconButton
+            tipPlacement="above"
             className={styles.muteButton}
             label={muted ? 'Unmute' : 'Mute'}
             icon={muted ? 'speakerOff' : 'speaker'}
@@ -285,6 +287,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
       data-compact={compact ? '' : undefined}
     >
       <IconButton
+        tipPlacement="above"
         className={styles.transport}
         label={isPlaying ? 'Pause' : 'Play'}
         icon={isPlaying ? 'pause' : 'play'}
@@ -340,6 +343,7 @@ function PlayerBar({ meeting, playback }: { meeting: MeetingDetail; playback: Pl
       ) : (
         <>
           <IconButton
+            tipPlacement="above"
             className={styles.muteButton}
             label={muted ? 'Unmute' : 'Mute'}
             icon={muted ? 'speakerOff' : 'speaker'}
@@ -1149,7 +1153,7 @@ function LoadedDetail(props: LoadedDetailProps) {
       {!live && (
         <div className={styles.playerRow}>
           <PlayerBar meeting={meeting} playback={playback} />
-          <Tooltip label="Jump to playback">
+          <Tooltip label="Jump to playback" placement="above">
             <button
               type="button"
               className={`${styles.button} ${styles.showButton}`}

@@ -58,8 +58,8 @@
   transition: opacity 80ms linear 0s;
 }
 
-[data-tip]:hover::after,
-[data-tip]:focus-visible::after {
+:global(:root:not([data-tip-hover-paused])) [data-tip]:hover::after,
+:global(:root[data-tip-keys]) [data-tip]:focus-visible::after {
   opacity: 1;
   transition-delay: 0ms;
 }

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Tooltip } from './Tooltip.tsx';
+import { Tooltip, type TooltipSide } from './Tooltip.tsx';
 
 function setup() {
   render(
@@ -10,6 +10,11 @@ function setup() {
   );
   return screen.getByRole('button');
 }
+/** Moves focus the way the Tab key does: the key first, then the focus event. */
+const tabTo = (element: HTMLElement) => {
+  fireEvent.keyDown(window, { key: 'Tab' });
+  fireEvent.focus(element);
+};
 const tip = () => document.querySelector('[role="tooltip"]') as HTMLElement;
 
 describe('Tooltip', () => {
@@ -28,7 +33,7 @@ describe('Tooltip', () => {
 
   it('shows at once on keyboard focus and hides on Escape', () => {
     const button = setup();
-    fireEvent.focus(button);
+    tabTo(button);
     expect(tip().dataset.open).toBe('true');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(tip().dataset.open).toBeUndefined();
@@ -65,8 +70,13 @@ describe('Tooltip', () => {
     expect(tip().dataset.open).toBe('true');
   });
 
-  it('keeps a bottom-left tooltip inside the viewport by placing it above the control', () => {
-    const button = setup();
+  it('slides a bottom-left tooltip into the viewport without changing its side', () => {
+    render(
+      <Tooltip label="Delete" placement="above">
+        <button type="button">x</button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole('button');
     const wrapper = button.parentElement as HTMLElement;
     vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue({
       x: 0,
@@ -93,7 +103,7 @@ describe('Tooltip', () => {
     vi.stubGlobal('innerWidth', 1280);
     vi.stubGlobal('innerHeight', 720);
 
-    fireEvent.focus(button);
+    tabTo(button);
 
     expect(tip().style.left).toBe('8px');
     expect(tip().style.top).toBe('638px');
@@ -102,55 +112,106 @@ describe('Tooltip', () => {
     expect(button.getAttribute('aria-describedby')).toBe(tip().id);
   });
 
-  describe('placement against other controls', () => {
-    const rect = (left: number, top: number, w: number, h: number) =>
-      ({
-        x: left,
-        y: top,
-        left,
-        top,
-        right: left + w,
-        bottom: top + h,
-        width: w,
-        height: h,
-        toJSON: () => ({}),
-      }) as DOMRect;
+  describe('fixed placement', () => {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, right: left + width, bottom: top + height, width, height }) as DOMRect;
 
-    function open(others: DOMRect[], placement?: 'right') {
+    function openAt(box: DOMRect, placement?: TooltipSide) {
       render(
         <>
           <Tooltip label="Live" {...(placement ? { placement } : {})}>
             <button type="button">live</button>
           </Tooltip>
-          {others.map((_, index) => (
-            <button type="button" key={index}>{`other${index}`}</button>
-          ))}
+          <button type="button">neighbour</button>
         </>,
       );
       const live = screen.getByText('live');
-      vi.spyOn(live.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(
-        rect(100, 100, 36, 36),
-      );
-      others.forEach((box, index) =>
-        vi.spyOn(screen.getByText(`other${index}`), 'getBoundingClientRect').mockReturnValue(box),
+      vi.spyOn(live.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(box);
+      vi.spyOn(screen.getByText('neighbour'), 'getBoundingClientRect').mockReturnValue(
+        rect(box.right + 4, box.top, 36, 36),
       );
       vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 24));
       vi.stubGlobal('innerWidth', 1280);
       vi.stubGlobal('innerHeight', 720);
-      fireEvent.focus(live);
+      tabTo(live);
     }
 
-    it('is centred below by default and may cover controls in other rows', () => {
-      open([rect(100, 140, 36, 36), rect(100, 60, 36, 36)]);
+    it('is centred below by default', () => {
+      openAt(rect(100, 100, 36, 36));
       expect(tip().dataset['side']).toBe('below');
       expect(tip().style.left).toBe('78px');
     });
 
-    it('keeps off a neighbour in the same row by not going beside it', () => {
-      // A button right next to the target, in the same row: a bubble to the right would hide it.
-      open([rect(140, 100, 36, 36)], 'right');
-      expect(tip().dataset['side']).toBe('below');
+    it.each(['below', 'above', 'right', 'left'] as const)(
+      'stays %s in every corner of the window and beside other controls',
+      (side) => {
+        for (const [left, top] of [
+          [0, 0],
+          [1244, 0],
+          [0, 684],
+          [1244, 684],
+          [600, 300],
+        ] as const) {
+          openAt(rect(left, top, 36, 36), side);
+          expect(tip().dataset['side']).toBe(side);
+          expect(parseFloat(tip().style.left)).toBeGreaterThanOrEqual(4);
+          expect(parseFloat(tip().style.left)).toBeLessThanOrEqual(1280 - 80 - 4);
+          expect(parseFloat(tip().style.top)).toBeGreaterThanOrEqual(4);
+          expect(parseFloat(tip().style.top)).toBeLessThanOrEqual(720 - 24 - 4);
+          cleanup();
+        }
+      },
+    );
+  });
+
+  describe('when the window comes back to the front', () => {
+    const at = (x: number) => ({ screenX: x, screenY: 10 });
+    const returnToWindow = () => {
+      fireEvent(window, new Event('blur'));
+      fireEvent(window, new Event('focus'));
+    };
+    // Leave the shared pointer state as a new window has it: no pause.
+    afterEach(() => {
+      fireEvent.pointerMove(document.body, at(901));
+      fireEvent.pointerMove(document.body, at(902));
     });
+
+    it('does not open for focus the browser hands back, but does for the next Tab', () => {
+      const button = setup();
+      tabTo(button);
+      expect(tip().dataset.open).toBe('true');
+      returnToWindow();
+      fireEvent.focus(button);
+      expect(tip().dataset.open).toBeUndefined();
+      tabTo(button);
+      expect(tip().dataset.open).toBe('true');
+    });
+
+    it('does not open for a pointer that merely rests there, only once it moves', () => {
+      const button = setup();
+      returnToWindow();
+      fireEvent.pointerEnter(button, at(50));
+      fireEvent.pointerMove(button, at(50));
+      expect(tip().dataset.open).toBeUndefined();
+      fireEvent.pointerMove(button, at(51));
+      expect(tip().dataset.open).toBe('true');
+    });
+
+    it('closes an open tooltip when the window loses focus', () => {
+      const button = setup();
+      fireEvent.pointerEnter(button.parentElement as HTMLElement);
+      expect(tip().dataset.open).toBe('true');
+      fireEvent(window, new Event('blur'));
+      expect(tip().dataset.open).toBeUndefined();
+    });
+  });
+
+  it('does not open for focus that a script moves, such as a dialog closing after a click', () => {
+    const button = setup();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    fireEvent.pointerDown(document.body);
+    fireEvent.focus(button);
+    expect(tip().dataset.open).toBeUndefined();
   });
 
   it('does not open a closed tooltip when the window resizes', () => {
@@ -201,32 +262,6 @@ describe('interactive Tooltip', () => {
     fireEvent.click(link);
     expect(onGo).toHaveBeenCalledOnce();
     expect(tip().dataset.open).toBeUndefined();
-  });
-
-  it('does not count its own link as a control to avoid when placing', () => {
-    const { wrapper } = setupInteractive();
-    const rect = (left: number, top: number, w: number, h: number) =>
-      ({
-        x: left,
-        y: top,
-        left,
-        top,
-        right: left + w,
-        bottom: top + h,
-        width: w,
-        height: h,
-        toJSON: () => ({}),
-      }) as DOMRect;
-    vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(rect(100, 100, 40, 30));
-    vi.spyOn(tip(), 'getBoundingClientRect').mockReturnValue(rect(0, 0, 80, 30));
-    // The link inside the bubble always lies where the bubble would go below the control.
-    vi.spyOn(screen.getByText('Live'), 'getBoundingClientRect').mockReturnValue(
-      rect(100, 138, 40, 14),
-    );
-    vi.stubGlobal('innerWidth', 1280);
-    vi.stubGlobal('innerHeight', 720);
-    fireEvent.pointerEnter(wrapper);
-    expect(tip().dataset['side']).toBe('below');
   });
 
   it('stays open when the pointer moves from the bubble back onto the control', () => {
