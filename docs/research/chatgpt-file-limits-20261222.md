@@ -9,6 +9,7 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 - **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
 - **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
 - **A 2-hour meeting at Medium gave usable minutes.** They held 31 of the 33 decisions people had noted, under the pasted agenda.
+- **Codex works too.** On the 2-hour meeting, GPT-6.2 Sol at Light matched Medium's coverage in a third of the length.
 - **Instant works for 1 hour and fails from 2 hours up.** On a one-hour meeting it found all 8 hidden decisions in both of two tries. At 2.2, 4.6 and 8.1 hours it gave no usable answer.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
@@ -146,7 +147,7 @@ Two files of joined AMI meetings, with no hidden decisions. The aim was to count
 
 The second 2.2-hour try used a message that asks for fewer lines. It failed too, so a shorter reply does not fix it.
 
-The tries were in an ordinary ChatGPT chat. An earlier version of this page blamed Codex, after the owner first said the tries were there. The owner has corrected that: every test on this page ran in an ordinary chat.
+The tries were in an ordinary ChatGPT chat. An earlier version of this page blamed Codex, after the owner first said the tries were there. The owner has corrected that: those tries, and every test above, ran in an ordinary chat.
 
 So Instant's limit for this task lies between 1 hour (15,253 tokens) and 2.2 hours (33,023 tokens). That is well under the 54K tokens published for an Instant conversation. The cause is not known.
 
@@ -159,7 +160,7 @@ The owner asked for this to be checked, because OpenAI changed the product in De
 - The owner sees a slightly different and wider selection of models and levels in Codex than in a normal chat, so a level tested in one should not be assumed for the other.
 - New Codex chats on Business start with GPT-6.2 Sol at Medium.
 
-No test on this page ran in Codex, so whether it handles these files is not known.
+The first two Codex tests are [below](#result-for-2-hours-in-codex-2026-12-23-pt-run-by-the-owner).
 
 ## Result for 2 hours at Medium, 2026-12-23 (PT), run by the owner
 
@@ -184,13 +185,45 @@ What it showed about the message and the reader:
 
 What it does not show: other meetings, other formats, or whether a second try gives the same notes.
 
+## Result for 2 hours in Codex, 2026-12-23 (PT), run by the owner
+
+The same 2.2-hour file in Codex, not an ordinary chat. The owner ran two models at the same time, one try each. Both gave a complete reply. Model names are as the owner reported them; OpenAI's Codex list calls Luna `gpt-6-luna`. Which of the two message versions was pasted was not recorded.
+
+| Check                                       | GPT-6.2 Sol, Light, Codex | "GPT 6.2 Luna", High, Codex | GPT-6.2 Sol, Medium, chat (above) |
+| ------------------------------------------- | ------------------------- | --------------------------- | --------------------------------- |
+| Lines in the reply                          | 214                       | 133                         | 644                               |
+| Notes                                       | 196                       | 113                         | 624                               |
+| Decisions people had noted, of 33           | 31, and 2 in part         | 29, 3 in part, 1 missing    | 31, and 2 in part                 |
+| Actions people had noted, of 16             | 16                        | 12, 2 in part, 2 missing    | 15, and 1 in part                 |
+| Accuracy sample                             | 13 of 13 match            | 14 of 14 match              | 13 of 13 match                    |
+| Notes in each eighth of the file            | 13 to 34                  | 5 to 24                     | 56 to 109                         |
+| Notes flagged for a name or number to check | 40                        | 15                          | 39                                |
+| Agenda in its own words and order           | Yes, all 18 lines         | All there, but some twice   | Yes, all 18 lines                 |
+| Item nobody discussed left empty            | Yes                       | Yes                         | Yes                               |
+
+Usage for both together went from 53% to 48% of the 5-hour limit left, and from 67% to 66% of the weekly limit left. The share of each is not known. The one Medium chat run cost the same 5 points by itself.
+
+What it showed:
+
+- **Codex handles a 2.2-hour file, even at Light.** Instant in an ordinary chat failed on the same file twice.
+- **Sol at Light is the best result so far for this format.** It covers as much as Medium did in a third of the lines, which is closer to real minutes.
+- **Luna is weaker.** It left out the choice of a latex case and two early tasks, and thinned out towards the end. It repeated the headings for "Warehouse move" and "Action Items", put tasks one level too deep, and called speakers "he" or "she", which the transcript does not say.
+
+"In part" means the point is there only as a suggestion or a passing mention. The matching and the accuracy samples (every 15th note for Sol, every 8th for Luna) were judged by the author of this page, not independently. This is one meeting and one try each, so small differences between the models could be chance.
+
+What this suggests for Scribe:
+
+- The reader should drop a repeated agenda heading that has nothing under it. Models do this.
+- The message should say to use names or initials, never "he" or "she".
+
 ## Recommendation
 
 1. Replace the copies with one saved file plus one short message to paste.
 2. Suggest Instant for meetings up to about an hour, the longest length it passed, and Medium or higher above that.
-3. Tell the user to try again if ChatGPT stops without an answer.
-4. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
-5. Keep the "Unchecked draft" label and the Remove button. The results above show why both are needed.
+3. Codex with GPT-6.2 Sol at Light also works for a 2-hour meeting. Longer files there are untested.
+4. Tell the user to try again if ChatGPT stops without an answer.
+5. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
+6. Keep the "Unchecked draft" label and the Remove button. The results above show why both are needed.
 
 [biz]: https://openai.com/business/pricing/
 [price]: https://chatgpt.com/pricing/
