@@ -38,12 +38,13 @@ The first version of this page and its test used "Thinking mode", which is no lo
 - At Medium or higher, ChatGPT can also use tools on files in the cloud. It might read a long file in steps that way. Whether it does for this task is not documented.
 - ChatGPT and Codex share one allowance. Text chats on Instant stay unlimited. Settings, then Usage, shows what is left.
 
-Business has Instant, Medium, High, Extra High and Pro, according to [one outside guide][levels]. The exact labels on the owner's screen are not confirmed.
+OpenAI's [help page on the merge][merge] (stored copy, date unknown) lists the default slider for Plus as GPT-6.2 Sol at Instant, Medium and High, then GPT-6.3 Astra at Light and Medium. It gives no list for Business: "Options on Business plans can vary." Selecting the model name above the slider shows the other models. [Business pricing][biz] lists twelve models for Business, from GPT-5.6 Luna to GPT-6.3 Astra.
 
 The owner believes the plan is Business at $20 a month. [Business pricing][biz] lists that as the Standard seat billed yearly. Standard seats have a 5-hour limit; Premium seats do not.
 
 Not confirmed:
 
+- That the owner's Business seat shows GPT-6.2 Sol at Instant and Medium.
 - The pricing page still says "Instant" and "Reasoning". This page assumes Medium and above are "Reasoning" (256K tokens).
 - Whether a chat with a file attached counts as an unlimited Instant "text chat".
 - How much of the allowance one 133,074-token file uses at Medium.
@@ -81,7 +82,7 @@ Planted decisions sit at line 85 and then about every 171 lines, with the last a
 | Found up to a point, then none            | The cut-off is near that point; Scribe should split there  |
 | Gaps spread throughout                    | The file was searched or skimmed; files need to be shorter |
 
-The test runs twice, each in a new chat with the same file and message: once at **Instant**, the unlimited level, and once at **Medium**, the lowest level with the larger window. The tester notes the level shown on each reply, in case ChatGPT switched, and the Usage figure before and after the Medium run.
+The test runs twice, each in a new chat with the same file and message: once with **GPT-6.2 Sol at Medium**, the lowest level assumed to have the larger window, and once with **GPT-6.2 Sol at Instant**, the unlimited level. GPT-6.2 Sol is the model on the default slider at both levels, so it is what most users would get, and only the level changes between runs. "Automatic Higher Intelligence" is off for both, so Instant stays Instant. The tester notes the level shown on each reply, in case ChatGPT switched, and the Usage figure before and after the Medium run.
 
 One run at each level gives one answer each. It does not show how good the notes are on real decisions.
 
@@ -91,7 +92,7 @@ Replace the copies with one saved file plus one short message to paste. Let the 
 
 [biz]: https://openai.com/business/pricing/
 [price]: https://chatgpt.com/pricing/
-[levels]: https://www.ai-toolbox.co/chatgpt-models/chatgpt-reasoning-modes-instant-thinking-pro-2026
+[merge]: https://help.openai.com/en/articles/20001733-bringing-chat-and-work-together-in-chatgpt
 [rn1]: https://latest.md/chatgpt/29969
 [rn2]: https://releasebot.io/updates/openai/chatgpt
 [rn3]: https://www.ai-club.cn/frontier-article/82405
