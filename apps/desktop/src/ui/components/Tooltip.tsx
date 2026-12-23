@@ -9,14 +9,15 @@ import {
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { focusIsIntended, hoverIsIntended } from './tooltip-intent.ts';
 import styles from './Tooltip.module.css';
 
-type Side = 'below' | 'above' | 'right' | 'left';
+export type TooltipSide = 'below' | 'above' | 'right' | 'left';
 
 interface Placed {
   x: number;
   y: number;
-  side: Side;
+  side: TooltipSide;
   /** Where the pointer sits along the bubble's edge, so it aims at the middle of the target. */
   arrow: number;
 }
@@ -24,24 +25,24 @@ interface Placed {
 /** How long an interactive bubble stays open after the pointer leaves, to cross the gap to it. */
 const INTERACTIVE_GRACE_MS = 250;
 
-const CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role="menuitem"]';
-
 /**
  * Wraps one control (usually an icon button) and shows its name in a small bubble with a pointer.
- * The bubble goes where it covers no other control: below, above, then beside. `placement` puts
- * one side first, e.g. `right` for a vertical list of icons. The control gets aria-describedby
- * while the bubble is open. Hides on leave, blur, Escape, click. An `interactive` bubble holds a
+ * The bubble always opens on its `placement` side (below unless set) and never picks another one,
+ * so a control's tooltip is always in the same place; it only slides to stay inside the
+ * window. It opens on a real hover or keyboard move, see tooltip-intent.ts. The control gets
+ * aria-describedby while the bubble is open. Hides on leave, blur, Escape, click. An `interactive` bubble holds a
  * link: it takes the pointer, stays open 250 ms after the pointer leaves so it can be reached, and
  * closes on a click inside it. Its links are pointer-only (the bubble is not in the tab order).
  */
 export function Tooltip({
   label,
-  placement,
+  placement = 'below',
   interactive,
   children,
 }: {
   label: ReactNode;
-  placement?: Side;
+  /** The one side the bubble opens on, always. Choose the side that has room wherever the control can be. */
+  placement?: TooltipSide;
   /** The bubble holds a link: it can be hovered and clicked, and closes a moment after the pointer leaves. */
   interactive?: boolean;
   children: ReactElement<{ 'aria-describedby'?: string }>;
@@ -103,50 +104,31 @@ export function Tooltip({
       Math.min(Math.max(value, margin), size - margin);
     const clampX = (x: number) => Math.min(Math.max(x, edge), window.innerWidth - width - edge);
     const clampY = (y: number) => Math.min(Math.max(y, edge), window.innerHeight - height - edge);
-    const at = (side: Side): Placed => {
+    // A control scrolled hard against the window's edge has less room than the bubble needs. The
+    // bubble keeps its side and gives up some of the gap instead.
+    const inside = (value: number, size: number, room: number) =>
+      Math.max(4, Math.min(value, room - size - 4));
+    const at = (side: TooltipSide): Placed => {
       if (side === 'below' || side === 'above') {
         const x = clampX(centerX - width / 2);
         const y = side === 'below' ? box.bottom + gap : box.top - height - gap;
-        return { x, y, side, arrow: clamp(centerX - x, Math.min(10, width / 2), width) };
+        return {
+          x,
+          y: inside(y, height, window.innerHeight),
+          side,
+          arrow: clamp(centerX - x, Math.min(10, width / 2), width),
+        };
       }
       const y = clampY(centerY - height / 2);
       const x = side === 'right' ? box.right + gap : box.left - width - gap;
-      return { x, y, side, arrow: clamp(centerY - y, Math.min(10, height / 2), height) };
+      return {
+        x: inside(x, width, window.innerWidth),
+        y,
+        side,
+        arrow: clamp(centerY - y, Math.min(10, height / 2), height),
+      };
     };
-    const fits = (p: Placed) =>
-      p.x >= edge - 0.5 &&
-      p.y >= edge - 0.5 &&
-      p.x + width <= window.innerWidth - edge + 0.5 &&
-      p.y + height <= window.innerHeight - edge + 0.5;
-    // Only controls in the target's own row count: the bubble must not hide the target's
-    // neighbours, but covering other rows is fine.
-    const others = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => {
-      if (
-        wrapper.current?.contains(el) ||
-        el.contains(wrapper.current) ||
-        tip.current?.contains(el)
-      )
-        return false;
-      const r = el.getBoundingClientRect();
-      return r.top < box.bottom && r.bottom > box.top;
-    });
-    const covers = (p: Placed) =>
-      others.some((el) => {
-        const r = el.getBoundingClientRect();
-        return (
-          r.width > 0 &&
-          r.height > 0 &&
-          r.left < p.x + width &&
-          r.right > p.x &&
-          r.top < p.y + height &&
-          r.bottom > p.y
-        );
-      });
-    const order: Side[] = ['below', 'above', 'right', 'left'];
-    const sides = placement ? [placement, ...order.filter((side) => side !== placement)] : order;
-    const options = sides.map(at);
-    const chosen = options.find((p) => fits(p) && !covers(p)) ?? options.find(fits) ?? options[0]!;
-    setPoint(chosen);
+    setPoint(at(placement));
     setOpen(true);
   }, [label, placement]);
 
@@ -166,15 +148,21 @@ export function Tooltip({
     };
   }, [open, hide, show]);
 
-  // Focus that follows a mouse press is not keyboard focus, so it shows no instant tip.
-  const pressed = useRef(false);
-  const onFocus = () => {
-    const keyboard = !pressed.current;
-    pressed.current = false;
-    if (keyboard) {
-      show();
-    }
+  // A pointer that rests on the control while the window returns opens the bubble once it moves.
+  const waiting = useRef(false);
+  const hover = () => {
+    waiting.current = !hoverIsIntended();
+    if (!waiting.current) show();
   };
+  useEffect(() => {
+    if (!open) return;
+    const onWindowBlur = () => {
+      waiting.current = wrapper.current?.matches(':hover') ?? false;
+      hide();
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => window.removeEventListener('blur', onWindowBlur);
+  }, [open, hide]);
 
   // Keep the control's existing description (e.g., why Start is disabled) when the tip opens.
   const originalDescription = children.props['aria-describedby'];
@@ -184,18 +172,23 @@ export function Tooltip({
     <span
       ref={wrapper}
       className={styles.wrapper}
-      onPointerEnter={show}
-      onPointerLeave={leave}
+      onPointerEnter={hover}
+      onPointerMove={() => {
+        if (waiting.current) hover();
+      }}
+      onPointerLeave={(event) => {
+        waiting.current = false;
+        leave(event);
+      }}
       onPointerDown={(event) => {
         // A press inside the bubble is a click on its link, which must still land.
         if (tip.current?.contains(event.target as Node)) return;
-        pressed.current = true;
+        waiting.current = false;
         hide();
       }}
-      onPointerUp={() => {
-        pressed.current = false;
+      onFocus={() => {
+        if (focusIsIntended()) show();
       }}
-      onFocus={onFocus}
       onBlur={(event) => {
         if (tip.current?.contains(event.relatedTarget as Node | null)) return;
         hide();

@@ -30,6 +30,7 @@ import { URL, fileURLToPath } from 'node:url';
 import { clockLines, clockStats, healthLines, healthStats } from './clock-report.mjs';
 import {
   LOST_AUDIO_LIMITS,
+  alignSpansToChunks,
   assertEvidenceDir,
   checkChunkFrames,
   chooseSeconds,
@@ -436,7 +437,7 @@ async function verify(work) {
     const logText = existsSync(logFile) ? readFileSync(logFile, 'utf8') : '';
     // Helper markings come from the original chunk log (sealing drops rollover gaps under 50 ms); sealed
     // gaps such as pauses are added unless the same span is already listed.
-    const marked = markedSpansFromLog(logText);
+    const marked = alignSpansToChunks(markedSpansFromLog(logText), chunks);
     for (const gap of sealed.gaps.filter((g) => g.track === track || g.track === 'both')) {
       if (!marked.some((m) => m.startNs === gap.startNs && m.endNs === gap.endNs)) marked.push(gap);
     }

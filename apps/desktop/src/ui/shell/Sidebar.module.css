@@ -1,4 +1,8 @@
+/* Collapsed and expanded share one layout: only the width changes, so no icon ever moves. An item is
+   --rail-item square when collapsed, with its 18px icon in the middle of that square. */
 .sidebar {
+  --rail-item: 36px;
+
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -23,11 +27,17 @@
   flex: 1;
 }
 
+/* The toggle's wrapper is only as wide as the toggle, so its tooltip opens right beside it. */
+.group > span:has(> .toggle) {
+  align-self: start;
+}
+
 .item {
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--rail-item);
+  padding: 0 calc((var(--rail-item) - 18px) / 2);
   overflow: hidden;
   color: var(--color-text-muted);
   text-align: start;
@@ -125,43 +135,29 @@
   margin-inline-start: auto;
 }
 
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* Settings and Help share the sidebar items' look: no border, same radius, hover and selected fill. */
-.iconButton {
+/* A square with the items' look, whose icon sits in the same column as theirs. */
+.toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--rail-item);
+  height: var(--rail-item);
   padding: 0;
   color: var(--color-text-muted);
   background: none;
   border: 0;
   border-radius: var(--radius-control);
-  text-decoration: none;
-  box-shadow: none;
 }
 
-.iconButton:hover:where(:not(:disabled)) {
+.toggle:hover:where(:not(:disabled)) {
   color: var(--color-text);
   background: var(--color-surface-hover);
-}
-
-.iconButton[aria-current='page'],
-.iconButton[aria-expanded='true'] {
-  color: var(--color-text);
-  background: var(--color-surface-selected);
 }
 
 /* Pointer focus never adds an underline, ring or shadow. Keyboard :focus-visible retains
    the shared accessibility outline from tokens.css. */
 .item:focus:not(:focus-visible),
-.iconButton:focus:not(:focus-visible) {
+.toggle:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -177,25 +173,6 @@
 /* Tonal preview: tighter padding so the main panel gets the width. */
 :global([data-design='tonal']) .sidebar {
   padding: var(--space-1);
-}
-
-:global([data-design='tonal']) .item {
-  padding: var(--space-2);
-}
-
-/* Collapsed to icons: every item and the footer are one narrow column. */
-.itemCollapsed {
-  justify-content: center;
-  padding-inline: 0;
-}
-
-.sidebarCollapsed .group > span {
-  justify-content: center;
-}
-
-.footerCollapsed {
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 /* Trial: the sidebar as its own card, like the other panels. Turn it off with

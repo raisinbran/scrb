@@ -1,0 +1,56 @@
+/* Reading text: a comfortable line length and line height, and one gap between blocks. */
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 76ch;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.text :is(p, ul, ol, h4, h5) {
+  margin: 0;
+}
+
+.text :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-5);
+}
+
+.text li::marker {
+  color: var(--color-text-muted);
+}
+
+.text h4 {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.text h5 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.lead {
+  display: block;
+  font-weight: 600;
+}
+
+.text table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.text :is(th, td) {
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.text tr:last-child td {
+  border-bottom: 0;
+}

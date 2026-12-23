@@ -165,8 +165,8 @@ function SpeakerRename({ anchor, current, others, onSave, onCancel }: SpeakerRen
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <IconButton type="submit" label="Save" icon="save" disabled={saving} />
-        <IconButton label="Cancel" icon="close" onClick={onCancel} />
+        <IconButton tipPlacement="above" type="submit" label="Save" icon="save" disabled={saving} />
+        <IconButton tipPlacement="above" label="Cancel" icon="close" onClick={onCancel} />
         {error && <span role="alert">{error}</span>}
       </form>
     </AnchoredPopup>

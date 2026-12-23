@@ -53,5 +53,11 @@ export function Chip({
     </span>
   );
   const tip = CHIP_TIPS[text];
-  return tip ? <Tooltip label={tip}>{chip}</Tooltip> : chip;
+  return tip ? (
+    <Tooltip label={tip} placement="above">
+      {chip}
+    </Tooltip>
+  ) : (
+    chip
+  );
 }

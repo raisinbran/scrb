@@ -179,6 +179,7 @@ function Detail({
                   label={`${preview.playing === at ? 'Stop' : 'Play'} sample from ${clip.meetingTitle}`}
                   icon={preview.playing === at ? 'stop' : 'play'}
                   tip={preview.playing === at ? 'Stop' : 'Play'}
+                  tipPlacement="above"
                   onClick={() => void preview.play(at)}
                 />
               </li>
