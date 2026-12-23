@@ -1,6 +1,35 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusFallback } from './Screen.tsx';
 import styles from './SplitLayout.module.css';
+
+/** True while the panel has more to show than fits. */
+function useScrolls() {
+  const panel = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const element = panel.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const more = element.scrollHeight > element.clientHeight + 1;
+      // Dropping the tab stop would throw focus away from a panel that has it.
+      setScrolls(more || document.activeElement === element);
+    };
+    const sizes = new ResizeObserver(measure);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(element);
+      for (const child of element.children) sizes.observe(child);
+    };
+    const children = new MutationObserver(watch);
+    children.observe(element, { childList: true });
+    watch();
+    return () => {
+      sizes.disconnect();
+      children.disconnect();
+    };
+  }, []);
+  return { panel, scrolls };
+}
 
 /**
  * The one layout for screens with a list: a second column (title, optional pinned header, a
@@ -12,6 +41,7 @@ export function SplitLayout({
   titleAction,
   header,
   list,
+  contentLabel = `${title} details`,
   children,
 }: {
   title: string;
@@ -21,10 +51,13 @@ export function SplitLayout({
   header?: ReactNode;
   /** Scrolls on its own. */
   list: ReactNode;
+  /** Names the content panel for screen readers. */
+  contentLabel?: string;
   /** The content panel; it scrolls on its own too. */
   children: ReactNode;
 }) {
   const heading = useFocusFallback();
+  const { panel, scrolls } = useScrolls();
   return (
     <div className={styles.split} data-split>
       <div className={styles.column}>
@@ -37,7 +70,15 @@ export function SplitLayout({
         {header && <div className={styles.header}>{header}</div>}
         <div className={styles.listScroll}>{list}</div>
       </div>
-      <div className={styles.content} data-split-content>
+      {/* A tab stop only when it scrolls, so the keyboard can reach and scroll it. */}
+      <div
+        ref={panel}
+        className={styles.content}
+        data-split-content
+        role="region"
+        aria-label={contentLabel}
+        tabIndex={scrolls ? 0 : undefined}
+      >
         {children}
       </div>
     </div>

@@ -50,6 +50,7 @@ export function HelpScreen() {
   return (
     <SplitLayout
       title="Help"
+      contentLabel="Help chapters"
       titleAction={
         <input
           type="search"

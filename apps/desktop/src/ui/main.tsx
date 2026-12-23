@@ -11,7 +11,10 @@ import { createHybridBackend } from './lib/hybrid-backend.ts';
 import { MiniRecording } from './shell/MiniRecording.tsx';
 import { DevMenu, MockBackend } from './mocks/index.ts';
 import { ThemeProvider } from './theme/ThemeProvider.tsx';
+import { startScrollBars } from './lib/scroll-bars.ts';
 import './theme/tokens.css';
+
+startScrollBars();
 
 declare global {
   interface Window {

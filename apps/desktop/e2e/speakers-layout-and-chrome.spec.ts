@@ -257,15 +257,23 @@ test('places Live meters beside the source pickers and Settings Test mic above I
 test('the sidebar toggle and every icon stay in the same spot when toggled', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-sidebar-toggle-'));
   try {
+    // Whole numbers would hide a small shift, so the boxes are compared to a hundredth of a pixel.
     const spots = () =>
       page
         .getByRole('navigation', { name: 'Main' })
         .locator('button')
         .evaluateAll((buttons) =>
           buttons.map((button) => {
+            const box = button.getBoundingClientRect();
             const icon = button.querySelector('svg')!.getBoundingClientRect();
-            // Centres, because the Recordings disc turns while something is processing.
-            return [icon.x + icon.width / 2, icon.y + icon.height / 2].map(Math.round);
+            // The icon's centre, because the Recordings disc turns while something is processing.
+            return [
+              box.x,
+              box.y,
+              box.height,
+              icon.x + icon.width / 2,
+              icon.y + icon.height / 2,
+            ].map((value) => value.toFixed(2));
           }),
         );
     const open = await spots();
@@ -280,6 +288,53 @@ test('the sidebar toggle and every icon stay in the same spot when toggled', asy
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
     expect(await spots()).toEqual(open);
+  } finally {
+    await app.close();
+  }
+});
+
+test('scroll bars show only under the pointer or while a key scrolls, and move nothing', async () => {
+  const { app, page } = await openMockApp(testUserData('scrb-scroll-bars-'));
+  try {
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Help chapters' });
+    const thumb = () =>
+      panel.evaluate(
+        (element) => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor,
+      );
+    const hidden = 'rgba(0, 0, 0, 0)';
+    const top = () => panel.evaluate((element) => element.scrollTop);
+    const cardWidth = () =>
+      panel
+        .locator('section')
+        .first()
+        .evaluate((card) => card.getBoundingClientRect().width);
+
+    await page.mouse.move(640, 15);
+    await expect.poll(thumb).toBe(hidden);
+    const width = await cardWidth();
+    await panel.hover();
+    await expect.poll(thumb).not.toBe(hidden);
+    expect(await cardWidth()).toBe(width);
+    expect(
+      await panel.evaluate((element) => (element as HTMLElement).offsetWidth - element.clientWidth),
+    ).toBe(8);
+    await page.mouse.move(640, 15);
+    await expect.poll(thumb).toBe(hidden);
+
+    // Page Down right after choosing a chapter reads on, and shows the bar for a moment.
+    const chapter = page.getByRole('button', { name: '1. Before you start' });
+    await focusByTab(page, chapter);
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(0);
+    await expect(panel).toHaveAttribute('data-scroll-bar', '');
+    await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
+    await expect.poll(thumb).toBe(hidden);
+
+    await focusByTab(page, panel);
+    const before = await top();
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(before);
   } finally {
     await app.close();
   }
