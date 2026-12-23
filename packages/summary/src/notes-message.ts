@@ -88,6 +88,7 @@ function rulesOf(format: NotesFormat, items: AgendaItem[]): string[] {
     '- Below each one, write what was said about it as short notes, in the order it was said. Start a note with the initials of the person who said it. Put an answer or a reply one level below the note it answers.',
     EVERYTHING,
     '- If a new topic comes up while an item is discussed, add a line with its title one level below that item, and put its notes below that.',
+    '- Write what matters after the meeting. Put an agreement, a repeat or a yes into the note it answers, not on a line of its own. Leave out how the meeting itself was run.',
     `- Topics that fit no item go under ${label('open')}.`,
     `- Under ${label('actions')}, list every task someone took on, and below each task a line saying who does it and by when.`,
   ];

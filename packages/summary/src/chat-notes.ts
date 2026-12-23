@@ -182,7 +182,7 @@ function noteOf(
 ): Node['note'] | null {
   const [firstLine, lastLine] = cite!;
   if (firstLine < part.firstLine || lastLine > part.lastLine || lastLine < firstLine) return null;
-  if (text.length > MAX_NOTE_CHARS || words(text).length < MIN_NOTE_WORDS) return null;
+  if (text.length > MAX_NOTE_CHARS) return null;
   return {
     kind: 'note',
     level: 0,
@@ -200,22 +200,67 @@ const UNITS =
   );
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 
-/** Every number in the text, written as digits, so "twenty five" supports "25". */
+/** "12.50" and "12.5" are one number. */
+const sameNumber = (number: string) =>
+  number
+    .replace(/,/g, '')
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
+
+/**
+ * Every number in the text as digits: "two hundred and fifty" is 250, "twelve point five" 12.5 and "twelve
+ * fifty" also 12.50. The words of a longer number count on their own too.
+ */
 function numbersIn(text: string): Set<string> {
-  const out = new Set(
-    (text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((number) => number.replace(/,/g, '')),
-  );
+  const out = new Set((text.match(/\d+(?:[.,]\d+)*/g) ?? []).map(sameNumber));
+  let thousands = 0;
+  let rest = 0;
+  let open = false;
+  let previous: number | null = null;
+  const close = () => {
+    if (open) out.add(String(thousands + rest));
+    previous = open ? thousands + rest : null;
+    thousands = rest = 0;
+    open = false;
+  };
   const all = words(text.replace(/-/g, ' '));
   all.forEach((word, i) => {
     const unit = UNITS.indexOf(word);
-    if (unit >= 0) out.add(String(unit));
     const ten = TENS.indexOf(word);
-    if (ten < 0) return;
-    const next = UNITS.indexOf(all[i + 1] ?? '');
-    out.add(String((ten + 2) * 10 + (next > 0 && next < 10 ? next : 0)));
+    const value = ten >= 0 ? (ten + 2) * 10 : unit;
+    if (value >= 0) {
+      out.add(String(value));
+      const fits = value < 10 ? rest % 10 === 0 && rest % 100 !== 10 : rest % 100 === 0;
+      const joins = open && value > 0 && fits && (rest > 0 || thousands > 0);
+      if (!joins) close();
+      if (!joins && previous !== null && value >= 10) out.add(sameNumber(`${previous}.${value}`));
+      rest += value;
+      open = true;
+    } else if (word === 'hundred' && rest < 100) {
+      rest = (rest || 1) * 100;
+      open = true;
+    } else if (word === 'thousand' && thousands === 0) {
+      thousands = (rest || 1) * 1000;
+      rest = 0;
+      open = true;
+    } else if (word === 'point' && open) {
+      const digits = all.slice(i + 1).map((next) => UNITS.indexOf(next));
+      const end = digits.findIndex((digit) => digit < 0 || digit > 9);
+      const decimals = digits.slice(0, end < 0 ? undefined : end).join('');
+      if (decimals) out.add(sameNumber(`${thousands + rest}.${decimals}`));
+      close();
+    } else if (!(word === 'and' && open && rest % 100 === 0)) {
+      close();
+      previous = null;
+    }
   });
+  close();
   return out;
 }
+
+/** "T.V." and "T_V_" as "TV", the way a note writes it. */
+const joinInitials = (text: string) =>
+  text.replace(/(?<![\p{L}\d])(?:\p{L}[._]){2,}/gu, (short) => short.replace(/[._]/g, ''));
 
 /**
  * Numbers, plus names: capitalised words that do not start a sentence, and a speaker's name or initials
@@ -227,7 +272,7 @@ function missingFrom(
   cited: TranscriptLine[],
   people: Map<string, string>,
 ): string[] {
-  const source = cited.map((line) => `${line.speaker} ${line.text}`).join(' ');
+  const source = joinInitials(cited.map((line) => `${line.speaker} ${line.text}`).join(' '));
   const sourceWords = new Set(words(source));
   const sourceNumbers = numbersIn(source);
   const speakers = new Set(all.flatMap((line) => words(line.speaker)));
@@ -239,7 +284,7 @@ function missingFrom(
     return '.';
   });
   for (const number of plain.match(/\d+(?:[.,]\d+)*/g) ?? []) {
-    if (!sourceNumbers.has(number.replace(/,/g, ''))) missing.add(number);
+    if (!sourceNumbers.has(sameNumber(number))) missing.add(number);
   }
   for (const match of plain.matchAll(/\p{L}[\p{L}'’]*/gu)) {
     const name = match[0].replace(/['’]s$/, '');
@@ -247,7 +292,11 @@ function missingFrom(
     const parts = words(name);
     const starts = /(?:^|[.?!:;])[^\p{L}\d]*$/u.test(plain.slice(0, match.index));
     if (starts && !parts.every((part) => speakers.has(part))) continue;
-    if (!parts.every((part) => sourceWords.has(part) || sourceWords.has(`${part}s`)))
+    if (
+      !parts.every((part) =>
+        [part, `${part}s`, part.replace(/s$/, '')].some((form) => sourceWords.has(form)),
+      )
+    )
       missing.add(name);
   }
   return [...missing];
@@ -333,14 +382,18 @@ export function readNotesReplies(
         above = pathTo(items, row.agenda).map((i) => ({ mark: items[i]!.level, below: found[i]! }));
         continue;
       }
-      const note = row.lines && noteOf(row, transcript.lines, part, people);
+      while (above.length > 1 && above.at(-1)!.mark >= row.mark) above.pop();
+      // One word with lines after it is a title, not a note.
+      const cites = row.lines !== undefined && words(row.text).length >= MIN_NOTE_WORDS;
+      const note = cites ? noteOf(row, transcript.lines, part, people) : undefined;
       if (note === null || row.text === '') {
         skipped += 1;
+        // What is below a line that cannot be used belongs to the line above it, not to its neighbour.
+        above.push({ mark: row.mark, below: above.at(-1)?.below ?? loose });
         continue;
       }
       if (note) notes += 1;
       const node: Node = { text: row.text, below: [], ...(note && { note }) };
-      while (above.length > 1 && above.at(-1)!.mark >= row.mark) above.pop();
       if (row.mark === 0 && !note) {
         above = [{ mark: -1, below: loose }];
       }
