@@ -256,6 +256,51 @@ describe('readNotesReplies', () => {
     expect(linesOf(minutes, '1. Sign-up page [A1]').lines).toHaveLength(5);
   });
 
+  it('takes one cited word as a title, and keeps replies to an unusable note out of its neighbour', () => {
+    const result = linesOf(
+      topics,
+      '1. Launch',
+      '   • Video [L1-L2]',
+      '      o Ship without the video. [L2]',
+      '      o This cites a missing line. [L99]',
+      '         - Keep the beta small. [L4]',
+    );
+    expect(plain(result)).toEqual([
+      '0 Launch',
+      '1 Video',
+      '2 Ship without the video.',
+      '2 Keep the beta small.',
+    ]);
+    expect(result.skipped).toBe(1);
+  });
+
+  it.each([
+    ['two hundred and fifty channels', '250 channels'],
+    ['a hundred people came', '100 people came'],
+    ['it costs twelve point five now', 'it costs 12.50 now'],
+    ['it costs twelve fifty now', 'it costs 12.50 now'],
+    ['about ten thousand five hundred', 'about 10,500 in total'],
+    ['start at fourteen twenty five', 'starts at 14:25 sharp'],
+    ['the T.V. is on', 'the TV is on'],
+    ['channels one two three', 'channels 1, 2 and 3'],
+  ])('reads "%s" as supporting "%s"', (said, note) => {
+    const transcript = { lines: [{ startSec: 0, speaker: 'Ana Bell', text: said }] };
+    const layout = { format: 'topics', agenda: '' } as const;
+    const parts = buildNotesParts(transcript, layout);
+    const read = readNotesReplies(transcript, layout, parts, [`1. Topic\n   • ${note} [L1]`]);
+    expect(read.ok && read.lines[1]).toMatchObject({ kind: 'note', missing: [] });
+  });
+
+  it('does not read numbers together that were said apart', () => {
+    const transcript = {
+      lines: [{ startSec: 0, speaker: 'Ana Bell', text: 'Take twenty and then add five more.' }],
+    };
+    const layout = { format: 'topics', agenda: '' } as const;
+    const parts = buildNotesParts(transcript, layout);
+    const read = readNotesReplies(transcript, layout, parts, ['1. Topic\n   • Take 25 now. [L1]']);
+    expect(read.ok && read.lines[1]).toMatchObject({ missing: ['25'] });
+  });
+
   it('flags names, initials and numbers that the cited lines do not contain', () => {
     const missing = (note: string) => {
       const line = linesOf(topics, '1. Topic', `• ${note}`).lines[1]!;
