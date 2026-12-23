@@ -8,8 +8,8 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 - **Copying in parts gains little.** ChatGPT now turns any paste over 10,000 characters into an attached file. One of our parts is about 33,000 characters, so it becomes a file anyway.
 - **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
 - **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
-- **A 2-hour meeting at Medium in Codex gave usable minutes.** They held 31 of the 33 decisions people had noted, under the pasted agenda.
-- **Instant failed on 8 hours but worked on 1 hour.** Codex has no Instant. On a one-hour meeting it found all 8 hidden decisions in both of two tries.
+- **A 2-hour meeting at Medium gave usable minutes.** They held 31 of the 33 decisions people had noted, under the pasted agenda.
+- **Instant works for 1 hour and fails from 2 hours up.** On a one-hour meeting it found all 8 hidden decisions in both of two tries. At 2.2, 4.6 and 8.1 hours it gave no usable answer.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
 
@@ -130,7 +130,7 @@ Most of the real items were read against their cited lines by the author of this
 
 What this does not show:
 
-- Where Instant stops working is unknown (see the next section).
+- Where between 1 and 2.2 hours Instant stops working (see the next section).
 - How many real decisions were missed is not known.
 - Hidden decisions are on everyday topics that stand out in a technical meeting, so they are easier to find than real ones.
 - One meeting, one model, one plan.
@@ -139,12 +139,16 @@ What this does not show:
 
 Two files of joined AMI meetings, with no hidden decisions. The aim was to count real decisions that people had already noted in the corpus.
 
-| File                       | Length | Lines | Tokens | Decisions noted by people | Instant   |
-| -------------------------- | ------ | ----- | ------ | ------------------------- | --------- |
-| ES2008a to d               | 2.2 h  | 1,301 | 33,023 | 33                        | No answer |
-| The same plus TS3003a to d | 4.6 h  | 2,519 | 59,965 | 64                        | No answer |
+| File                       | Length | Lines | Tokens | Decisions noted by people | Instant               |
+| -------------------------- | ------ | ----- | ------ | ------------------------- | --------------------- |
+| ES2008a to d               | 2.2 h  | 1,301 | 33,023 | 33                        | No answer, two of two |
+| The same plus TS3003a to d | 4.6 h  | 2,519 | 59,965 | 64                        | No answer, one of one |
 
-Both tries were in Codex, and that is the likely cause. OpenAI's page on [agentic tools][agentic] says "Codex threads do not support Instant." So these two failures say nothing about how long a file Instant can read. The longest it is known to read to its end is still 1 hour.
+The second 2.2-hour try used a message that asks for fewer lines. It failed too, so a shorter reply does not fix it.
+
+The tries were in an ordinary ChatGPT chat. An earlier version of this page blamed Codex, after the owner first said the tries were there. The owner has corrected that: every test on this page ran in an ordinary chat.
+
+So Instant's limit for this task lies between 1 hour (15,253 tokens) and 2.2 hours (33,023 tokens). That is well under the 54K tokens published for an Instant conversation. The cause is not known.
 
 ## Codex and ChatGPT
 
@@ -154,9 +158,9 @@ The owner asked for this to be checked, because OpenAI changed the product in De
 - They share one usage allowance and mostly the same models and levels. Codex has no Instant.
 - New Codex chats on Business start with GPT-6.2 Sol at Medium.
 
-Whether the 1-hour and 8-hour tests above ran in Codex or in an ordinary chat was not recorded.
+No test on this page ran in Codex, so whether it handles these files is not known.
 
-## Result for 2 hours at Medium in Codex, 2026-12-23 (PT), run by the owner
+## Result for 2 hours at Medium, 2026-12-23 (PT), run by the owner
 
 The same 2.2-hour file and message, GPT-6.2 Sol. The message asks for minutes under a pasted agenda, in the layout the owner uses. One try, complete reply of 644 lines. Usage went from 58% to 53% of the 5-hour limit and from 68% to 67% of the weekly limit.
 
