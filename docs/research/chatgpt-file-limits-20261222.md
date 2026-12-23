@@ -29,6 +29,25 @@ A token is a piece of a word; ChatGPT's limits are counted in them.
 
 The conversation limits also have to hold the instructions and the reply, so the usable part is smaller.
 
+## ChatGPT as it works since 14 December 2026
+
+The first version of this page and its test used "Thinking mode", which is no longer how ChatGPT is set. The owner caught it. What the 14 December release note says, read as reported by [three][rn1] [separate][rn2] [copies][rn3] because OpenAI's own page could not be opened:
+
+- Chat and Work are one conversation. Select the model name in the message box to open a slider for the level.
+- ChatGPT can move from Instant to a higher level by itself, so a test must record the level shown.
+- At Medium or higher, ChatGPT can also use tools on files in the cloud. It might read a long file in steps that way. Whether it does for this task is not documented.
+- ChatGPT and Codex share one allowance. Text chats on Instant stay unlimited. Settings, then Usage, shows what is left.
+
+Business has Instant, Medium, High, Extra High and Pro, according to [one outside guide][levels]. The exact labels on the owner's screen are not confirmed.
+
+The owner believes the plan is Business at $20 a month. [Business pricing][biz] lists that as the Standard seat billed yearly. Standard seats have a 5-hour limit; Premium seats do not.
+
+Not confirmed:
+
+- The pricing page still says "Instant" and "Reasoning". This page assumes Medium and above are "Reasoning" (256K tokens).
+- Whether a chat with a file attached counts as an unlimited Instant "text chat".
+- How much of the allowance one 133,074-token file uses at Medium.
+
 ## What was measured
 
 Source: all 171 meetings in the public AMI corpus (98 hours, CC BY 4.0), written out in Scribe's `L12 Name: text` form with back-to-back turns of one speaker joined. Tokens were counted with OpenAI's `o200k_base` word pieces (`gpt-tokenizer`). Which counting ChatGPT's current models use is not confirmed, so read these as close estimates.
@@ -62,7 +81,9 @@ Planted decisions sit at line 85 and then about every 171 lines, with the last a
 | Found up to a point, then none            | The cut-off is near that point; Scribe should split there  |
 | Gaps spread throughout                    | The file was searched or skimmed; files need to be shorter |
 
-One run gives one answer. It does not show how good the notes are on real decisions.
+The test runs twice, each in a new chat with the same file and message: once at **Instant**, the unlimited level, and once at **Medium**, the lowest level with the larger window. The tester notes the level shown on each reply, in case ChatGPT switched, and the Usage figure before and after the Medium run.
+
+One run at each level gives one answer each. It does not show how good the notes are on real decisions.
 
 ## Recommendation
 
@@ -70,6 +91,10 @@ Replace the copies with one saved file plus one short message to paste. Let the 
 
 [biz]: https://openai.com/business/pricing/
 [price]: https://chatgpt.com/pricing/
+[levels]: https://www.ai-toolbox.co/chatgpt-models/chatgpt-reasoning-modes-instant-thinking-pro-2026
+[rn1]: https://latest.md/chatgpt/29969
+[rn2]: https://releasebot.io/updates/openai/chatgpt
+[rn3]: https://www.ai-club.cn/frontier-article/82405
 [ent]: https://help.openai.com/en/articles/10029836-optimizing-file-uploads-in-chatgpt-enterprise
 [faq]: https://help.openai.com/en/articles/8555545-file-uploads-faq
 [paste1]: https://clipboardai.app/blog/articles/chatgpt-paste-character-limit
