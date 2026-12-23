@@ -580,6 +580,30 @@ describe('MockBackend', () => {
     });
   });
 
+  it('takes pasted ChatGPT notes, refuses bad ones, and removes and deletes them', async () => {
+    const meetingId = LONG_MEETING_ID;
+    const { revision, parts } = await backend.call('getNotesPrompt', { meetingId });
+    expect(parts.length).toBeGreaterThan(1);
+    const reply = (first: number) =>
+      '```json\n' +
+      JSON.stringify({
+        claims: [{ kind: 'tentative', lines: `L${first}`, claim: 'The launch month is open.' }],
+      }) +
+      '\n```';
+    const replies = parts.map((part) => reply(part.firstLine));
+    expect(
+      await backend.call('addChatNotes', { meetingId, revision, replies: [replies[0]!, 'Sure!'] }),
+    ).toEqual({ ok: false, reason: 'unreadable', part: 2 });
+    expect(await backend.call('getChatNotes', { meetingId })).toBeNull();
+
+    const added = await backend.call('addChatNotes', { meetingId, revision, replies });
+    expect(added).toMatchObject({ ok: true, notes: { outdated: false, skipped: 0 } });
+    const left = await backend.call('removeChatNote', { meetingId, noteId: 'note-1' });
+    expect(left.items).toHaveLength(parts.length - 1);
+    await backend.call('deleteChatNotes', { meetingId });
+    expect(await backend.call('getChatNotes', { meetingId })).toBeNull();
+  });
+
   it('reports playback moving, keeps the position on pause and then stays still', async () => {
     const positions: number[] = [];
     backend.on('playbackPosition', ({ positionMs }) => positions.push(positionMs));

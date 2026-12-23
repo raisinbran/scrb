@@ -403,6 +403,11 @@ describe('createHybridBackend', () => {
         ['retryFinalPass', { meetingId: REAL_ID }],
         ['generateSummary', { meetingId: REAL_ID, length: 'brief' }],
         ['updateSummaryItem', { meetingId: REAL_ID, update: {} }],
+        ['getNotesPrompt', { meetingId: REAL_ID }],
+        ['addChatNotes', { meetingId: REAL_ID, revision: 0, replies: [] }],
+        ['getChatNotes', { meetingId: REAL_ID }],
+        ['removeChatNote', { meetingId: REAL_ID, noteId: 'note-1' }],
+        ['deleteChatNotes', { meetingId: REAL_ID }],
         ['openMeetingFolder', { meetingId: REAL_ID, folder: 'meeting' }],
         ['exportMeeting', { meetingId: REAL_ID }],
       ] as const;

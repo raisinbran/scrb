@@ -8,6 +8,9 @@
  */
 
 import type {
+  AddChatNotesResult,
+  ChatNotes,
+  NotesPrompt,
   ActiveImport,
   AppInfo,
   PauseSpansChanged,
@@ -222,6 +225,21 @@ export interface BackendCalls {
     request: { meetingId: MeetingId; update: SummaryItemUpdate };
     response: MeetingSummaryDoc;
   };
+
+  // Meeting notes by copy and paste
+  /** @addition The text to paste into ChatGPT. `conflict` while the final transcript is not ready or has no text. */
+  getNotesPrompt: { request: { meetingId: MeetingId }; response: NotesPrompt };
+  /** @addition Reads one pasted reply per part, in order, and replaces the meeting's notes. */
+  addChatNotes: {
+    request: { meetingId: MeetingId; revision: number; replies: string[] };
+    response: AddChatNotesResult;
+  };
+  /** @addition */
+  getChatNotes: { request: { meetingId: MeetingId }; response: ChatNotes | null };
+  /** @addition */
+  removeChatNote: { request: { meetingId: MeetingId; noteId: string }; response: ChatNotes };
+  /** @addition Deleting notes that do not exist does nothing. */
+  deleteChatNotes: { request: { meetingId: MeetingId }; response: void };
 
   // Library
   listMeetings: { request: { filter?: MeetingFilter }; response: MeetingListItem[] };
@@ -449,6 +467,11 @@ const CALL_TABLE: Record<CallName, true> = {
   generateSummary: true,
   cancelSummary: true,
   updateSummaryItem: true,
+  getNotesPrompt: true,
+  addChatNotes: true,
+  getChatNotes: true,
+  removeChatNote: true,
+  deleteChatNotes: true,
   listMeetings: true,
   getMeeting: true,
   retryFinalPass: true,

@@ -341,4 +341,13 @@ describe('isValidRequest', () => {
     for (const rate of [0.25, 1, 2]) expect(request(rate)).toBe(true);
     for (const rate of [0.24, 2.01, Number.NaN, Infinity]) expect(request(rate)).toBe(false);
   });
+
+  it('caps the size and number of pasted ChatGPT replies', () => {
+    const request = (replies: unknown) =>
+      isValidRequest('addChatNotes', { meetingId: 'one', revision: 3, replies });
+    expect(request(['{"claims":[]}', ''])).toBe(true);
+    expect(request(['x'.repeat(100_001)])).toBe(false);
+    expect(request(Array(101).fill(''))).toBe(false);
+    expect(request('text')).toBe(false);
+  });
 });

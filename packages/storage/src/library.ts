@@ -45,6 +45,7 @@ import {
   type MeetingSource,
   type MeetingStatus,
 } from './formats/meeting.ts';
+import { CHAT_NOTES_FORMAT, type ChatNotesFile } from './formats/chat-notes.ts';
 import { mergeRegeneratedSummary, SUMMARY_FORMAT, type SummaryFile } from './formats/summary.ts';
 import {
   emptyTranscript,
@@ -1815,6 +1816,45 @@ export class Library {
       await saveDocument(file, next, loaded?.fileVersion ?? null);
       return next;
     });
+  }
+
+  async readChatNotes(meetingId: string): Promise<ChatNotesFile | null> {
+    const loaded = await loadDocument(CHAT_NOTES_FORMAT, this.meetingPaths(meetingId).chatNotes);
+    return loaded?.doc ?? null;
+  }
+
+  /** Replaces the meeting's notes, unless the transcript has moved on from the revision they cite. */
+  saveChatNotes(
+    meetingId: string,
+    notes: Omit<ChatNotesFile, 'schemaVersion' | 'meetingId'>,
+  ): Promise<ChatNotesFile> {
+    return this.withLock(meetingId, async () => {
+      const { revision } = await this.readTranscript(meetingId);
+      if (revision !== notes.transcriptRevision) {
+        throw new StaleRevisionError(notes.transcriptRevision, revision);
+      }
+      const doc: ChatNotesFile = { ...notes, schemaVersion: 1, meetingId };
+      await saveDocument(this.meetingPaths(meetingId).chatNotes, doc, null);
+      return doc;
+    });
+  }
+
+  /** Null when the meeting has no such note. */
+  removeChatNote(meetingId: string, noteId: string): Promise<ChatNotesFile | null> {
+    return this.withLock(meetingId, async () => {
+      const file = this.meetingPaths(meetingId).chatNotes;
+      const loaded = await loadDocument(CHAT_NOTES_FORMAT, file);
+      if (!loaded?.doc.items.some((item) => item.id === noteId)) return null;
+      const next = { ...loaded.doc, items: loaded.doc.items.filter((item) => item.id !== noteId) };
+      await saveDocument(file, next, loaded.fileVersion);
+      return next;
+    });
+  }
+
+  deleteChatNotes(meetingId: string): Promise<void> {
+    return this.withLock(meetingId, () =>
+      fs.rm(this.meetingPaths(meetingId).chatNotes, { force: true }),
+    );
   }
 
   /** Title and date come from the index; transcript text comes from reading each file. */

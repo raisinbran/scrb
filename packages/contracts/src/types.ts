@@ -533,6 +533,52 @@ export interface SummaryProgress {
   message?: string;
 }
 
+// Meeting notes by copy and paste
+
+/** One text the user pastes into their own ChatGPT. Line numbers start at 1 and run through the whole meeting. */
+export interface NotesPromptPart {
+  part: number;
+  total: number;
+  firstLine: number;
+  lastLine: number;
+  text: string;
+}
+
+export interface NotesPrompt {
+  meetingId: MeetingId;
+  /** The transcript revision the parts were made from; `addChatNotes` sends it back. */
+  revision: number;
+  parts: NotesPromptPart[];
+}
+
+export type ChatNoteKind = 'decision' | 'action' | 'open';
+
+export interface ChatNote {
+  id: string;
+  kind: ChatNoteKind;
+  text: string;
+  sourceMs: number;
+  /** Names and numbers in `text` that the cited lines do not contain. Empty does not mean the note is right. */
+  missing: string[];
+}
+
+/** An unchecked draft: nothing here shows that the transcript supports a note. */
+export interface ChatNotes {
+  meetingId: MeetingId;
+  addedAt: string;
+  /** The transcript changed after the notes were added. */
+  outdated: boolean;
+  /** Rows of the pasted replies that could not be used. */
+  skipped: number;
+  items: ChatNote[];
+}
+
+/** On failure nothing is saved and earlier notes are kept. */
+export type AddChatNotesResult =
+  | { ok: true; notes: ChatNotes }
+  | { ok: false; reason: 'unreadable' | 'nothingUsable'; part: number }
+  | { ok: false; reason: 'transcriptChanged' };
+
 // Library
 
 export interface MeetingFilter {
