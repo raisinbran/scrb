@@ -48,12 +48,9 @@ const IDLE: RecordingState = {
   privacyBannerRequired: false,
 };
 
-const trackMissingMessage = (track: Track): string =>
-  track === 'microphone'
-    ? 'No microphone audio is being captured.'
-    : 'No meeting audio is being captured.';
-const streamDeadMessage = (track: Track): string =>
-  `${track === 'microphone' ? 'Microphone' : 'Meeting'} audio stopped. Reconnecting.`;
+// The Live screen matches these texts, and the switch text below, to show a short note, not a banner.
+const trackMissingMessage = (track: Track): string => `The ${track} track is not recording.`;
+const streamDeadMessage = (track: Track): string => `The ${track} track stopped. Reconnecting.`;
 
 function recoveryDecoder(helper: string): DecodeRecoveryChunk | null {
   const ffmpeg = join(dirname(helper), process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
@@ -661,7 +658,7 @@ export class RecordingController {
         {
           kind: 'deviceChanged',
           track: micChanged ? 'microphone' : 'meeting',
-          message: `Switched the ${what}. Up to a second of audio may be missing.`,
+          message: `Switched the ${what}. About a second of audio may be missing.`,
         },
         this.health?.level ?? 'ok',
       );
