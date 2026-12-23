@@ -20,11 +20,14 @@ const MODIFIER_KEYS = new Set(['Alt', 'AltGraph', 'Control', 'Meta', 'Shift']);
 
 let hoverPaused = false;
 let restingAt: { x: number; y: number } | null = null;
-let movedByKey = false;
+/** A navigation key is down and has not moved focus yet. It counts for one focus move only. */
+let keyPending = false;
+/** The focused control got its focus from a navigation key. */
+let focusedByKey = false;
 
 function publish() {
   document.documentElement.toggleAttribute('data-tip-hover-paused', hoverPaused);
-  document.documentElement.toggleAttribute('data-tip-keys', movedByKey);
+  document.documentElement.toggleAttribute('data-tip-keys', focusedByKey);
 }
 
 function onPointer(event: PointerEvent) {
@@ -43,7 +46,8 @@ window.addEventListener('pointermove', onPointer, true);
 window.addEventListener(
   'pointerdown',
   () => {
-    movedByKey = false;
+    keyPending = false;
+    focusedByKey = false;
     publish();
   },
   true,
@@ -52,8 +56,24 @@ window.addEventListener(
   'keydown',
   (event) => {
     if (MODIFIER_KEYS.has(event.key)) return;
-    movedByKey = NAVIGATION_KEYS.has(event.key);
+    keyPending = NAVIGATION_KEYS.has(event.key);
+    if (!keyPending) focusedByKey = false;
     publish();
+  },
+  true,
+);
+// Not capturing: a tooltip reads the pending key in its own focus handler, then this uses it up,
+// whether or not the control that took the focus has a tooltip.
+window.addEventListener('focusin', () => {
+  focusedByKey = keyPending;
+  keyPending = false;
+  publish();
+});
+// A key that moved no focus, such as an arrow that scrolled, must not count for a later move.
+window.addEventListener(
+  'keyup',
+  (event) => {
+    if (NAVIGATION_KEYS.has(event.key)) keyPending = false;
   },
   true,
 );
@@ -61,7 +81,8 @@ window.addEventListener(
 window.addEventListener('blur', () => {
   hoverPaused = true;
   restingAt = null;
-  movedByKey = false;
+  keyPending = false;
+  focusedByKey = false;
   publish();
 });
 window.addEventListener('focus', () => {
@@ -72,4 +93,4 @@ window.addEventListener('focus', () => {
 export const hoverIsIntended = () => !hoverPaused;
 
 /** True only when a navigation key, not a click, a script or the window returning, moved focus. */
-export const focusIsIntended = () => movedByKey;
+export const focusIsIntended = () => keyPending;

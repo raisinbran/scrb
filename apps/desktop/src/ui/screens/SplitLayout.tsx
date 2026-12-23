@@ -11,7 +11,8 @@ function useScrolls() {
     if (!element || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const more = element.scrollHeight > element.clientHeight + 1;
-      // Dropping the tab stop would throw focus away from a panel that has it.
+      // Dropping the tab stop would throw focus away from a panel that has it, so that waits for
+      // the blur below.
       setScrolls(more || document.activeElement === element);
     };
     const sizes = new ResizeObserver(measure);
@@ -23,7 +24,9 @@ function useScrolls() {
     const children = new MutationObserver(watch);
     children.observe(element, { childList: true });
     watch();
+    element.addEventListener('blur', measure);
     return () => {
+      element.removeEventListener('blur', measure);
       sizes.disconnect();
       children.disconnect();
     };

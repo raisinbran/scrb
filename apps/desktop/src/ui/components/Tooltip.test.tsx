@@ -214,6 +214,35 @@ describe('Tooltip', () => {
     expect(tip().dataset.open).toBeUndefined();
   });
 
+  it('counts a navigation key for one focus move only, wherever that focus went', () => {
+    render(
+      <>
+        <button type="button">plain</button>
+        <Tooltip label="Delete">
+          <button type="button">x</button>
+        </Tooltip>
+      </>,
+    );
+    const button = screen.getByText('x');
+    tabTo(button);
+    expect(tip().dataset.open).toBe('true');
+    fireEvent.blur(button);
+    fireEvent.focus(button);
+    expect(tip().dataset.open).toBeUndefined();
+
+    tabTo(screen.getByText('plain'));
+    fireEvent.focus(button);
+    expect(tip().dataset.open).toBeUndefined();
+  });
+
+  it('forgets a navigation key that moved no focus once it is released', () => {
+    const button = setup();
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    fireEvent.keyUp(window, { key: 'ArrowDown' });
+    fireEvent.focus(button);
+    expect(tip().dataset.open).toBeUndefined();
+  });
+
   it('does not open a closed tooltip when the window resizes', () => {
     const button = setup();
     fireEvent(window, new Event('resize'));
