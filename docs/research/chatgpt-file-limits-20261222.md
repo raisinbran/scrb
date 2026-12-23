@@ -8,7 +8,7 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 - **Copying in parts gains little.** ChatGPT now turns any paste over 10,000 characters into an attached file. One of our parts is about 33,000 characters, so it becomes a file anyway.
 - **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
 - **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
-- **At Instant it did not work.** ChatGPT gave no list and said it had not finished reading.
+- **Instant failed on 8 hours but worked on 1 hour.** On a one-hour meeting it found all 8 hidden decisions in both of two tries.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
 
@@ -87,7 +87,7 @@ The test runs twice, each in a new chat with the same file and message: once wit
 
 One run at each level gives one answer each. It does not show how good the notes are on real decisions.
 
-## Result, 2026-12-22 (PT), run by the owner
+## Result for 8 hours, 2026-12-22 (PT), run by the owner
 
 Business plan, GPT-6.2 Sol, the 8.1-hour file and the message described above.
 
@@ -107,14 +107,40 @@ What this does not show:
 
 - One success and one failure is too few to give a failure rate, and the cause of the failure is unknown.
 - The hidden decisions share one wording, so they are easier to find than real ones. How many real decisions were missed is not known.
-- Instant was only tried on 8 hours. A one-hour meeting is about 15,000 tokens, inside its 54K window, and was not tried.
 - Other plans, models and levels were not tried.
+
+## Result for 1 hour, 2026-12-23 (PT), run by the owner
+
+One real AMI meeting (IN1014, 61 minutes) with 8 new hidden decisions, each worded differently, the last one three lines from the end. The file is 452 lines and 15,253 tokens. The message was the one Scribe would give people, so it also asked for action items and open points. Business plan, GPT-6.2 Sol at Instant, two new chats.
+
+| Try | Hidden decisions found | Items listed | Decisions / actions / open |
+| --- | ---------------------- | ------------ | -------------------------- |
+| 1   | 8 of 8                 | 42           | 16 / 11 / 15               |
+| 2   | 8 of 8                 | 38           | 17 / 10 / 11               |
+
+Usage went from 59% to 58% of the 5-hour limit over both tries, with no weekly change. OpenAI says Instant text chats do not use the allowance. One point could be the attached file, rounding or other use; this test cannot tell which.
+
+Most of the real items were read against their cited lines by the author of this page (not an independent check):
+
+- **No invented item was found.**
+- **Settled or open is less reliable.** The two tries disagreed on it twice. An early version without full synchronisation is "agreed" in one and "a possible interim solution" in the other. So is reviewing the staffing later.
+- **Some decisions are not worth listing.** Of the 8 real ones in try 1, 4 are about running the meeting or naming things, such as using the whiteboard.
+- **The two lists mostly match.** Each has a few points the other lacks, so one run is not a complete record.
+
+What this does not show:
+
+- Nothing between 1 and 8 hours was tried at Instant, so where it stops working is unknown.
+- How many real decisions were missed is not known.
+- Hidden decisions are on everyday topics that stand out in a technical meeting, so they are easier to find than real ones.
+- One meeting, one model, one plan.
 
 ## Recommendation
 
 1. Replace the copies with one saved file plus one short message to paste.
-2. Tell the user to choose Medium or higher, and to try again if ChatGPT stops without an answer.
-3. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
+2. Suggest Instant for meetings up to about an hour, the longest length it passed, and Medium or higher above that.
+3. Tell the user to try again if ChatGPT stops without an answer.
+4. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
+5. Keep the "Unchecked draft" label and the Remove button. The results above show why both are needed.
 
 [biz]: https://openai.com/business/pricing/
 [price]: https://chatgpt.com/pricing/
