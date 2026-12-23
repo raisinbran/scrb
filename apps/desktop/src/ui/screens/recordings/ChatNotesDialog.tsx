@@ -1,17 +1,33 @@
-import { useCallback, useState } from 'react';
-import type { Backend, ChatNotes, NotesPrompt } from '@scrb/contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  Backend,
+  ChatNotes,
+  NotesLayout,
+  NotesPrompt,
+  NotesPromptPart,
+} from '@scrb/contracts';
 import { Button } from '../../components/Button.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { DataView } from '../Screen.tsx';
-import { isReadableReply } from './chat-notes.ts';
+import { isReadableReply, NOTES_FORMATS } from './chat-notes.ts';
 import { writeClipboardText } from './clipboard.ts';
 import { Modal } from './Modal.tsx';
 import styles from './recordings.module.css';
 
 const UNREADABLE =
   "Scribe couldn't read this reply. Copy the whole code block from ChatGPT and paste it again.";
+/** Stands in for the first part while no format is picked, so the steps show greyed. */
+const NO_PART: NotesPromptPart = {
+  part: 1,
+  total: 1,
+  firstLine: 1,
+  lastLine: 1,
+  level: 'instant',
+  message: '',
+};
+const TYPING_MS = 400;
 const NOTHING_USABLE =
   "Nothing in this reply matches this part of the transcript. Check that it is ChatGPT's reply to this part.";
 
@@ -42,9 +58,9 @@ export function ChatNotesDialog({ meetingId, onAdded, onClose }: DialogProps) {
       )}
       <DataView state={state}>
         {(prompt) => (
-          <Parts
+          <Steps
             key={prompt.revision}
-            prompt={prompt}
+            initial={prompt}
             onAdded={onAdded}
             onClose={onClose}
             onChanged={() => {
@@ -63,27 +79,31 @@ export function ChatNotesDialog({ meetingId, onAdded, onClose }: DialogProps) {
   );
 }
 
-function Parts({
-  prompt,
+function Steps({
+  initial,
   onAdded,
   onClose,
   onChanged,
 }: {
-  prompt: NotesPrompt;
+  initial: NotesPrompt;
   onAdded(notes: ChatNotes): void;
   onClose(): void;
   onChanged(): void;
 }) {
   const backend = useBackend();
-  const { meetingId, revision, parts } = prompt;
-  const [replies, setReplies] = useState(() => parts.map(() => ''));
+  const { meetingId, revision } = initial;
+  const [prompt, setPrompt] = useState(initial);
+  const [layout, setLayout] = useState(initial.layout);
+  const parts = layout && prompt.parts.length > 0 ? prompt.parts : [NO_PART];
+  const [replies, setReplies] = useState<string[]>([]);
   const [files, setFiles] = useState<Record<number, string>>({});
   const [copied, setCopied] = useState<number[]>([]);
   /** The part whose rows the backend could not use, until its reply changes. */
   const [refused, setRefused] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const ready = replies.every(isReadableReply);
+  const minutes = layout?.format === 'minutes';
+  const ready = layout !== null && parts.every((_, i) => isReadableReply(replies[i] ?? ''));
   /** The one step to do next, so the dialog has a single primary button. */
   const next = parts
     .flatMap(({ part }) => [
@@ -92,12 +112,37 @@ function Parts({
     ])
     .find(({ done }) => !done);
   const variant = (part: number, step: string) =>
-    !ready && next?.part === part && next.step === step ? 'primary' : 'secondary';
+    layout && !ready && next?.part === part && next.step === step ? 'primary' : 'secondary';
+
+  /** The layout the backend has. Null while the first one is not saved yet. */
+  const saved = useRef({ layout: initial.layout, prompt: initial });
+  /** Hands the shown layout to the backend, if it has another one, and returns the message for it. */
+  const keepLayout = useCallback(async (): Promise<NotesPrompt | null> => {
+    if (!layout || layout === saved.current.layout) return saved.current.prompt;
+    const next = await backend.call('setNotesLayout', { meetingId, layout });
+    if (next.revision !== revision) {
+      onChanged();
+      return null;
+    }
+    saved.current = { layout, prompt: next };
+    setPrompt(next);
+    setCopied([]);
+    return next;
+  }, [backend, layout, meetingId, onChanged, revision]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      keepLayout().catch(() => setError('The format could not be saved.'));
+    }, TYPING_MS);
+    return () => window.clearTimeout(timer);
+  }, [keepLayout]);
+  const change = (next: Partial<NotesLayout>) =>
+    setLayout((before) => ({ format: 'minutes', agenda: '', ...before, ...next }));
 
   const save = async (part: number) => {
     setError(null);
     setSaving(true);
     try {
+      if (!(await keepLayout())) return;
       const result = await backend.call('saveNotesFile', { meetingId, revision, part });
       if (result.ok) setFiles((before) => ({ ...before, [part]: result.fileName }));
       else onChanged();
@@ -108,10 +153,12 @@ function Parts({
     }
   };
 
-  const copy = async (part: number, text: string) => {
+  const copy = async (part: number) => {
     setError(null);
     try {
-      await writeClipboardText(text);
+      const message = (await keepLayout())?.parts[part - 1]?.message;
+      if (message === undefined) return;
+      await writeClipboardText(message);
       setCopied((before) => [...before, part]);
     } catch {
       setError('The message could not be copied. Open "See the message" to copy it by hand.');
@@ -122,7 +169,12 @@ function Parts({
     setSaving(true);
     setError(null);
     try {
-      const result = await backend.call('addChatNotes', { meetingId, revision, replies });
+      if (!(await keepLayout())) return;
+      const result = await backend.call('addChatNotes', {
+        meetingId,
+        revision,
+        replies: parts.map((_, i) => replies[i] ?? ''),
+      });
       if (result.ok) onAdded(result.notes);
       else if (result.reason === 'transcriptChanged') onChanged();
       else setRefused(result.part);
@@ -135,8 +187,43 @@ function Parts({
 
   return (
     <>
-      {parts.map(({ part, total, firstLine, lastLine, level, message }, index) => {
-        const reply = replies[index]!;
+      <fieldset className={styles.fieldset}>
+        <legend className={styles.legend}>Notes format</legend>
+        {NOTES_FORMATS.map(({ value, label, hint }) => (
+          <label key={value} className={`${styles.check} ${styles.notesFormat}`}>
+            <input
+              type="radio"
+              name="notes-format"
+              checked={layout?.format === value}
+              onChange={() => change({ format: value })}
+            />
+            <span>
+              {label}
+              <span className={styles.notesHint}>{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <label className={styles.notesPart}>
+        <span className={styles.notesLabel}>Agenda</span>
+        <Tooltip label={minutes ? '' : 'Unused: only Agenda minutes follow an agenda.'}>
+          <textarea
+            className={styles.input}
+            rows={4}
+            maxLength={20_000}
+            disabled={!minutes}
+            placeholder="Paste the agenda you sent before the meeting"
+            value={layout?.agenda ?? ''}
+            onChange={(event) => change({ agenda: event.target.value })}
+          />
+        </Tooltip>
+        <span className={styles.notesHint}>
+          The notes keep its wording and order. Scribe adds Action Items and Open Discussion at the
+          end if they are missing. The notes use initials, so name the speakers first.
+        </span>
+      </label>
+      {parts.map(({ part, total, firstLine, lastLine, level }, index) => {
+        const reply = replies[index] ?? '';
         const unreadable = reply.trim() !== '' && !isReadableReply(reply);
         const problem = unreadable ? UNREADABLE : refused === part ? NOTHING_USABLE : null;
         const of = total > 1 ? ` to part ${part}` : '';
@@ -150,7 +237,7 @@ function Parts({
             <div className={styles.inlineActions}>
               <Button
                 variant={variant(part, 'save')}
-                disabled={saving}
+                disabled={saving || !layout}
                 onClick={() => void save(part)}
               >
                 {total > 1 ? `Save file ${part}` : 'Save transcript file'}
@@ -164,7 +251,11 @@ function Parts({
               </span>
             </div>
             <div className={styles.inlineActions}>
-              <Button variant={variant(part, 'copy')} onClick={() => void copy(part, message)}>
+              <Button
+                variant={variant(part, 'copy')}
+                disabled={!layout}
+                onClick={() => void copy(part)}
+              >
                 {total > 1 ? `Copy message ${part}` : 'Copy message'}
               </Button>
               <span className={styles.muted} role="status">
@@ -179,12 +270,15 @@ function Parts({
             <textarea
               className={styles.input}
               rows={3}
+              disabled={!layout}
               aria-label={`ChatGPT's reply${of}`}
               aria-invalid={problem !== null}
               placeholder={`Paste ChatGPT's reply${of} here`}
               value={reply}
               onChange={(event) => {
-                setReplies(replies.with(index, event.target.value));
+                setReplies(
+                  parts.map((_, i) => (i === index ? event.target.value : (replies[i] ?? ''))),
+                );
                 if (refused === part) setRefused(null);
               }}
             />
@@ -213,9 +307,11 @@ function Parts({
           label={
             ready
               ? ''
-              : parts.length > 1
-                ? 'Waiting: paste a readable reply for every part.'
-                : 'Waiting: paste a readable reply.'
+              : !layout
+                ? 'Waiting: pick a notes format first.'
+                : parts.length > 1
+                  ? 'Waiting: paste a readable reply for every part.'
+                  : 'Waiting: paste a readable reply.'
           }
         >
           {/* A greyed primary button keeps the accent fill and looks pressable. */}

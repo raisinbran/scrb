@@ -1,27 +1,38 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Backend, ChatNote, ChatNotes } from '@scrb/contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Backend, ChatNotes, ChatNotesLine, NotesDetails } from '@scrb/contracts';
 import { Button } from '../../components/Button.tsx';
 import { ActionDialog } from '../../components/Dialog.tsx';
+import { DismissButton } from '../../components/DismissButton.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { useAction } from '../../lib/use-action.ts';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { DataView } from '../Screen.tsx';
-import { NOTE_GROUPS, formatNotesForCopy, missingText } from './chat-notes.ts';
+import {
+  distributionOf,
+  marksOf,
+  missingText,
+  notesAsHtml,
+  notesAsText,
+  splitLabel,
+  type NotesHeading,
+} from './chat-notes.ts';
 import { ChatNotesDialog } from './ChatNotesDialog.tsx';
 import { writeClipboardText } from './clipboard.ts';
+import { NotesHeader } from './NotesHeader.tsx';
 import { TimeLink } from './TimeLink.tsx';
 import styles from './recordings.module.css';
 
 interface SectionProps {
   meetingId: string;
+  heading: NotesHeading;
   /** The final transcript is still being made, so there is nothing settled to copy. */
   unfinished: boolean;
   onPlay(ms: number): void;
 }
 
 /** Meeting notes the user carries to and from their own ChatGPT. */
-export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps) {
+export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: SectionProps) {
   const backend = useBackend();
   const load = useCallback(
     (client: Backend) => client.call('getChatNotes', { meetingId }),
@@ -29,6 +40,8 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
   );
   const { state, reload } = useBackendData(load);
   const [dialog, setDialog] = useState<'prepare' | 'delete' | null>(null);
+  /** Details typed since the notes were loaded. */
+  const typed = useRef<NotesDetails | null>(null);
   const [copied, setCopied] = useState(false);
   const { busy, error, run } = useAction();
 
@@ -57,9 +70,9 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
       </Button>
     </Tooltip>
   );
-  const remove = (note: ChatNote) =>
+  const remove = (noteId: string) =>
     void run(async () => {
-      await backend.call('removeChatNote', { meetingId, noteId: note.id });
+      await backend.call('removeChatNote', { meetingId, noteId });
       reload();
     });
 
@@ -82,10 +95,14 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
               {notes && (
                 <>
                   <Button
-                    disabled={notes.items.length === 0}
+                    disabled={notes.lines.length === 0}
                     onClick={() =>
                       void run(async () => {
-                        await writeClipboardText(formatNotesForCopy(notes)).catch(() => {
+                        const shown = { ...notes, details: typed.current ?? notes.details };
+                        await writeClipboardText(
+                          notesAsText(heading, shown),
+                          notesAsHtml(heading, shown),
+                        ).catch(() => {
                           throw new Error('The notes could not be copied.');
                         });
                         setCopied(true);
@@ -102,7 +119,16 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
               )}
             </div>
             {notes ? (
-              <Notes notes={notes} busy={busy} onRemove={remove} onPlay={onPlay} />
+              <Notes
+                key={notes.addedAt}
+                meetingId={meetingId}
+                heading={heading}
+                notes={notes}
+                busy={busy}
+                onTyped={(details) => (typed.current = details)}
+                onRemove={remove}
+                onPlay={onPlay}
+              />
             ) : (
               <>
                 <p className={styles.muted}>
@@ -125,6 +151,7 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
           meetingId={meetingId}
           onClose={() => setDialog(null)}
           onAdded={() => {
+            typed.current = null;
             setDialog(null);
             reload();
           }}
@@ -143,8 +170,8 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
           }}
         >
           <p>
-            This removes the notes from ChatGPT from this meeting. The recording, the transcript and
-            the summary stay.
+            This removes the notes from ChatGPT and the details you typed above them. The agenda,
+            the recording, the transcript and the summary stay.
           </p>
         </ActionDialog>
       )}
@@ -152,65 +179,100 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
   );
 }
 
-function Notes({
-  notes,
-  busy,
-  onRemove,
-  onPlay,
-}: {
+interface NotesProps {
+  meetingId: string;
+  heading: NotesHeading;
   notes: ChatNotes;
   busy: boolean;
-  onRemove(note: ChatNote): void;
+  onTyped(details: NotesDetails): void;
+  onRemove(id: string): void;
   onPlay(ms: number): void;
-}) {
-  const { items, skipped } = notes;
+}
+
+function Notes({ meetingId, heading, notes, busy, onTyped, onRemove, onPlay }: NotesProps) {
+  const backend = useBackend();
+  const { skipped, format } = notes;
+  const [details, setDetails] = useState(notes.details);
+  const [failed, setFailed] = useState(false);
+  const save = (next: NotesDetails) => {
+    setDetails(next);
+    onTyped(next);
+    backend.call('updateNotesDetails', { meetingId, details: next }).then(
+      () => setFailed(false),
+      () => setFailed(true),
+    );
+  };
+  const minutes = format === 'minutes';
   return (
     <>
       <p className={styles.muted}>
-        ChatGPT can be wrong or miss things. Check each item against the recording.
+        ChatGPT can be wrong or miss things. Check each line against the recording.
         {skipped > 0 &&
-          ` Scribe left out ${skipped} ${skipped === 1 ? 'item' : 'items'} it couldn't match to the transcript.`}
+          ` Scribe left out ${skipped} ${skipped === 1 ? 'line' : 'lines'} it couldn't match to the transcript.`}
       </p>
-      {NOTE_GROUPS.map(([kind, title]) => {
-        const group = items.filter((item) => item.kind === kind);
+      {minutes && <NotesHeader heading={heading} details={details} onChange={save} />}
+      {failed && (
+        <p role="alert" className={styles.notesError}>
+          Your last change to these details could not be saved.
+        </p>
+      )}
+      {minutes && <h4 className={styles.narrativeHeading}>Discussion Summary:</h4>}
+      <Outline notes={notes} busy={busy} onRemove={onRemove} onPlay={onPlay} />
+      {minutes && (
+        <p className={styles.notesText}>
+          <strong>Distribution:</strong> {distributionOf(details.attendees)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Outline({
+  notes: { lines, format },
+  busy,
+  onRemove,
+  onPlay,
+}: Pick<NotesProps, 'notes' | 'busy' | 'onRemove' | 'onPlay'>) {
+  const marks = marksOf(lines, format);
+  const text = (line: ChatNotesLine) => {
+    const [label, rest] = splitLabel(line.text, format);
+    return label ? (
+      <>
+        <strong>{label}</strong> {rest}
+      </>
+    ) : (
+      rest
+    );
+  };
+  return (
+    <ul className={styles.outline} aria-label="Meeting notes">
+      {lines.map((line, i) => {
+        const heading = line.level === 0 && format !== 'minutes';
+        const empty = heading && (lines[i + 1]?.level ?? 0) === 0;
         return (
-          <div key={kind}>
-            <h4 className={styles.narrativeHeading}>{title}</h4>
-            {group.length === 0 ? (
-              <p className={styles.muted}>None listed.</p>
-            ) : (
-              <table className={styles.table} aria-label={title}>
-                <tbody>
-                  {group.map((note) => (
-                    <tr key={note.id}>
-                      <td className={styles.noteText}>
-                        {note.text}
-                        {note.missing.length > 0 && (
-                          <span className={styles.badges}>
-                            <span className={styles.badgeWarning}>{missingText(note.missing)}</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className={styles.sourceCell}>
-                        <TimeLink ms={note.sourceMs} onPlay={onPlay} />
-                      </td>
-                      <td>
-                        <Button
-                          disabled={busy}
-                          aria-label={`Remove: ${note.text}`}
-                          onClick={() => onRemove(note)}
-                        >
-                          Remove
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <li key={line.id} data-level={line.level} className={styles.outlineLine}>
+            {marks[i] && <span className={styles.outlineMark}>{marks[i]}</span>}
+            <span className={styles.outlineText}>
+              {heading ? <strong>{text(line)}</strong> : text(line)}
+              {empty && <span className={styles.muted}> None listed.</span>}
+              {line.missing.length > 0 && (
+                <span className={styles.badges}>
+                  <span className={styles.badgeWarning}>{missingText(line.missing)}</span>
+                </span>
+              )}
+            </span>
+            {line.sourceMs !== null && <TimeLink ms={line.sourceMs} onPlay={onPlay} />}
+            {line.kind !== 'agenda' && (
+              <DismissButton
+                label={`Remove: ${line.text}`}
+                onClick={() => {
+                  if (!busy) onRemove(line.id);
+                }}
+              />
             )}
-          </div>
+          </li>
         );
       })}
-    </>
+    </ul>
   );
 }

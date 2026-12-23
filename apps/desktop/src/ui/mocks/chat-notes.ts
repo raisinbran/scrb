@@ -74,7 +74,9 @@ export function readReplies(
         level: Math.max(0, LEVELS.indexOf(mark!)),
         text: text!,
         sourceMs: segment ? (segment.words[0]?.startMs ?? 0) : null,
-        missing: segment ? (text!.match(/\d+/g) ?? []).filter((n) => !said.includes(n)) : [],
+        missing: segment
+          ? (text!.replace(/^[A-Z\d]+:/, '').match(/\d+/g) ?? []).filter((n) => !said.includes(n))
+          : [],
       });
     }
     if (used === 0) return { ok: false, reason: 'nothingUsable', part };

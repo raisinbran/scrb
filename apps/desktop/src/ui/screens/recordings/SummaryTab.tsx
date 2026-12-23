@@ -506,7 +506,12 @@ export function SummaryTab({ meeting, defaultLength, popupSlot, onPlay }: Summar
           : undefined
       }
     >
-      <ChatNotesSection meetingId={meetingId} unfinished={unfinished} onPlay={onPlay} />
+      <ChatNotesSection
+        meetingId={meetingId}
+        heading={meeting}
+        unfinished={unfinished}
+        onPlay={onPlay}
+      />
       <h3 className={styles.sectionTitle}>Summary made on this computer</h3>
       {error && (
         <p role="alert" className={styles.bannerDanger}>
