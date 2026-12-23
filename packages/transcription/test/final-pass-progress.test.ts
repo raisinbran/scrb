@@ -1,4 +1,13 @@
-import { mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -176,6 +185,35 @@ describe('runFinalPass saved progress', () => {
     expect(await replace('meeting.wav')).toEqual(['words meeting', 'voices']);
     for (const name of ['speech', 'vad', 'whisper']) expect(await replace(name)).toEqual(words);
     for (const name of ['seg', 'emb', 'sherpa']) expect(await replace(name)).toEqual(['voices']);
+  });
+
+  it('notices a switch to a file of the same name and times in another folder', async () => {
+    mkdirSync(file('other'));
+    // A hard link shares its size and all its times, so only the path tells the two apart.
+    for (const name of ['speech', 'emb', 'whisper', 'sherpa'])
+      linkSync(file(name), join(file('other'), name));
+    await runFinalPass(options());
+    const rerun = async (extra: Partial<Options>) => {
+      h.ran = [];
+      await runFinalPass({ ...options(), ...extra });
+      return h.ran;
+    };
+    const { models, tools } = options();
+    const other = (name: string) => join(file('other'), name);
+    const words = ['words mic', 'words meeting'];
+    expect(await rerun({ models: { ...models, speechFinal: other('speech') } })).toEqual(words);
+    expect(await rerun({ models: { ...models, embedding: other('emb') } })).toEqual([
+      ...words,
+      'voices',
+    ]);
+    expect(await rerun({ tools: { ...tools, whisperCli: other('whisper') } })).toEqual([
+      ...words,
+      'voices',
+    ]);
+    expect(await rerun({ tools: { ...tools, sherpaSidecar: other('sherpa') } })).toEqual([
+      ...words,
+      'voices',
+    ]);
   });
 
   it('keeps stages when only the times of the audio changed', async () => {

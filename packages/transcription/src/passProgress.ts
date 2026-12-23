@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** Raise when a stage starts to produce different results from the same inputs. */
 const PROGRESS_VERSION = 1;
@@ -9,11 +9,11 @@ const PROGRESS_VERSION = 1;
 /**
  * Identifies a tool or model without reading it, as models are gigabytes. The system moves the
  * change time (`ctime`) on every write or replacement, even when a copy restores the old
- * modification time. It also moves on a mere rename, which only costs a repeated stage.
+ * modification time. A mere move or rename also changes the mark, which only costs a repeated stage.
  */
 export async function fileMark(path: string): Promise<string> {
   const info = await stat(path, { bigint: true });
-  return [basename(path), info.size, info.mtimeNs, info.ctimeNs].join(':');
+  return [resolve(path), info.size, info.mtimeNs, info.ctimeNs].join(':');
 }
 
 /** Identifies audio by its bytes, as sync tools and library moves touch the times of the same audio. */
