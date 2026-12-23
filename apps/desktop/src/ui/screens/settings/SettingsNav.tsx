@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import list from '../../components/ListItem.module.css';
 import styles from '../SettingsScreen.module.css';
 
@@ -84,8 +84,17 @@ export function SettingsNav({
     workspace.scrollTo({ top: target, behavior: reduced ? 'instant' : 'smooth' });
   };
 
+  // Focus stays on the chosen row after Enter, so Page Up and Page Down read on from there.
+  const page = (event: KeyboardEvent) => {
+    const direction = { PageDown: 1, PageUp: -1 }[event.key];
+    const workspace = nav.current ? scrollerOf(nav.current) : null;
+    if (!direction || !workspace) return;
+    event.preventDefault();
+    workspace.scrollBy({ top: direction * workspace.clientHeight * 0.875 });
+  };
+
   return (
-    <nav ref={nav} aria-label={label}>
+    <nav ref={nav} aria-label={label} onKeyDown={page}>
       <ul className={list.list}>
         {groups.map((group) => (
           <li key={group.id}>

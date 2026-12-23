@@ -31,6 +31,8 @@
 
   /* Dropdowns and buttons that share a row are this tall, so they line up. */
   --control-height: 30px;
+  /* As wide as the gap between cards, so a panel's scroll bar fits in that gap. */
+  --scrollbar-size: var(--space-card-gap);
   /* The one dropdown caret (two 6px triangles) and the room a menu's own padding takes: select, the tab dropdown and the compact speed menu all use these. */
   --caret-size: 6px;
   --caret-image:
@@ -155,6 +157,41 @@ textarea {
 :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
+}
+
+/* The one scroll bar for every scrolling area: a slim rounded thumb in an always-reserved
+   --scrollbar-size strip, so showing it moves nothing. It shows while the pointer is over the area or a
+   key scrolls it: lib/scroll-bars.ts sets data-scroll-bar.
+   Windows high-contrast themes keep the system's own scroll bars. */
+@media (forced-colors: none) {
+  ::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    /* The clear border keeps the thumb off the cards on both sides. */
+    background: transparent content-box;
+    border: 1px solid transparent;
+    border-radius: var(--scrollbar-size);
+  }
+
+  [data-scroll-bar]::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--color-text-muted) 70%, transparent);
+  }
+
+  [data-scroll-bar]::-webkit-scrollbar-thumb:active {
+    background-color: var(--color-text-muted);
+  }
+
+  ::-webkit-scrollbar-thumb:vertical {
+    min-height: var(--space-6);
+  }
 }
 
 /* Headings are focused by code so screen readers land on them, but they are not controls, so a

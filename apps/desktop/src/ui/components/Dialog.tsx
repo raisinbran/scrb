@@ -10,11 +10,13 @@ interface DialogProps {
   title: string;
   /** Omit to make the dialog impossible to dismiss, as for a required first-launch question. */
   onClose?: () => void;
+  /** `wide` is for reading long text. */
+  size?: 'wide';
   children: ReactNode;
 }
 
 /** Modal dialog. Traps Tab while open and hands focus back to the opener when it closes. */
-export function Dialog({ title, onClose, children }: DialogProps) {
+export function Dialog({ title, onClose, size, children }: DialogProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
 
@@ -59,7 +61,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
     <div className={styles.backdrop}>
       <div
         ref={panel}
-        className={styles.panel}
+        className={size === 'wide' ? `${styles.panel} ${styles.wide}` : styles.panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

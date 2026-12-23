@@ -190,6 +190,7 @@ export function SplitDialog(props: SplitDialogProps) {
               label={`${playingId === segment.id ? 'Stop' : 'Play'} passage at ${formatElapsed(segment.startMs)}`}
               icon={playingId === segment.id ? 'stop' : 'play'}
               tip={playingId === segment.id ? 'Stop' : 'Play'}
+              tipPlacement="above"
               onClick={() => preview(segment)}
             />
           </div>

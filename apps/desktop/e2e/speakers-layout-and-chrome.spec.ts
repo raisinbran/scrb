@@ -254,12 +254,126 @@ test('places Live meters beside the source pickers and Settings Test mic above I
   }
 });
 
+test('the sidebar toggle and every icon stay in the same spot when toggled', async () => {
+  const { app, page } = await openMockApp(testUserData('scrb-sidebar-toggle-'));
+  try {
+    // Whole numbers would hide a small shift, so the boxes are compared to a hundredth of a pixel.
+    const spots = () =>
+      page
+        .getByRole('navigation', { name: 'Main' })
+        .locator('button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const box = button.getBoundingClientRect();
+            const icon = button.querySelector('svg')!.getBoundingClientRect();
+            // The icon's centre, because the Recordings disc turns while something is processing.
+            return [
+              box.x,
+              box.y,
+              box.height,
+              icon.x + icon.width / 2,
+              icon.y + icon.height / 2,
+            ].map((value) => value.toFixed(2));
+          }),
+        );
+    const open = await spots();
+    expect(open).toHaveLength(7);
+    const box = (await page
+      .getByRole('button', { name: 'Collapse sidebar', exact: true })
+      .boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeVisible();
+    expect(await spots()).toEqual(open);
+    // The pointer has not moved, so a second click there must undo the first.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('button', { name: 'Collapse sidebar', exact: true })).toBeVisible();
+    expect(await spots()).toEqual(open);
+  } finally {
+    await app.close();
+  }
+});
+
+test('scroll bars show only under the pointer or while a key scrolls, and move nothing', async () => {
+  const { app, page } = await openMockApp(testUserData('scrb-scroll-bars-'));
+  try {
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Help chapters' });
+    const thumb = () =>
+      panel.evaluate(
+        (element) => getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor,
+      );
+    const hidden = 'rgba(0, 0, 0, 0)';
+    const top = () => panel.evaluate((element) => element.scrollTop);
+    const cardWidth = () =>
+      panel
+        .locator('section')
+        .first()
+        .evaluate((card) => card.getBoundingClientRect().width);
+
+    await page.mouse.move(640, 15);
+    await expect.poll(thumb).toBe(hidden);
+    const width = await cardWidth();
+    await panel.hover();
+    await expect.poll(thumb).not.toBe(hidden);
+    expect(await cardWidth()).toBe(width);
+    expect(
+      await panel.evaluate((element) => (element as HTMLElement).offsetWidth - element.clientWidth),
+    ).toBe(8);
+    await page.mouse.move(640, 15);
+    await expect.poll(thumb).toBe(hidden);
+
+    // Page Down right after choosing a chapter reads on, and shows the bar for a moment.
+    const chapter = page.getByRole('button', { name: '1. Before you start' });
+    await focusByTab(page, chapter);
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(0);
+    await expect(panel).toHaveAttribute('data-scroll-bar', '');
+    await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
+    await expect.poll(thumb).toBe(hidden);
+
+    await focusByTab(page, panel);
+    const before = await top();
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(before);
+  } finally {
+    await app.close();
+  }
+});
+
+test('coming back to the window opens no tooltip until the person points or tabs', async () => {
+  const { app, page } = await openMockApp(testUserData('scrb-window-return-'));
+  try {
+    const openTips = page.locator('[role="tooltip"][data-open="true"]');
+    const toggle = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
+    await focusByTab(page, toggle);
+    await expect(openTips).toHaveCount(1);
+    // The browser's own sequence on Alt+Tab away and back: the window and its focused control lose
+    // focus, then both get it back.
+    await page.evaluate(() => {
+      const control = document.activeElement as HTMLElement;
+      window.dispatchEvent(new FocusEvent('blur'));
+      control.blur();
+      window.dispatchEvent(new FocusEvent('focus'));
+      control.focus();
+    });
+    await expect(toggle).toBeFocused();
+    await expect(openTips).toHaveCount(0);
+    await page.mouse.move(640, 360);
+    await toggle.hover();
+    await expect(openTips).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
 test('keeps sidebar tooltips visible and information buttons rounded rectangles in both themes', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-button-polish-'));
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const info = page.getByRole('button', { name: 'About presets', exact: true });
     await expect(info).toBeVisible();
+    // Open, Settings and Help show their labels; icons only, they show tooltips.
+    await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
 
     for (const theme of ['Light', 'Dark']) {
       await page.getByRole('radio', { name: theme, exact: true }).check();
@@ -292,7 +406,9 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
       expect(selectedStyle.underline).toBe('none');
       expect(selectedStyle.borderBottom).toBe('0px');
       await expect(selected.button).not.toHaveAttribute('title');
-      expect(selected.bounds.y).toBeLessThan((await selected.button.boundingBox())!.y);
+      const settingsBox = (await selected.button.boundingBox())!;
+      expect(selected.bounds.x).toBeGreaterThanOrEqual(settingsBox.x + settingsBox.width);
+      await expect(selected.tip).toHaveAttribute('data-side', 'right');
       await page.screenshot({
         path: join(evidenceDir, `after-settings-hover-${theme.toLowerCase()}.png`),
       });
