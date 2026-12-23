@@ -215,6 +215,21 @@ export function markedSpansFromLog(logText) {
   return spans;
 }
 
+/**
+ * Moves each span onto the chunk boundary it describes, so the judge's exact match works. The chunk log and the
+ * sealed manifest can differ by 1 ns for the same gap. 1 microsecond is far below one sample (20.8 microseconds
+ * at 48 kHz); a span further off than that is returned as it is and stays unmatched.
+ */
+export function alignSpansToChunks(spans, chunks) {
+  const near = (a, b) => Math.abs(a - b) <= 1000;
+  return spans.map((span) => {
+    const k = chunks.findIndex(
+      (chunk, i) => near(chunk.startNs, span.endNs) && near(i === 0 ? 0 : chunks[i - 1].endNs, span.startNs),
+    );
+    return k === -1 ? span : { startNs: k === 0 ? 0 : chunks[k - 1].endNs, endNs: chunks[k].startNs };
+  });
+}
+
 /** The run-wide cap: marked gap time summed over every track, not per track. */
 export function judgeMarkedRunTotal(verdicts, limits = LOST_AUDIO_LIMITS) {
   const totalNs = verdicts.reduce((sum, v) => sum + v.markedNs, 0);

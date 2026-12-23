@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { pcmToWav } from '../src/audio.js';
 import { envelopeOf, readWavEnvelope, similarWord } from '../src/echoEnvelope.js';
 import { assemble, dropRoomEcho } from '../src/finalPass.js';
+import { unstretchSilences } from '../src/whisper.js';
 
 // All data is invented: loudness patterns come from a seeded generator, words from a fixed list.
 function rng(seed: number): () => number {
@@ -214,5 +215,33 @@ describe('envelope of audio', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the user's first words after a pause", () => {
+  // The mic hears the meeting faintly until 50 s; whisper.cpp skipped 20-50 s as silence.
+  const pieces = [
+    { startMs: 0, endMs: 20_000, trimmedStartMs: 0, trimmedEndMs: 20_000 },
+    { startMs: 50_000, endMs: 55_000, trimmedStartMs: 20_200, trimmedEndMs: 25_200 },
+  ];
+  const heardEcho = meetingWords
+    .filter((w) => w.startMs < 19_000)
+    .map((w) => ({ ...shifted(w), confidence: 0.9 }));
+  // Spoken at 50 s, but timed in the 200 ms cut and so stretched back over the silence.
+  const stretched = ['The', 'purple', 'giraffe'].map((text, i) => ({
+    ...shifted(meetingWords[60 + i]!, text),
+    confidence: 0.9,
+  }));
+  const audio = { mic: micEnv(meetingEnv), meeting: meetingEnv };
+  const kept = (mic: typeof heardEcho) => dropRoomEcho(mic, meetingWords, audio).map((w) => w.text);
+
+  it('are taken for echo at the stretched times', () => {
+    expect(kept([...heardEcho, ...stretched])).toEqual([]);
+  });
+
+  it('are kept once the times are corrected, and the echo still goes', () => {
+    const fixed = unstretchSilences([...heardEcho, ...stretched], pieces);
+    expect(fixed.slice(-3).every((w) => w.startMs >= 49_800)).toBe(true);
+    expect(kept(fixed)).toEqual(['The', 'purple', 'giraffe']);
   });
 });
