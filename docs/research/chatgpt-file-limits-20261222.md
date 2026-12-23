@@ -129,10 +129,29 @@ Most of the real items were read against their cited lines by the author of this
 
 What this does not show:
 
-- Nothing between 1 and 8 hours was tried at Instant, so where it stops working is unknown.
+- Where Instant stops working is unknown (see the next section).
 - How many real decisions were missed is not known.
 - Hidden decisions are on everyday topics that stand out in a technical meeting, so they are easier to find than real ones.
 - One meeting, one model, one plan.
+
+## Result for 2 and 4 hours at Instant, 2026-12-23 (PT), run by the owner
+
+Two files of joined AMI meetings, with no hidden decisions. The aim was to count real decisions that people had already noted in the corpus.
+
+| File                       | Length | Lines | Tokens | Decisions noted by people | Instant   |
+| -------------------------- | ------ | ----- | ------ | ------------------------- | --------- |
+| ES2008a to d               | 2.2 h  | 1,301 | 33,023 | 33                        | No answer |
+| The same plus TS3003a to d | 4.6 h  | 2,519 | 59,965 | 64                        | No answer |
+
+**The cause is not known.** Three things changed from the 1-hour test that passed:
+
+- The files are longer.
+- The message is new. It asks for an indented outline under an agenda, not a list.
+- The owner's report names Codex, which [OpenAI describes][merge] as separate from ChatGPT chats. The 1-hour test was meant for an ordinary chat.
+
+So this does not show where Instant stops. The longest file Instant has read to its end is still 1 hour. The 2-hour file is also well inside the published 54K-token window, so the window alone does not explain that failure.
+
+Next: the 2-hour file at Medium in an ordinary chat, with the same message.
 
 ## Recommendation
 
