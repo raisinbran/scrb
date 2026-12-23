@@ -121,7 +121,18 @@ Owner approved the repeat in chat. Same method as section 7, helper built from m
 
 Clock report: 0 marked device skips, 0 skips inside chunks, 0 host-only steps of 2 ms or more, 0 dropped frames. Each track delivered 214.5 ms more audio than the host clock predicted (about 7.4 ppm), largest step 0.040 ms.
 
-A once-a-minute log shows no sleep, 31 to 51% of memory free, and 12 minutes with a load above 4 (peak 9.4) without loss.
+A once-a-minute log (479 samples, 03:43:21 to 11:42:17 PT, largest gap 61 s) shows mains power, an open lid and no Ollama process in every sample. Memory free was 31 to 51%, swap used 4.4 to 6.5 GB, and the 1-minute load average 1.0 to 9.4, above 4 in 12 samples, without loss.
+
+**Evidence that can be checked here:** the checker's full report is committed unedited as [mac-8h-recorder-20261223-REPORT.txt](gate-8/mac-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report and of the raw files that stay on the owner's Mac:
+
+| File                         | SHA-256                                                            |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `REPORT.txt`                 | `d3d60123455074c4083b17c451187886ea9026af2bca2753ff9d410d95e5212e` |
+| `logs/sealed.json`           | `df091679bd1c337529ce2e991632087c40e5bc500a4a932d861acc58688f57a0` |
+| `logs/microphone.chunks.log` | `fb1b5e1b2f600cc29f8aaa5a9a8d0abb5a83ae630128d2601ec38e45cf5a4e7f` |
+| `logs/meeting.chunks.log`    | `f2196aabd35cd573983517fb6100a92679ec0eda4a04273ef7a9a167673b9a63` |
+
+The built helper and its hash were not kept, and the run's logs do not record them. That it was built from `67bddeb` rests on the run notes, not on a file.
 
 Limits:
 
