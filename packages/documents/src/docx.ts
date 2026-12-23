@@ -93,6 +93,7 @@ function roman(value: number): string {
   return out;
 }
 
+// Word repeats the letter after z: aa, bb, cc. Spreadsheet columns go aa, ab, ac.
 const letter = (value: number) =>
   String.fromCharCode(97 + ((value - 1) % 26)).repeat(
     Math.min(1 + Math.floor((value - 1) / 26), 5),
@@ -106,9 +107,15 @@ function counted(value: number, format: string): string {
   return String(value);
 }
 
-/** Word's list definitions, and the running count of each list. */
+/**
+ * Word's list definitions, and the running count of each. Lists that share a definition share
+ * one count, so the second continues the first unless it says where to restart.
+ */
 class Numbering {
-  private readonly lists = new Map<string, { id: string; levels: Map<number, Level> }>();
+  private readonly lists = new Map<
+    string,
+    { id: string; levels: Map<number, Level>; restarts: Set<number> }
+  >();
   private readonly counts = new Map<string, number[]>();
 
   constructor(root: Xml | undefined) {
@@ -121,17 +128,18 @@ class Numbering {
       if (node.name !== 'num') continue;
       const id = valueOf(node, 'abstractNumId') ?? '';
       const levels = new Map(shared.get(id));
-      let own = false;
+      const restarts = new Set<number>();
       for (const change of node.children.filter(({ name }) => name === 'lvlOverride')) {
-        own = true;
         const index = Number(change.attrs['ilvl']);
         for (const [i, level] of this.levelsOf(change)) levels.set(i, level);
         const start = numberOf(valueOf(change, 'startOverride'));
         const level = levels.get(index);
-        if (level && start !== undefined) levels.set(index, { ...level, start });
+        if (level && start !== undefined) {
+          levels.set(index, { ...level, start });
+          restarts.add(index);
+        }
       }
-      const numId = node.attrs['numId'] ?? '';
-      this.lists.set(numId, { id: own ? `num-${numId}` : id, levels });
+      this.lists.set(node.attrs['numId'] ?? '', { id, levels, restarts });
     }
   }
 
@@ -164,6 +172,8 @@ class Numbering {
     const level = list?.levels.get(index);
     if (!list || !level) return null;
     const counts = (this.counts.get(list.id) ?? []).slice(0, index + 1);
+    // A restart applies to the list's first item at that level only.
+    if (list.restarts.delete(index)) delete counts[index];
     for (let i = 0; i <= index; i += 1)
       counts[i] ??= (list.levels.get(i)?.start ?? 1) - +(i === index);
     counts[index]! += 1;

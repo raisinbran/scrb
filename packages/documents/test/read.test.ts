@@ -9,7 +9,7 @@ import {
   TableRow,
   TextRun,
 } from 'docx';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { readDocument } from '../src/index.ts';
 
@@ -102,6 +102,49 @@ describe('Word', () => {
     expect(indents[2]).toBeLessThan(indents[3]!);
     expect(indents[4]).toBe(indents[2]);
     expect(indents[5]).toBe(indents[1]);
+  });
+
+  // The expected marks are what LibreOffice, which follows Word here, draws for the same lists.
+  describe('list numbering', () => {
+    const numbered = async (format: string, lists: string, items: [number, string][]) => {
+      const files = unzipSync(await make([new Paragraph('x')]));
+      const xml = (root: string, inner: string) =>
+        utf8(
+          `<w:${root} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${inner}</w:${root}>`,
+        );
+      files['word/numbering.xml'] = xml(
+        'numbering',
+        `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>${lists}`,
+      );
+      const paragraphs = items.map(
+        ([list, text]) =>
+          `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list}"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`,
+      );
+      files['word/document.xml'] = xml('document', `<w:body>${paragraphs.join('')}</w:body>`);
+      return lines(await readDocument('list.docx', zipSync(files))).map((line) => line.trim());
+    };
+    const list = (id: number, inside = '') =>
+      `<w:num w:numId="${id}"><w:abstractNumId w:val="0"/>${inside}</w:num>`;
+    const restart = '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>';
+
+    it('continues across lists that share a definition, until one restarts', async () => {
+      expect(
+        await numbered('decimal', list(1) + list(2) + list(3, restart), [
+          [1, 'Budget'],
+          [1, 'Tools'],
+          [2, 'Launch'],
+          [3, 'Venue'],
+          [3, 'Food'],
+          [1, 'Date'],
+        ]),
+      ).toEqual(['1. Budget', '2. Tools', '3. Launch', '1. Venue', '2. Food', '3. Date']);
+    });
+
+    it('repeats the letter after z', async () => {
+      const items = Array.from({ length: 28 }, (_, i): [number, string] => [1, `Item ${i + 1}`]);
+      const read = await numbered('lowerLetter', list(1), items);
+      expect(read.slice(25)).toEqual(['z. Item 26', 'aa. Item 27', 'bb. Item 28']);
+    });
   });
 
   it('keeps a table row on one line, and typed tabs as indentation', async () => {
