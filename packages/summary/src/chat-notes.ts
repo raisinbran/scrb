@@ -11,6 +11,8 @@ import type { Transcript, TranscriptLine } from './types.js';
  * (`docs/research/chatgpt-file-limits-20261222.md`).
  */
 export const NOTES_PART_WORDS = 90_000;
+/** Longest file, counted the same way, that ChatGPT's Instant level was seen to read to its end. */
+export const NOTES_INSTANT_WORDS = 12_000;
 /** Lines repeated at each cut, so a point made across the cut is read whole in one part. */
 export const NOTES_OVERLAP_LINES = 8;
 const MAX_NOTE_CHARS = 500;
@@ -23,6 +25,8 @@ export interface NotesPart {
   total: number;
   firstLine: number;
   lastLine: number;
+  /** The lowest ChatGPT level to suggest for a file this long. */
+  level: 'instant' | 'medium';
   /** What the user pastes next to the file. */
   message: string;
   /** The transcript file's content. */
@@ -45,13 +49,17 @@ export type RepliesResult =
   | { ok: true; notes: Note[]; skipped: number }
   | { ok: false; part: number; reason: 'unreadable' | 'nothingUsable' };
 
+function wordCount(text: string): number {
+  return text.split(/\s+/).length;
+}
+
 function lineText(line: TranscriptLine, index: number): string {
   return `L${index + 1} ${line.speaker}: ${line.text}`;
 }
 
 /** Index ranges, inclusive. Cuts fall before a change of speaker when one is near. */
 function ranges(lines: TranscriptLine[], partWords: number): [number, number][] {
-  const sizes = lines.map((line, i) => lineText(line, i).split(/\s+/).length);
+  const sizes = lines.map((line, i) => wordCount(lineText(line, i)));
   const out: [number, number][] = [];
   let start = 0;
   let done = -1;
@@ -100,19 +108,23 @@ export function buildNotesParts(
 ): NotesPart[] {
   const { lines } = transcript;
   if (lines.length === 0) return [];
-  return ranges(lines, partWords).map(([start, end], index, all) => ({
-    part: index + 1,
-    total: all.length,
-    firstLine: start + 1,
-    lastLine: end + 1,
-    message: message(index + 1, all.length, start + 1, end + 1),
-    file: [
-      'Meeting transcript. Every line is labelled L<number>, then the speaker.',
-      '',
-      ...lines.slice(start, end + 1).map((line, i) => lineText(line, start + i)),
-      '',
-    ].join('\n'),
-  }));
+  return ranges(lines, partWords).map(([start, end], index, all) => {
+    const body = lines.slice(start, end + 1).map((line, i) => lineText(line, start + i));
+    return {
+      part: index + 1,
+      total: all.length,
+      firstLine: start + 1,
+      lastLine: end + 1,
+      level: wordCount(body.join('\n')) <= NOTES_INSTANT_WORDS ? 'instant' : 'medium',
+      message: message(index + 1, all.length, start + 1, end + 1),
+      file: [
+        'Meeting transcript. Every line is labelled L<number>, then the speaker.',
+        '',
+        ...body,
+        '',
+      ].join('\n'),
+    };
+  });
 }
 
 /** The claim rows of a reply, taken from its code block or from bare JSON. Null if there are none. */
