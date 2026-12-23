@@ -341,6 +341,11 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   updateSummaryItem: shape({ meetingId: id, update: summaryUpdate }),
 
   getNotesPrompt: meeting,
+  saveNotesFile: shape({
+    meetingId: id,
+    revision: int(0, Number.MAX_SAFE_INTEGER),
+    part: int(1, 100),
+  }),
   addChatNotes: shape({
     meetingId: id,
     revision: int(0, Number.MAX_SAFE_INTEGER),

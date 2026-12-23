@@ -88,6 +88,7 @@ const MEETING_CALLS: ReadonlySet<CallName> = new Set([
   'cancelSummary',
   'updateSummaryItem',
   'getNotesPrompt',
+  'saveNotesFile',
   'addChatNotes',
   'getChatNotes',
   'removeChatNote',

@@ -1,27 +1,26 @@
-import type { ChatNote, NotesPromptPart, Speaker, TranscriptSegment } from '@scrb/contracts';
+import type { ChatNote, NotesPromptPart, TranscriptSegment } from '@scrb/contracts';
 
-const PART_WORDS = 6000;
+const PART_WORDS = 90_000;
 
-/** The mock's stand-in for the backend's splitter: whole segments, no repeated lines, a short prompt. */
-export function notesParts(segments: TranscriptSegment[], speakers: Speaker[]): NotesPromptPart[] {
-  const names = new Map(speakers.map((speaker) => [speaker.id, speaker.label]));
-  const chunks: { first: number; lines: string[]; size: number }[] = [];
+/** The mock's stand-in for the backend's splitter: whole segments, no repeated lines, a short message. */
+export function notesParts(segments: TranscriptSegment[]): NotesPromptPart[] {
+  const chunks: { first: number; last: number; size: number }[] = [];
   segments.forEach((segment, index) => {
-    const line = `L${index + 1} ${names.get(segment.speakerId) ?? 'Unknown'}: ${segment.words.map((word) => word.text).join(' ')}`;
     const last = chunks.at(-1);
     if (last && last.size + segment.words.length <= PART_WORDS) {
-      last.lines.push(line);
+      last.last = index + 1;
       last.size += segment.words.length;
     } else {
-      chunks.push({ first: index + 1, lines: [line], size: segment.words.length });
+      chunks.push({ first: index + 1, last: index + 1, size: segment.words.length });
     }
   });
-  return chunks.map(({ first, lines }, index) => ({
+  return chunks.map(({ first, last, size }, index) => ({
     part: index + 1,
     total: chunks.length,
     firstLine: first,
-    lastLine: first + lines.length - 1,
-    text: `List the decisions, action items and open points in this transcript.\n${lines.join('\n')}`,
+    lastLine: last,
+    level: size <= 12_000 ? 'instant' : 'medium',
+    message: `The attached file is a meeting transcript, lines L${first} to L${last}. List the decisions, action items and open points.`,
   }));
 }
 

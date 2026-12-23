@@ -42,14 +42,17 @@ describe('buildNotesParts', () => {
     const [only, ...rest] = buildNotesParts(meeting);
     expect(rest).toEqual([]);
     expect(only).toMatchObject({ part: 1, total: 1, firstLine: 1, lastLine: 4 });
-    expect(only!.text).toContain('L2 Sam: Yes, ship it without the video.');
-    expect(only!.text).toContain('This is one whole meeting.');
+    expect(only!.file).toContain('\nL2 Sam: Yes, ship it without the video.\n');
+    expect(only!.message).toContain('one whole meeting, lines L1 to L4.');
+    expect(only!.message).not.toContain('without the video');
   });
 
   it('covers a long meeting, repeats lines at each cut and cuts at a change of speaker', () => {
     const parts = buildNotesParts(long, 200);
     expect(parts.length).toBeGreaterThan(2);
     expect(parts[0]!.firstLine).toBe(1);
+    expect(parts[1]!.message).toContain(`part 2 of ${parts.length} of one meeting`);
+    expect(parts[1]!.file).toContain(`\nL${parts[1]!.firstLine} `);
     expect(parts.at(-1)!.lastLine).toBe(60);
     for (let i = 1; i < parts.length; i += 1) {
       const before = parts[i - 1]!;
@@ -59,6 +62,12 @@ describe('buildNotesParts', () => {
         long.lines[before.lastLine - 1]!.speaker,
       );
     }
+  });
+
+  it('suggests Instant only for a file as short as the one it was tested on', () => {
+    const lines = (count: number) => ({ lines: Array(count).fill(long.lines[0]!) });
+    expect(buildNotesParts(lines(1200))[0]!.level).toBe('instant');
+    expect(buildNotesParts(lines(1201))[0]!.level).toBe('medium');
   });
 
   it('still moves forward when one line is larger than a part', () => {

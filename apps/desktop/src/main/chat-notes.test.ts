@@ -1,9 +1,15 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AddChatNotesResult, CallName, ChatNotes, NotesPrompt } from '@scrb/contracts';
+import type {
+  AddChatNotesResult,
+  CallName,
+  ChatNotes,
+  NotesPrompt,
+  SaveNotesFileResult,
+} from '@scrb/contracts';
 import { Library } from '@scrb/storage';
 import { createChatNotesHandlers } from './chat-notes.ts';
 import { dispatchCall } from './dispatch.ts';
@@ -19,10 +25,15 @@ const REPLY = JSON.stringify({
 describe('chat notes handlers', () => {
   let library: Library;
   let meetingId: string;
+  let revealed: string[];
 
   const call = (name: CallName, request: object = {}) =>
     dispatchCall(
-      createChatNotesHandlers(library, () => new Date('2026-12-22T10:00:00.000Z')),
+      createChatNotesHandlers(
+        library,
+        (file) => revealed.push(file),
+        () => new Date('2026-12-22T10:00:00.000Z'),
+      ),
       name,
       { meetingId, ...request },
     );
@@ -52,9 +63,11 @@ describe('chat notes handlers', () => {
   };
 
   beforeEach(async () => {
+    revealed = [];
     library = await Library.open({ root: mkdtempSync(join(tmpdir(), 'scrb-chat-notes-')) });
     ({ id: meetingId } = await library.createMeeting({
-      title: 'Invented',
+      title: 'Invented: a/b',
+      date: '2026-12-22T09:00:00.000Z',
       source: 'recorded',
       status: 'ready',
       durationMs: 9000,
@@ -65,10 +78,12 @@ describe('chat notes handlers', () => {
 
   afterEach(() => library.close());
 
-  it('prepares the text, stores the pasted notes and reads them back', async () => {
+  it('prepares the message, stores the pasted notes and reads them back', async () => {
     const { parts } = await value<NotesPrompt>('getNotesPrompt');
     expect(parts).toHaveLength(1);
-    expect(parts[0]!.text).toContain('The invented page ships on Friday');
+    expect(parts[0]!.message).toContain('lines L1 to L2');
+    // The screen gets the message only; the transcript goes to the file.
+    expect(JSON.stringify(parts)).not.toContain('invented page');
     expect(await value('getChatNotes')).toBeNull();
 
     const added = await add();
@@ -86,6 +101,27 @@ describe('chat notes handlers', () => {
     });
     // The pasted reply itself is not kept.
     expect(readFileSync(library.meetingPaths(meetingId).chatNotes, 'utf8')).not.toContain('claims');
+  });
+
+  it('saves the transcript file with the meeting and shows it, but not for an older transcript', async () => {
+    const { revision } = await value<NotesPrompt>('getNotesPrompt');
+    const save = (part = 1) => value<SaveNotesFileResult>('saveNotesFile', { revision, part });
+    const fileName = 'Invented a b-2026-12-22-for-ChatGPT.txt';
+    expect(await save()).toEqual({ ok: true, fileName });
+    expect(await save()).toEqual({ ok: true, fileName });
+    const [file] = revealed;
+    expect(revealed).toEqual([file, file]);
+    expect(readdirSync(library.meetingPaths(meetingId).exports)).toEqual([fileName]);
+    expect(readFileSync(file!, 'utf8')).toMatch(/\nL1 .+: The invented page ships on Friday\nL2 /);
+    expect(await call('saveNotesFile', { revision, part: 2 })).toMatchObject({
+      error: { code: 'notFound' },
+    });
+
+    await say('s3', 8000, 'One more line');
+    expect(await save()).toEqual({ ok: false, reason: 'transcriptChanged' });
+    expect(revealed).toHaveLength(2);
+    await library.deleteMeeting(meetingId);
+    expect(existsSync(file!)).toBe(false);
   });
 
   it('keeps the earlier notes when a reply cannot be used', async () => {

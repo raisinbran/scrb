@@ -936,7 +936,7 @@ export class MockBackend implements Backend {
     return {
       meetingId,
       revision: this.revisionOf(meetingId),
-      parts: notesParts(this.transcriptOf(meetingId), this.speakersOf(meetingId)),
+      parts: notesParts(this.transcriptOf(meetingId)),
     };
   }
 
@@ -1729,6 +1729,15 @@ export class MockBackend implements Backend {
     },
 
     getNotesPrompt: ({ meetingId }) => this.notesPromptOf(meetingId),
+    saveNotesFile: ({ meetingId, revision, part }) => {
+      if (revision !== this.revisionOf(meetingId))
+        return { ok: false, reason: 'transcriptChanged' };
+      const { parts } = this.notesPromptOf(meetingId);
+      if (!parts[part - 1])
+        throw new ContractError({ code: 'notFound', message: 'That part does not exist.' });
+      const suffix = parts.length > 1 ? `-part-${part}-of-${parts.length}` : '';
+      return { ok: true, fileName: `transcript-for-ChatGPT${suffix}.txt` };
+    },
     addChatNotes: ({ meetingId, revision, replies }) => {
       if (revision !== this.revisionOf(meetingId))
         return { ok: false, reason: 'transcriptChanged' };

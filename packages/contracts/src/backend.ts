@@ -11,6 +11,7 @@ import type {
   AddChatNotesResult,
   ChatNotes,
   NotesPrompt,
+  SaveNotesFileResult,
   ActiveImport,
   AppInfo,
   PauseSpansChanged,
@@ -226,9 +227,17 @@ export interface BackendCalls {
     response: MeetingSummaryDoc;
   };
 
-  // Meeting notes by copy and paste
+  // Meeting notes from the user's own ChatGPT
   /** @addition The text to paste into ChatGPT. `conflict` while the final transcript is not ready or has no text. */
   getNotesPrompt: { request: { meetingId: MeetingId }; response: NotesPrompt };
+  /**
+   * @addition Saves one part's transcript file in the meeting's exports folder, replacing an earlier one, and
+   * shows it in the system file manager. A part that does not exist gives `notFound`.
+   */
+  saveNotesFile: {
+    request: { meetingId: MeetingId; revision: number; part: number };
+    response: SaveNotesFileResult;
+  };
   /** @addition Reads one pasted reply per part, in order, and replaces the meeting's notes. */
   addChatNotes: {
     request: { meetingId: MeetingId; revision: number; replies: string[] };
@@ -468,6 +477,7 @@ const CALL_TABLE: Record<CallName, true> = {
   cancelSummary: true,
   updateSummaryItem: true,
   getNotesPrompt: true,
+  saveNotesFile: true,
   addChatNotes: true,
   getChatNotes: true,
   removeChatNote: true,
