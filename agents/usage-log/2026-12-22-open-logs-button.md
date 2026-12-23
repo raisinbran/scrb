@@ -1,0 +1,1 @@
+| 2026-12-22 (PT) | Claude Code / cloud container | Added the Open logs folder button to About. | 17:35 | 17:42 | unavailable -> unavailable | unavailable -> unavailable | unavailable | implementation / Opus / unavailable | 0 | Built and tested; pending owner screenshot approval, CI and independent review | Meters unavailable from this session. |

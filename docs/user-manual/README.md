@@ -80,7 +80,7 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 
 ## 14. Help and About
 
-**Help** (F1) contains this searchable User Manual, Troubleshooting and Known issues, alongside the version, credits and verified third-party notices. The manual is included in the installed app and can be read without an internet connection.
+**Help** (F1) contains this searchable User Manual, Troubleshooting and Known issues, alongside the version, credits and verified third-party notices. The manual is included in the installed app and can be read without an internet connection. **Open logs folder** in About shows the log files, which hold technical details and no transcript text or audio.
 
 ## Troubleshooting
 

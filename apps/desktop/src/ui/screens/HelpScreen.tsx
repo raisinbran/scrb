@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Backend } from '@scrb/contracts';
 import { Button } from '../components/Button.tsx';
+import { useBackend } from '../lib/backend-context.tsx';
 import { useBackendData } from '../lib/use-backend-data.ts';
 import { DataView, Item, ItemList } from './Screen.tsx';
 import { MANUAL_SECTIONS } from './help/manual-content.ts';
@@ -17,6 +18,21 @@ const EXTRA_GROUPS: SettingsGroup[] = [
   { id: 'help-about', label: 'About' },
   { id: 'help-credits', label: 'Credits and notices' },
 ];
+
+function OpenLogs() {
+  const backend = useBackend();
+  const [failed, setFailed] = useState(false);
+  const open = () => {
+    setFailed(false);
+    backend.call('openLogsFolder').catch(() => setFailed(true));
+  };
+  return (
+    <>
+      <Button onClick={open}>Open logs folder</Button>
+      {failed && <p role="alert">The logs folder could not be opened.</p>}
+    </>
+  );
+}
 
 export function HelpScreen() {
   const { state } = useBackendData(load);
@@ -136,6 +152,7 @@ export function HelpScreen() {
                   </>
                 )}
               </DataView>
+              <OpenLogs />
             </section>
             <section className={styles.topic} aria-labelledby="help-credits">
               <h2 id="help-credits" className={styles.topicTitle}>
