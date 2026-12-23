@@ -248,6 +248,14 @@ describe('LiveScreen', () => {
       expect((await backend.call('getSettings')).audio.meetingAppId).toBe('whole-computer');
     });
 
+    it('shows the Bluetooth quality note as information, not a warning', async () => {
+      await renderLive();
+      fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic-bt' } });
+      await advance(0);
+      const note = button('Hands-free Bluetooth lowers the audio quality.');
+      expect(note.getAttribute('data-tone')).toBe('info');
+    });
+
     it('keeps the pickers enabled while recording and applies a change', async () => {
       await startMeeting();
       const mic = screen.getByLabelText<HTMLSelectElement>('Microphone');

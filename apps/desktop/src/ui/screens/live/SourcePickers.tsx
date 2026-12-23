@@ -78,7 +78,7 @@ export function SourcePickers({
     : locked
       ? { tone: 'info', text: 'Stop recording to change the microphone.' }
       : (mic ?? defaultMic)?.transport === 'bluetoothHandsFree'
-        ? { tone: 'warning', text: 'Hands-free Bluetooth lowers the audio quality.' }
+        ? { tone: 'info', text: 'Hands-free Bluetooth lowers the audio quality.' }
         : null;
 
   return (
