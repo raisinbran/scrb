@@ -30,6 +30,8 @@ Meeting Scribe is a personal, solo-developed desktop tool for Windows 11 and App
 
 **Amendment, Dec 19, 2026 (owner approved):** the Noise suppression, Input sensitivity and Advanced voice activity settings are removed from V1. Measured on public AMI audio (PR #752), none helped recognition: noise suppression was worse than Off, input sensitivity did not hold up on 9 separate meetings, and advanced voice activity was worse in babble. Speech detection keeps its default. The Audio settings table below no longer lists them. Gate 8 rows G8-IN-02, 06 and 07 are N/A.
 
+**Amendment, Dec 22, 2026 (owner approved):** the Voice Isolation, Studio and Custom audio presets are removed from V1. Most of what they controlled was removed on Dec 19, so a preset would only have flipped the switches listed below it. Item 11, the Presets section and the matching completion criterion no longer apply. Gate 8 row G8-IN-01 is N/A.
+
 ## V1 requirements and non-goals
 
 **V1 must:**
@@ -44,7 +46,7 @@ Meeting Scribe is a personal, solo-developed desktop tool for Windows 11 and App
 8. Offer an optional summary in two lengths, always followed by a complete action-item and decision table.
 9. Export the transcript and the summary, separately or together, to DOCX and PDF.
 10. Keep files locally until the user deletes them or a user-set auto-delete period expires.
-11. Provide Voice Isolation, Studio and Custom audio presets in Settings.
+11. _Removed Dec 22, 2026 (see the amendment above): Voice Isolation, Studio and Custom audio presets._
 12. Offer Light, Dark and System themes, with a Discord-style sidebar and resizable panels.
 13. Work fully offline once installed and models are downloaded.
 14. Include an About screen and a built-in, searchable User Manual that work offline.
@@ -86,7 +88,7 @@ The app records the way Teams' recording feature appears to: your microphone plu
 - "Whole computer audio" is the fallback. It also covers browser meetings, where per-app capture records the entire browser, including other tabs.
 - The microphone is always recorded as its own track.
 - The app never changes the meeting app's settings or what other participants hear.
-- Each track keeps an unprocessed original. Presets affect only the copy sent to the transcriber, so a bad setting can be fixed later by reprocessing.
+- Each track keeps an unprocessed original. Audio settings affect only the copy sent to the transcriber, so a bad setting can be fixed later by reprocessing.
 
 **Settings (Discord-style)**
 
@@ -99,13 +101,9 @@ The app records the way Teams' recording feature appears to: your microphone plu
 | No audio detected warning | On by default |
 | Audio device suggestions | Prompt when a new device is plugged in, including mid-meeting |
 
-**Presets**
+**Presets:** removed from V1 on Dec 22, 2026 (see the amendment above).
 
-- **Voice Isolation:** strong noise suppression, echo cancellation and automatic gain control on.
-- **Studio:** all processing off.
-- **Custom:** individual toggles above.
-
-**Owner confirmation, Nov 16, 2026:** these are functional V1 microphone-processing commitments, not merely selectable settings. M1 can defer their implementation while maintaining truthful UI disclosures. V1 must verify the effect of each control in real installed Mac and Windows workflows, following the [V1 input-settings workstream](../docs/plans/v1-input-settings-closure.md) and [Gate 8 checklist](../docs/gates/gate-8-input-settings-acceptance.md). The existing requirement to keep the unprocessed original and never alter another app's output volume remains unchanged.
+**Owner confirmation, Nov 16, 2026:** the settings above are functional V1 microphone-processing commitments, not merely selectable settings. M1 can defer their implementation while maintaining truthful UI disclosures. V1 must verify the effect of each control in real installed Mac and Windows workflows, following the [V1 input-settings workstream](../docs/plans/v1-input-settings-closure.md) and [Gate 8 checklist](../docs/gates/gate-8-input-settings-acceptance.md). The existing requirement to keep the unprocessed original and never alter another app's output volume remains unchanged.
 
 Excluded from Discord: push to talk, voice-channel warnings, quality of service and global attenuation. Global attenuation would lower other apps' volume, which this app must never do.
 
@@ -154,7 +152,7 @@ The user can import a finished recording of a meeting from the Recordings screen
 
 - **Formats:** WAV, MP3, M4A, FLAC and Opus audio files. Video files are not accepted.
 - **What applies:** the final pass, multi-speaker diarization, speaker renaming and merging, voice-profile naming, corrections and frozen words, vocabulary hints, summaries, synced playback, search, export, delete and auto-delete.
-- **What does not apply:** capture and device handling, the live pass, pause and resume, drift, and audio presets.
+- **What does not apply:** capture and device handling, the live pass, pause and resume, drift, and audio settings.
 - **Speakers:** a file is treated as one meeting track, so there is no automatic "You" label. The user's own voice is named through their voice profile like anyone else's. A stereo file is not split into mic and meeting tracks.
 - **Storage:** the file is converted to the app's audio format in the meeting's `audio/meeting/` folder. The original file is never changed or deleted. The meeting's date defaults to the file's date and can be edited.
 - **Voice profiles:** an imported file can hold voices of people who never knew they would be profiled, so building or growing profiles from it is **off by default** and chosen per file. Existing profiles may still suggest and assign names. When the user turns profile building on, the privacy banner shows under the same location rule as a recording.
@@ -240,7 +238,7 @@ The layout uses a Discord-style left sidebar and an AutoCAD-style resizable work
 | **Recordings** | Meeting list with search; meeting detail with Transcript, Summary and Audio tabs; open-folder buttons; export; delete |
 | **Speakers** | Voice profiles with rename, merge and delete |
 | **Vocabulary** | Learned terms with edit, disable and delete |
-| **Settings** | Audio and presets, transcription quality, models, summary defaults, storage location, auto-delete, location for the privacy banner, theme |
+| **Settings** | Audio, transcription quality, models, summary defaults, storage location, auto-delete, location for the privacy banner, theme |
 | **Help** | User Manual and About, at the bottom of the sidebar and in the Help menu |
 
 **Live transcript behavior**
@@ -253,7 +251,7 @@ The layout uses a Discord-style left sidebar and an AutoCAD-style resizable work
 
 **Typical meeting**
 
-1. Open the app. The last mic, meeting app and preset are restored.
+1. Open the app. The last mic and meeting app are restored.
 2. Press Start. The recording indicator appears, along with the privacy banner where applicable.
 3. Watch and correct the live transcript. Pause and resume as needed.
 4. Press Stop. The final pass runs, then the summary model can run.
@@ -272,8 +270,8 @@ The layout uses a Discord-style left sidebar and an AutoCAD-style resizable work
 **User Manual**
 
 - Built into the app as local pages, so it works offline. It opens from Help or with F1.
-- Searchable, with a contents list and links from relevant screens (for example, a "?" next to the audio presets opens that section).
-- Sections: getting started and permissions; recording, pausing and choosing the meeting app; correcting the transcript and the Vocabulary list; speakers, voice profiles and the privacy banner; summaries; exporting and open-folder buttons; audio settings and presets; storage and auto-delete; model updates; troubleshooting (no audio, permission denied, transcription lagging, crash recovery); keyboard shortcuts.
+- Searchable, with a contents list and links from relevant screens (for example, a "?" next to the audio settings opens that section).
+- Sections: getting started and permissions; recording, pausing and choosing the meeting app; correcting the transcript and the Vocabulary list; speakers, voice profiles and the privacy banner; summaries; exporting and open-folder buttons; audio settings; storage and auto-delete; model updates; troubleshooting (no audio, permission denied, transcription lagging, crash recovery); keyboard shortcuts.
 - Written in plain language, with screenshots added in Phase 8.
 - Updated in every release that changes behavior, and versioned with the app.
 
@@ -310,5 +308,5 @@ V1 is done when each item below works on the installed app, on both a Windows 11
 - [ ] Generates Brief and Full summaries, each with complete action-item and decision tables linked to timestamps.
 - [ ] Exports transcript, summary or both to DOCX and PDF.
 - [ ] Opens meeting and audio folders, deletes meetings fully, and auto-deletes on the chosen schedule.
-- [ ] Offers the three **functioning** audio presets, with measured audio-processing effects and verified supporting microphone/voice controls on both platforms (not just persisted settings); offers Light/Dark/System themes and stays within the quality targets in the Development Plan.
+- [ ] Offers audio settings with measured effects on both platforms (not just persisted settings); offers Light/Dark/System themes and stays within the quality targets in the Development Plan.
 - [ ] Shows an About screen and a User Manual that matches the installed version.
