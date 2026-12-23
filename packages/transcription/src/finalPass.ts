@@ -188,9 +188,18 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
             o.noiseFilter && track.kind === 'mic' ? o.tracks : [o.tracks[i]!],
           ),
           models: await Promise.all([o.models.speechFinal, o.models.vad].map(fileMark)),
+          tool: await fileMark(o.tools.whisperCli),
+          // Someone may switch the graphics card off because its words were bad.
+          useGpu: o.useGpu ?? null,
           language: o.language ?? null,
           prompt: o.vocabularyHint ?? null,
-          filter: (track.kind === 'mic' && o.noiseFilter?.settings) || null,
+          filter:
+            track.kind === 'mic' && o.noiseFilter
+              ? {
+                  settings: o.noiseFilter.settings,
+                  tool: o.noiseFilter.helperPath ? await fileMark(o.noiseFilter.helperPath) : null,
+                }
+              : null,
         }),
         isWords,
         async () =>
@@ -407,6 +416,7 @@ async function meetingSpeakers(
     async () => ({
       audio: await audioMarks(o.tracks.filter((t) => t.kind === 'meeting')),
       models: await Promise.all([o.models.segmentation, o.models.embedding].map(fileMark)),
+      tool: await fileMark(o.tools.sherpaSidecar),
       threshold: resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
     }),
     isHeardVoices,

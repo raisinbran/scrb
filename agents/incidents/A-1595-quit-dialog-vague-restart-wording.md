@@ -1,4 +1,4 @@
-### A-1591 — 2026-12-23 — Claude — Quit dialog mockup understated that the final transcript restarts
+### A-1595 — 2026-12-23 — Claude — Quit dialog mockup understated that the final transcript restarts
 
 - **Agent:** Claude (Opus 5.6, cloud container)
 - **What failed:** The first quit dialog mockup said the final transcript "may start over" after a quit. The code always restarted it from zero, and also did so after every new recording. The mockup's import version also carried a needless line about the original file.

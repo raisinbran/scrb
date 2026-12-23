@@ -45,13 +45,23 @@ describe('runFinalPass saved progress', () => {
     h.ran = [];
     h.stopAt = '';
     dir = mkdtempSync(join(tmpdir(), 'scrb-fp-progress-'));
-    for (const name of ['mic.wav', 'meeting.wav', 'speech', 'vad', 'seg', 'emb'])
+    for (const name of [
+      'mic.wav',
+      'meeting.wav',
+      'speech',
+      'vad',
+      'seg',
+      'emb',
+      'whisper',
+      'sherpa',
+      'filter',
+    ])
       writeFileSync(file(name), 'invented');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   const options = (): Options => ({
-    tools: {} as never,
+    tools: { whisperCli: file('whisper'), sherpaSidecar: file('sherpa') } as never,
     models: {
       speechFinal: file('speech'),
       vad: file('vad'),
@@ -120,6 +130,28 @@ describe('runFinalPass saved progress', () => {
     writeFileSync(file('emb'), 'another invented model');
     expect(await rerun()).toEqual(['voices']);
     expect(await rerun({ vocabularyHint: 'Zorbex' })).toEqual(['words mic', 'words meeting']);
+  });
+
+  it('redoes only the stages whose tool or graphics card setting changed', async () => {
+    await runFinalPass(options());
+    const rerun = async (extra: Partial<Options> = {}) => {
+      h.ran = [];
+      await runFinalPass({ ...options(), ...extra });
+      return h.ran;
+    };
+    writeFileSync(file('whisper'), 'an updated invented tool');
+    expect(await rerun()).toEqual(['words mic', 'words meeting']);
+    writeFileSync(file('sherpa'), 'an updated invented tool');
+    expect(await rerun()).toEqual(['voices']);
+    expect(await rerun({ useGpu: false })).toEqual(['words mic', 'words meeting']);
+    expect(await rerun({ useGpu: false })).toEqual([]);
+
+    const settings = { noiseSuppression: 'off', echoCancellation: false, autoGain: true } as const;
+    const filtered = { useGpu: false, noiseFilter: { helperPath: file('filter'), settings } };
+    expect(await rerun(filtered)).toEqual(['words mic']);
+    expect(await rerun(filtered)).toEqual([]);
+    writeFileSync(file('filter'), 'an updated invented tool');
+    expect(await rerun(filtered)).toEqual(['words mic']);
   });
 
   it('redoes a stage whose saved file is damaged', async () => {
