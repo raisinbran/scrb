@@ -173,6 +173,19 @@ describe('overnight.mjs --report on synthetic evidence', () => {
     expect(r.text).toMatch(/PASS {2}meeting no lost audio: .*1 marked by the helper, 1 matched/);
   });
 
+  it('counts a gap once when the log and the sealed manifest differ by 1 ns', () => {
+    const at = (i) => (i === 50 ? 8e6 : 0);
+    const meeting = track(at, { causeFor: (i) => (i === 50 ? 'deviceSkip' : ''), missingFor: (i) => (i === 50 ? 8 : 0) });
+    meeting.chunks[49].endNs -= 1;
+    const gaps = [{ track: 'meeting', startNs: meeting.chunks[49].endNs, endNs: meeting.chunks[50].startNs }];
+    // With and without the sealed copy: sealing drops rollover gaps under 50 ms.
+    for (const sealed of [gaps, []]) {
+      const r = report(evidence({ mic: track(steady), meeting, gaps: sealed }));
+      expect(r.text).toMatch(/meeting no lost audio: .*1 marked by the helper, 1 matched/);
+      expect(r.result).toBe('RESULT: PASS');
+    }
+  });
+
   it('FAILS a marked 12 ms gap and an unmarked 8 ms gap', () => {
     for (const r of [gapped(12e6), gapped(8e6, { cause: '' })]) {
       expect(r.result).toBe('RESULT: FAIL');
