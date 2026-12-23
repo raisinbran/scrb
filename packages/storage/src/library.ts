@@ -45,6 +45,7 @@ import {
   type MeetingSource,
   type MeetingStatus,
 } from './formats/meeting.ts';
+import { CHAT_NOTES_FORMAT, type ChatNotesFile } from './formats/chat-notes.ts';
 import { mergeRegeneratedSummary, SUMMARY_FORMAT, type SummaryFile } from './formats/summary.ts';
 import {
   emptyTranscript,
@@ -1814,6 +1815,41 @@ export class Library {
       const next = { ...merged, revision: merged.revision + 1 };
       await saveDocument(file, next, loaded?.fileVersion ?? null);
       return next;
+    });
+  }
+
+  async readChatNotes(meetingId: string): Promise<ChatNotesFile | null> {
+    const loaded = await loadDocument(CHAT_NOTES_FORMAT, this.meetingPaths(meetingId).chatNotes);
+    return loaded?.doc ?? null;
+  }
+
+  /**
+   * Saves what `change` returns, unless it returns null. With `revision`, refuses once the transcript has
+   * moved on from it.
+   */
+  updateChatNotes(
+    meetingId: string,
+    change: (current: ChatNotesFile | null) => Pick<ChatNotesFile, 'layout' | 'notes'> | null,
+    revision?: number,
+  ): Promise<ChatNotesFile | null> {
+    return this.withLock(meetingId, async () => {
+      if (revision !== undefined) {
+        const transcript = await this.readTranscript(meetingId);
+        if (transcript.revision !== revision)
+          throw new StaleRevisionError(revision, transcript.revision);
+      }
+      const file = this.meetingPaths(meetingId).chatNotes;
+      const loaded = await loadDocument(CHAT_NOTES_FORMAT, file);
+      const next = change(loaded?.doc ?? null);
+      if (!next) return null;
+      const doc: ChatNotesFile = {
+        schemaVersion: 1,
+        meetingId,
+        layout: next.layout,
+        notes: next.notes,
+      };
+      await saveDocument(file, doc, loaded?.fileVersion ?? null);
+      return doc;
     });
   }
 

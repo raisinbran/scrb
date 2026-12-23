@@ -27,6 +27,7 @@ import { AutoTitleController } from './auto-title.ts';
 import type { RecordingState, SettingsPatch } from '@scrb/contracts';
 import type { BackendEvents, EventName, ModelRole } from '@scrb/contracts';
 import type { CallHandlers } from './dispatch.ts';
+import { createChatNotesHandlers } from './chat-notes.ts';
 import { createMeetingHandlers, publishEdit, readSummaryState } from './meetings.ts';
 import { PlaybackMedia } from './playback-media.ts';
 import { RecordingController, recoverInterrupted } from './recording.ts';
@@ -711,6 +712,7 @@ export async function openBackend(
             summaries,
           ),
           ...summaries.handlers,
+          ...createChatNotesHandlers(library, (file) => shell.showItemInFolder(file)),
           ...exportHandlers,
           ...makeAudioExportHandlers({
             library,

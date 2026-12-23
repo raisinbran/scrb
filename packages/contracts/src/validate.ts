@@ -14,6 +14,8 @@ const MAX_DEVICE_ID = 512;
 const MAX_NAME = 300;
 const MAX_TEXT = 20_000;
 const MAX_LIST = 1000;
+const MAX_REPLY = 100_000;
+const MAX_REPLIES = 100;
 const MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
 type Check<T> = (value: unknown) => value is T;
@@ -91,6 +93,29 @@ const either =
   <A, B>(a: Check<A>, b: Check<B>): Check<A | B> =>
   (value): value is A | B =>
     a(value) || b(value);
+
+const replies = list(text(MAX_REPLY));
+const replyList: Check<string[]> = (value): value is string[] =>
+  replies(value) && value.length <= MAX_REPLIES;
+
+const notesLayout = shape({
+  format: oneOf('minutes', 'topics', 'decisions'),
+  agenda: text(MAX_TEXT),
+});
+const notesDetails = shape({
+  location: text(MAX_NAME),
+  facilitator: text(MAX_NAME),
+  noteTaker: text(MAX_NAME),
+  attendees: list(
+    shape({
+      name: text(MAX_NAME),
+      initials: text(MAX_NAME),
+      representing: text(MAX_NAME),
+      email: text(MAX_NAME),
+      present: flag,
+    }),
+  ),
+});
 
 const meeting = shape({ meetingId: id });
 const meetingFilter = shape({}, { origin: oneOf('recorded', 'imported'), from: date, to: date });
@@ -333,6 +358,23 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   generateSummary: shape({ meetingId: id, length: oneOf('brief', 'full') }),
   cancelSummary: meeting,
   updateSummaryItem: shape({ meetingId: id, update: summaryUpdate }),
+
+  getNotesPrompt: meeting,
+  setNotesLayout: shape({ meetingId: id, layout: notesLayout }),
+  saveNotesFile: shape({
+    meetingId: id,
+    revision: int(0, Number.MAX_SAFE_INTEGER),
+    part: int(1, 100),
+  }),
+  addChatNotes: shape({
+    meetingId: id,
+    revision: int(0, Number.MAX_SAFE_INTEGER),
+    replies: replyList,
+  }),
+  getChatNotes: meeting,
+  updateNotesDetails: shape({ meetingId: id, details: notesDetails }),
+  removeChatNote: shape({ meetingId: id, noteId: id }),
+  deleteChatNotes: meeting,
 
   listMeetings: shape({}, { filter: meetingFilter }),
   getMeeting: meeting,
