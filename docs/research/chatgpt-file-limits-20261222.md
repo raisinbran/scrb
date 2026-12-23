@@ -155,7 +155,8 @@ So Instant's limit for this task lies between 1 hour (15,253 tokens) and 2.2 hou
 The owner asked for this to be checked, because OpenAI changed the product in December 2026. What its help pages say (stored copies that show only "Updated: 12 hours ago" or "36 minutes ago"):
 
 - Codex "remains a separate view in the ChatGPT desktop app", with its own chat history ([agentic tools][agentic]). Chat and Work are what merged ([merge page][merge]).
-- They share one usage allowance and mostly the same models and levels. Codex has no Instant.
+- They share one usage allowance. OpenAI's page says Codex has no Instant.
+- The owner sees a slightly different and wider selection of models and levels in Codex than in a normal chat, so a level tested in one should not be assumed for the other.
 - New Codex chats on Business start with GPT-6.2 Sol at Medium.
 
 No test on this page ran in Codex, so whether it handles these files is not known.
