@@ -485,6 +485,7 @@ export function SettingsScreen() {
   return (
     <SplitLayout
       title="Settings"
+      helpChapter={12}
       list={state.status === 'ready' ? <SettingsNav groups={GROUPS} /> : null}
     >
       <DataView state={state}>

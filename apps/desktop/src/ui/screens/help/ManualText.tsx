@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { manualPicture } from './manual-pictures.ts';
 import styles from './ManualText.module.css';
 
 interface Props {
@@ -87,6 +88,16 @@ export function ManualText({ content, onNavigate }: Props) {
         }
         if (first.startsWith('### ')) {
           return <h5 key={index}>{first.slice(4)}</h5>;
+        }
+        const picture = /^!\[([^\]]+)\]\(images\/([a-z-]+)-light\.png\)$/.exec(first);
+        if (picture) {
+          const [, alt = '', name = ''] = picture;
+          return (
+            <figure key={index} className={styles.picture}>
+              <img className={styles.onLight} src={manualPicture(name, 'light')} alt={alt} />
+              <img className={styles.onDark} src={manualPicture(name, 'dark')} alt={alt} />
+            </figure>
+          );
         }
         if (first.startsWith('|') && lines.length >= 3) {
           const [head = '', , ...rows] = lines;

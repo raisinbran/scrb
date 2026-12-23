@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Backend } from '@scrb/contracts';
 import { Button } from '../components/Button.tsx';
 import { useBackend } from '../lib/backend-context.tsx';
+import { takeHelpChapter } from '../lib/navigation.tsx';
 import { useBackendData } from '../lib/use-backend-data.ts';
 import { DataView, Item, ItemList } from './Screen.tsx';
 import { MANUAL_SECTIONS } from './help/manual-content.ts';
@@ -52,6 +53,16 @@ export function HelpScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [term],
   );
+
+  // A "?" on another screen names a chapter. Help opens already there, with nothing to scroll past.
+  useEffect(() => {
+    const chapter = takeHelpChapter();
+    if (chapter === null) return;
+    document
+      .getElementById('manual-section-' + chapter)
+      ?.closest('section')
+      ?.scrollIntoView?.({ behavior: 'instant', block: 'start' });
+  }, []);
 
   const jumpTo = (id: string) => {
     setQuery('');
