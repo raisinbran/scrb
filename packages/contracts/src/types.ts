@@ -533,15 +533,15 @@ export interface SummaryProgress {
   message?: string;
 }
 
-// Meeting notes by copy and paste
+// Meeting notes from the user's own ChatGPT
 
-/** One text the user pastes into their own ChatGPT. Line numbers start at 1 and run through the whole meeting. */
+/** One transcript file for the user to attach, and the message to paste with it. Line numbers start at 1 and run through the whole meeting. */
 export interface NotesPromptPart {
   part: number;
   total: number;
   firstLine: number;
   lastLine: number;
-  text: string;
+  message: string;
 }
 
 export interface NotesPrompt {
@@ -561,6 +561,10 @@ export interface ChatNote {
   /** Names and numbers in `text` that the cited lines do not contain. Empty does not mean the note is right. */
   missing: string[];
 }
+
+/** `transcriptChanged`: nothing was saved, because the file would not match the revision asked for. */
+export type SaveNotesFileResult =
+  { ok: true; fileName: string } | { ok: false; reason: 'transcriptChanged' };
 
 /** An unchecked draft: nothing here shows that the transcript supports a note. */
 export interface ChatNotes {

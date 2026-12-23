@@ -712,7 +712,7 @@ export async function openBackend(
             summaries,
           ),
           ...summaries.handlers,
-          ...createChatNotesHandlers(library),
+          ...createChatNotesHandlers(library, (file) => shell.showItemInFolder(file)),
           ...exportHandlers,
           ...makeAudioExportHandlers({
             library,

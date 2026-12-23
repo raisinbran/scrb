@@ -404,6 +404,7 @@ describe('createHybridBackend', () => {
         ['generateSummary', { meetingId: REAL_ID, length: 'brief' }],
         ['updateSummaryItem', { meetingId: REAL_ID, update: {} }],
         ['getNotesPrompt', { meetingId: REAL_ID }],
+        ['saveNotesFile', { meetingId: REAL_ID, revision: 0, part: 1 }],
         ['addChatNotes', { meetingId: REAL_ID, revision: 0, replies: [] }],
         ['getChatNotes', { meetingId: REAL_ID }],
         ['removeChatNote', { meetingId: REAL_ID, noteId: 'note-1' }],

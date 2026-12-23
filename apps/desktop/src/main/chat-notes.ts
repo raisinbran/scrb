@@ -1,20 +1,30 @@
+import { mkdir, realpath } from 'node:fs/promises';
+import path from 'node:path';
 import {
   ContractError,
   type AddChatNotesResult,
   type BackendCalls,
   type ChatNotes,
   type NotesPrompt,
+  type SaveNotesFileResult,
 } from '@scrb/contracts';
-import { StaleRevisionError, type ChatNotesFile, type Library } from '@scrb/storage';
+import {
+  atomicWriteFile,
+  StaleRevisionError,
+  type ChatNotesFile,
+  type Library,
+} from '@scrb/storage';
 import { buildNotesParts, readNotesReplies } from '@scrb/summary';
 import type { CallHandlers } from './dispatch.ts';
+import { exportFileStem } from './export.ts';
 import { requireMeeting, toEngineTranscript } from './meetings.ts';
 
 type Request<K extends keyof BackendCalls> = BackendCalls[K]['request'];
 
-/** Meeting notes by copy and paste. Nothing here sends anything: the user carries the text both ways. */
+/** Meeting notes from the user's own ChatGPT. Nothing here sends anything: the user carries the text both ways. */
 export function createChatNotesHandlers(
   library: Library,
+  revealPath: (file: string) => void,
   now: () => Date = () => new Date(),
 ): CallHandlers {
   const toNotes = async (file: ChatNotesFile): Promise<ChatNotes> => ({
@@ -26,7 +36,7 @@ export function createChatNotesHandlers(
   });
 
   const prepare = async (meetingId: string) => {
-    const { status } = await requireMeeting(library, meetingId);
+    const { status, title, date } = await requireMeeting(library, meetingId);
     if (status === 'recording' || status === 'importing' || status === 'finalPassRunning') {
       throw new ContractError({
         code: 'conflict',
@@ -42,14 +52,44 @@ export function createChatNotesHandlers(
         message: 'This meeting has no transcript text.',
       });
     }
-    return { revision: transcript.revision, engine, parts };
+    return { revision: transcript.revision, engine, parts, stem: exportFileStem(title, date) };
   };
 
   return {
     getNotesPrompt: async (request): Promise<NotesPrompt> => {
       const { meetingId } = request as Request<'getNotesPrompt'>;
       const { revision, parts } = await prepare(meetingId);
-      return { meetingId, revision, parts };
+      return {
+        meetingId,
+        revision,
+        // The transcript itself goes to the file, not to the screen.
+        parts: parts.map(({ part, total, firstLine, lastLine, message }) => ({
+          part,
+          total,
+          firstLine,
+          lastLine,
+          message,
+        })),
+      };
+    },
+    saveNotesFile: async (request): Promise<SaveNotesFileResult> => {
+      const { meetingId, revision, part } = request as Request<'saveNotesFile'>;
+      const current = await prepare(meetingId);
+      if (current.revision !== revision) return { ok: false, reason: 'transcriptChanged' };
+      const wanted = current.parts[part - 1];
+      if (!wanted) {
+        throw new ContractError({ code: 'notFound', message: 'That part does not exist.' });
+      }
+      const folder = library.meetingPaths(meetingId).exports;
+      await mkdir(folder, { recursive: true });
+      const [root, actual] = await Promise.all([realpath(library.paths.root), realpath(folder)]);
+      if (!actual.startsWith(root + path.sep)) throw new Error('exports folder outside library');
+      const suffix = wanted.total > 1 ? `-part-${part}-of-${wanted.total}` : '';
+      const fileName = `${current.stem}-for-ChatGPT${suffix}.txt`;
+      const target = path.join(actual, fileName);
+      await atomicWriteFile(target, wanted.file);
+      revealPath(target);
+      return { ok: true, fileName };
     },
     addChatNotes: async (request): Promise<AddChatNotesResult> => {
       const { meetingId, revision, replies } = request as Request<'addChatNotes'>;
