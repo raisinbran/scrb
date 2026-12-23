@@ -1,0 +1,1 @@
+| 2026-12-22 (PT) | Claude Code / cloud session | Audit of planned and requested features against main 583175ba (docs only). | 16:41 | unavailable | unavailable -> unavailable | unavailable -> unavailable | unavailable | audit / Opus 5.6 / unavailable | 0 | draft PR; pending independent review | Allowance meters and effort are not readable from a cloud session. |
