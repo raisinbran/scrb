@@ -10,6 +10,8 @@
 import type {
   AddChatNotesResult,
   ChatNotes,
+  NotesDetails,
+  NotesLayout,
   NotesPrompt,
   SaveNotesFileResult,
   ActiveImport,
@@ -230,6 +232,11 @@ export interface BackendCalls {
   // Meeting notes from the user's own ChatGPT
   /** @addition The text to paste into ChatGPT. `conflict` while the final transcript is not ready or has no text. */
   getNotesPrompt: { request: { meetingId: MeetingId }; response: NotesPrompt };
+  /** @addition Keeps the format and agenda with the meeting, and the format as the one picked last. */
+  setNotesLayout: {
+    request: { meetingId: MeetingId; layout: NotesLayout };
+    response: NotesPrompt;
+  };
   /**
    * @addition Saves one part's transcript file in the meeting's exports folder, replacing an earlier one, and
    * shows it in the system file manager. A part that does not exist gives `notFound`.
@@ -238,7 +245,7 @@ export interface BackendCalls {
     request: { meetingId: MeetingId; revision: number; part: number };
     response: SaveNotesFileResult;
   };
-  /** @addition Reads one pasted reply per part, in order, and replaces the meeting's notes. */
+  /** @addition Reads one pasted reply per part, in order, and replaces the meeting's notes. Their details are kept. */
   addChatNotes: {
     request: { meetingId: MeetingId; revision: number; replies: string[] };
     response: AddChatNotesResult;
@@ -246,8 +253,13 @@ export interface BackendCalls {
   /** @addition */
   getChatNotes: { request: { meetingId: MeetingId }; response: ChatNotes | null };
   /** @addition */
+  updateNotesDetails: {
+    request: { meetingId: MeetingId; details: NotesDetails };
+    response: ChatNotes;
+  };
+  /** @addition Lines below the removed one stay and move up a level. Agenda lines cannot be removed. */
   removeChatNote: { request: { meetingId: MeetingId; noteId: string }; response: ChatNotes };
-  /** @addition Deleting notes that do not exist does nothing. */
+  /** @addition Deletes the notes and their details; the agenda stays. Does nothing when there are none. */
   deleteChatNotes: { request: { meetingId: MeetingId }; response: void };
 
   // Library
@@ -477,9 +489,11 @@ const CALL_TABLE: Record<CallName, true> = {
   cancelSummary: true,
   updateSummaryItem: true,
   getNotesPrompt: true,
+  setNotesLayout: true,
   saveNotesFile: true,
   addChatNotes: true,
   getChatNotes: true,
+  updateNotesDetails: true,
   removeChatNote: true,
   deleteChatNotes: true,
   listMeetings: true,

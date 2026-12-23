@@ -10,6 +10,8 @@ import {
   type BackendEvents,
   type CallName,
   type ChatNotes,
+  type NotesFormat,
+  type NotesLayout,
   type NotesPrompt,
   type DeleteResult,
   type EventName,
@@ -41,7 +43,7 @@ import {
   type VoiceProfile,
   type WordRange,
 } from '@scrb/contracts';
-import { notesParts, readReplies } from './chat-notes.ts';
+import { initialsOf, notesParts, readReplies, withoutLine } from './chat-notes.ts';
 import {
   APP_INFO,
   DEFAULT_SETTINGS,
@@ -300,6 +302,8 @@ export class MockBackend implements Backend {
   private readonly transcripts = new Map<string, TranscriptSegment[]>();
   private readonly summaries = new Map<string, MeetingSummaryDoc>();
   private readonly chatNotes = new Map<string, { notes: ChatNotes; revision: number }>();
+  private readonly notesLayouts = new Map<string, NotesLayout>();
+  private lastNotesFormat: NotesFormat | null = null;
   private readonly history = new Map<string, { undo: TranscriptEdit[]; redo: TranscriptEdit[] }>();
   private settings: AppSettings = mergeSettings(
     DEFAULT_SETTINGS,
@@ -933,10 +937,13 @@ export class MockBackend implements Backend {
         message: "The final transcript isn't ready yet.",
       });
     }
+    const last = this.lastNotesFormat;
+    const layout = this.notesLayouts.get(meetingId) ?? (last ? { format: last, agenda: '' } : null);
     return {
       meetingId,
       revision: this.revisionOf(meetingId),
-      parts: notesParts(this.transcriptOf(meetingId)),
+      layout,
+      parts: layout ? notesParts(this.transcriptOf(meetingId), layout) : [],
     };
   }
 
@@ -1729,6 +1736,12 @@ export class MockBackend implements Backend {
     },
 
     getNotesPrompt: ({ meetingId }) => this.notesPromptOf(meetingId),
+    setNotesLayout: ({ meetingId, layout }) => {
+      this.findMeeting(meetingId);
+      this.notesLayouts.set(meetingId, layout);
+      this.lastNotesFormat = layout.format;
+      return this.notesPromptOf(meetingId);
+    },
     saveNotesFile: ({ meetingId, revision, part }) => {
       if (revision !== this.revisionOf(meetingId))
         return { ok: false, reason: 'transcriptChanged' };
@@ -1741,7 +1754,9 @@ export class MockBackend implements Backend {
     addChatNotes: ({ meetingId, revision, replies }) => {
       if (revision !== this.revisionOf(meetingId))
         return { ok: false, reason: 'transcriptChanged' };
-      const { parts } = this.notesPromptOf(meetingId);
+      const { parts, layout } = this.notesPromptOf(meetingId);
+      if (!layout)
+        throw new ContractError({ code: 'conflict', message: 'Pick a notes format first.' });
       const read = readReplies(this.transcriptOf(meetingId), parts, replies);
       if (!read.ok) return read;
       const notes: ChatNotes = {
@@ -1749,7 +1764,20 @@ export class MockBackend implements Backend {
         addedAt: new Date().toISOString(),
         outdated: false,
         skipped: read.skipped,
-        items: read.items,
+        format: layout.format,
+        details: this.chatNotes.get(meetingId)?.notes.details ?? {
+          location: '',
+          facilitator: '',
+          noteTaker: '',
+          attendees: this.speakersOf(meetingId).map(({ label }) => ({
+            name: label,
+            initials: initialsOf(label),
+            representing: '',
+            email: '',
+            present: true,
+          })),
+        },
+        lines: read.lines,
       };
       this.chatNotes.set(meetingId, { notes, revision });
       return { ok: true, notes };
@@ -1758,14 +1786,21 @@ export class MockBackend implements Backend {
       this.findMeeting(meetingId);
       return this.chatNotesOf(meetingId);
     },
+    updateNotesDetails: ({ meetingId, details }) => {
+      this.findMeeting(meetingId);
+      const saved = this.chatNotes.get(meetingId);
+      if (!saved)
+        throw new ContractError({ code: 'notFound', message: 'This meeting has no notes.' });
+      this.chatNotes.set(meetingId, { ...saved, notes: { ...saved.notes, details } });
+      return this.chatNotesOf(meetingId)!;
+    },
     removeChatNote: ({ meetingId, noteId }) => {
       this.findMeeting(meetingId);
       const saved = this.chatNotes.get(meetingId);
-      if (!saved?.notes.items.some((item) => item.id === noteId)) {
+      const lines = saved && withoutLine(saved.notes.lines, noteId);
+      if (!lines)
         throw new ContractError({ code: 'notFound', message: 'That note no longer exists.' });
-      }
-      const items = saved.notes.items.filter((item) => item.id !== noteId);
-      this.chatNotes.set(meetingId, { ...saved, notes: { ...saved.notes, items } });
+      this.chatNotes.set(meetingId, { ...saved, notes: { ...saved.notes, lines } });
       return this.chatNotesOf(meetingId)!;
     },
     deleteChatNotes: ({ meetingId }) => {
@@ -1851,6 +1886,7 @@ export class MockBackend implements Backend {
       this.transcripts.delete(meetingId);
       this.summaries.delete(meetingId);
       this.chatNotes.delete(meetingId);
+      this.notesLayouts.delete(meetingId);
       this.history.delete(meetingId);
       this.meetingSpeakers.delete(meetingId);
       // The mock does not track which meeting taught each profile or term, so nothing is removed.

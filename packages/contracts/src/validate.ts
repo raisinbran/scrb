@@ -98,6 +98,25 @@ const replies = list(text(MAX_REPLY));
 const replyList: Check<string[]> = (value): value is string[] =>
   replies(value) && value.length <= MAX_REPLIES;
 
+const notesLayout = shape({
+  format: oneOf('minutes', 'topics', 'decisions'),
+  agenda: text(MAX_TEXT),
+});
+const notesDetails = shape({
+  location: text(MAX_NAME),
+  facilitator: text(MAX_NAME),
+  noteTaker: text(MAX_NAME),
+  attendees: list(
+    shape({
+      name: text(MAX_NAME),
+      initials: text(MAX_NAME),
+      representing: text(MAX_NAME),
+      email: text(MAX_NAME),
+      present: flag,
+    }),
+  ),
+});
+
 const meeting = shape({ meetingId: id });
 const meetingFilter = shape({}, { origin: oneOf('recorded', 'imported'), from: date, to: date });
 const wordRange = shape({ firstWordId: wordId, lastWordId: wordId });
@@ -341,6 +360,7 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   updateSummaryItem: shape({ meetingId: id, update: summaryUpdate }),
 
   getNotesPrompt: meeting,
+  setNotesLayout: shape({ meetingId: id, layout: notesLayout }),
   saveNotesFile: shape({
     meetingId: id,
     revision: int(0, Number.MAX_SAFE_INTEGER),
@@ -352,6 +372,7 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
     replies: replyList,
   }),
   getChatNotes: meeting,
+  updateNotesDetails: shape({ meetingId: id, details: notesDetails }),
   removeChatNote: shape({ meetingId: id, noteId: id }),
   deleteChatNotes: meeting,
 

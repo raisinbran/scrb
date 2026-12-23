@@ -5,6 +5,8 @@ import {
   type AddChatNotesResult,
   type BackendCalls,
   type ChatNotes,
+  type NotesDetails,
+  type NotesFormat,
   type NotesPrompt,
   type SaveNotesFileResult,
 } from '@scrb/contracts';
@@ -12,14 +14,48 @@ import {
   atomicWriteFile,
   StaleRevisionError,
   type ChatNotesFile,
+  type ChatNotesFileLine,
   type Library,
 } from '@scrb/storage';
-import { buildNotesParts, readNotesReplies } from '@scrb/summary';
+import { buildNotesParts, initialsOf, readNotesReplies } from '@scrb/summary';
 import type { CallHandlers } from './dispatch.ts';
 import { exportFileStem } from './export.ts';
-import { requireMeeting, toEngineTranscript } from './meetings.ts';
+import { requireMeeting, toEngineTranscript, UNKNOWN_SPEAKER } from './meetings.ts';
 
 type Request<K extends keyof BackendCalls> = BackendCalls[K]['request'];
+
+type SavedNotes = NonNullable<ChatNotesFile['notes']>;
+
+const LAST_FORMAT_KEY = 'chatNotes.lastFormat';
+const FORMATS: readonly unknown[] = ['minutes', 'topics', 'decisions'] satisfies NotesFormat[];
+const isFormat = (value: unknown): value is NotesFormat => FORMATS.includes(value);
+
+const NO_DETAILS: NotesDetails = { location: '', facilitator: '', noteTaker: '', attendees: [] };
+
+/** Adds everyone who spoke and is not listed yet. What the user typed stays. */
+function withSpeakers(details: NotesDetails, speakers: string[]): NotesDetails {
+  const attendees = [...details.attendees];
+  for (const [name, initials] of initialsOf(speakers)) {
+    if (name === UNKNOWN_SPEAKER) continue;
+    const at = attendees.findIndex((person) => person.name === name);
+    if (at >= 0) attendees[at] = { ...attendees[at]!, initials };
+    else attendees.push({ name, initials, representing: '', email: '', present: true });
+  }
+  return { ...details, attendees };
+}
+
+/** Lines below the removed one move up a level. Null when there is no such line, or it is the agenda's. */
+function withoutLine(lines: ChatNotesFileLine[], id: string): ChatNotesFileLine[] | null {
+  const at = lines.findIndex((line) => line.id === id);
+  const removed = lines[at];
+  if (!removed || removed.kind === 'agenda') return null;
+  const next = lines.findIndex((line, i) => i > at && line.level <= removed.level);
+  const end = next < 0 ? lines.length : next;
+  return lines.flatMap((line, i) => {
+    if (i === at) return [];
+    return [i > at && i < end ? { ...line, level: line.level - 1 } : line];
+  });
+}
 
 /** Meeting notes from the user's own ChatGPT. Nothing here sends anything: the user carries the text both ways. */
 export function createChatNotesHandlers(
@@ -27,13 +63,28 @@ export function createChatNotesHandlers(
   revealPath: (file: string) => void,
   now: () => Date = () => new Date(),
 ): CallHandlers {
-  const toNotes = async (file: ChatNotesFile): Promise<ChatNotes> => ({
-    meetingId: file.meetingId,
-    addedAt: file.addedAt,
-    outdated: (await library.readTranscript(file.meetingId)).revision !== file.transcriptRevision,
-    skipped: file.skipped,
-    items: file.items,
-  });
+  const toNotes = async (file: ChatNotesFile): Promise<ChatNotes | null> => {
+    if (!file.notes) return null;
+    const { transcriptRevision, ...notes } = file.notes;
+    const { revision } = await library.readTranscript(file.meetingId);
+    return { meetingId: file.meetingId, ...notes, outdated: revision !== transcriptRevision };
+  };
+
+  /** The saved notes after `change`; `notFound` when there are none or it returns null. */
+  const changeNotes = async (
+    meetingId: string,
+    message: string,
+    change: (notes: SavedNotes) => SavedNotes | null,
+  ): Promise<ChatNotes> => {
+    await requireMeeting(library, meetingId);
+    const file = await library.updateChatNotes(meetingId, (current) => {
+      const notes = current?.notes && change(current.notes);
+      return notes ? { layout: current.layout, notes } : null;
+    });
+    const notes = file && (await toNotes(file));
+    if (!notes) throw new ContractError({ code: 'notFound', message });
+    return notes;
+  };
 
   const prepare = async (meetingId: string) => {
     const { status, title, date } = await requireMeeting(library, meetingId);
@@ -45,33 +96,53 @@ export function createChatNotesHandlers(
     }
     const transcript = await library.readTranscript(meetingId);
     const { engine } = toEngineTranscript(transcript);
-    const parts = buildNotesParts(engine);
-    if (parts.length === 0) {
+    if (engine.lines.length === 0) {
       throw new ContractError({
         code: 'conflict',
         message: 'This meeting has no transcript text.',
       });
     }
-    return { revision: transcript.revision, engine, parts, stem: exportFileStem(title, date) };
+    const saved = (await library.readChatNotes(meetingId))?.layout;
+    const last = library.settings.get<unknown>(LAST_FORMAT_KEY, null);
+    const layout = saved ?? (isFormat(last) ? { format: last, agenda: '' } : null);
+    return {
+      revision: transcript.revision,
+      engine,
+      layout,
+      parts: layout ? buildNotesParts(engine, layout) : [],
+      stem: exportFileStem(title, date),
+    };
+  };
+
+  const promptOf = async (meetingId: string): Promise<NotesPrompt> => {
+    const { revision, layout, parts } = await prepare(meetingId);
+    return {
+      meetingId,
+      revision,
+      layout,
+      // The transcript itself goes to the file, not to the screen.
+      parts: parts.map(({ part, total, firstLine, lastLine, level, message }) => ({
+        part,
+        total,
+        firstLine,
+        lastLine,
+        level,
+        message,
+      })),
+    };
   };
 
   return {
-    getNotesPrompt: async (request): Promise<NotesPrompt> => {
-      const { meetingId } = request as Request<'getNotesPrompt'>;
-      const { revision, parts } = await prepare(meetingId);
-      return {
-        meetingId,
-        revision,
-        // The transcript itself goes to the file, not to the screen.
-        parts: parts.map(({ part, total, firstLine, lastLine, level, message }) => ({
-          part,
-          total,
-          firstLine,
-          lastLine,
-          level,
-          message,
-        })),
-      };
+    getNotesPrompt: (request) => promptOf((request as Request<'getNotesPrompt'>).meetingId),
+    setNotesLayout: async (request): Promise<NotesPrompt> => {
+      const { meetingId, layout } = request as Request<'setNotesLayout'>;
+      await requireMeeting(library, meetingId);
+      await library.updateChatNotes(meetingId, (current) => ({
+        layout,
+        notes: current?.notes ?? null,
+      }));
+      library.settings.set(LAST_FORMAT_KEY, layout.format);
+      return promptOf(meetingId);
     },
     saveNotesFile: async (request): Promise<SaveNotesFileResult> => {
       const { meetingId, revision, part } = request as Request<'saveNotesFile'>;
@@ -96,22 +167,37 @@ export function createChatNotesHandlers(
       const { meetingId, revision, replies } = request as Request<'addChatNotes'>;
       const current = await prepare(meetingId);
       if (current.revision !== revision) return { ok: false, reason: 'transcriptChanged' };
-      const read = readNotesReplies(current.engine, current.parts, replies);
+      const { engine, layout, parts } = current;
+      if (!layout) {
+        throw new ContractError({ code: 'conflict', message: 'Pick a notes format first.' });
+      }
+      const read = readNotesReplies(engine, layout, parts, replies);
       if (!read.ok) return read;
+      const speakers = engine.lines.map((line) => line.speaker);
       try {
-        const file = await library.saveChatNotes(meetingId, {
-          transcriptRevision: revision,
-          addedAt: now().toISOString(),
-          skipped: read.skipped,
-          items: read.notes.map(({ kind, text, startSec, missing }, index) => ({
-            id: `note-${index + 1}`,
-            kind,
-            text,
-            sourceMs: Math.round(startSec * 1000),
-            missing,
-          })),
-        });
-        return { ok: true, notes: await toNotes(file) };
+        const file = await library.updateChatNotes(
+          meetingId,
+          (before) => ({
+            layout,
+            notes: {
+              transcriptRevision: revision,
+              addedAt: now().toISOString(),
+              skipped: read.skipped,
+              format: layout.format,
+              details: withSpeakers(before?.notes?.details ?? NO_DETAILS, speakers),
+              lines: read.lines.map((line, index) => ({
+                id: `line-${index + 1}`,
+                kind: line.kind,
+                level: line.level,
+                text: line.text,
+                sourceMs: line.kind === 'note' ? Math.round(line.startSec * 1000) : null,
+                missing: line.kind === 'note' ? line.missing : [],
+              })),
+            },
+          }),
+          revision,
+        );
+        return { ok: true, notes: (await toNotes(file!))! };
       } catch (error) {
         if (error instanceof StaleRevisionError) return { ok: false, reason: 'transcriptChanged' };
         throw error;
@@ -123,19 +209,26 @@ export function createChatNotesHandlers(
       const file = await library.readChatNotes(meetingId);
       return file && toNotes(file);
     },
-    removeChatNote: async (request): Promise<ChatNotes> => {
+    updateNotesDetails: (request) => {
+      const { meetingId, details } = request as Request<'updateNotesDetails'>;
+      return changeNotes(meetingId, 'This meeting has no notes.', (notes) => ({
+        ...notes,
+        details,
+      }));
+    },
+    removeChatNote: (request) => {
       const { meetingId, noteId } = request as Request<'removeChatNote'>;
-      await requireMeeting(library, meetingId);
-      const file = await library.removeChatNote(meetingId, noteId);
-      if (!file) {
-        throw new ContractError({ code: 'notFound', message: 'That note no longer exists.' });
-      }
-      return toNotes(file);
+      return changeNotes(meetingId, 'That note no longer exists.', (notes) => {
+        const lines = withoutLine(notes.lines, noteId);
+        return lines && { ...notes, lines };
+      });
     },
     deleteChatNotes: async (request) => {
       const { meetingId } = request as Request<'deleteChatNotes'>;
       await requireMeeting(library, meetingId);
-      await library.deleteChatNotes(meetingId);
+      await library.updateChatNotes(meetingId, (current) =>
+        current?.notes ? { layout: current.layout, notes: null } : null,
+      );
     },
   };
 }

@@ -535,6 +535,18 @@ export interface SummaryProgress {
 
 // Meeting notes from the user's own ChatGPT
 
+/**
+ * `minutes`: what each person said, under the meeting's agenda. `topics`: under topics that ChatGPT picks.
+ * `decisions`: only decisions, actions and open points.
+ */
+export type NotesFormat = 'minutes' | 'topics' | 'decisions';
+
+export interface NotesLayout {
+  format: NotesFormat;
+  /** The agenda the user pasted, used by `minutes`. It may be empty. */
+  agenda: string;
+}
+
 /** One transcript file for the user to attach, and the message to paste with it. Line numbers start at 1 and run through the whole meeting. */
 export interface NotesPromptPart {
   part: number;
@@ -550,18 +562,40 @@ export interface NotesPrompt {
   meetingId: MeetingId;
   /** The transcript revision the parts were made from; `addChatNotes` sends it back. */
   revision: number;
+  /** This meeting's own, else the format picked last. Null until a format was picked once. */
+  layout: NotesLayout | null;
+  /** Empty while `layout` is null. */
   parts: NotesPromptPart[];
 }
 
-export type ChatNoteKind = 'decision' | 'action' | 'open';
-
-export interface ChatNote {
+/** One line of the notes, in reading order. Level 0 is a numbered item and 3 is the deepest. */
+export interface ChatNotesLine {
   id: string;
-  kind: ChatNoteKind;
+  /** `agenda`: the agenda's own words. `topic`: a title ChatGPT added. `note`: what was said. */
+  kind: 'agenda' | 'topic' | 'note';
+  level: number;
   text: string;
-  sourceMs: number;
+  /** Where a `note` was said. Null for the other kinds. */
+  sourceMs: number | null;
   /** Names and numbers in `text` that the cited lines do not contain. Empty does not mean the note is right. */
   missing: string[];
+}
+
+export interface NotesAttendee {
+  name: string;
+  /** What the notes call them. Empty for someone who did not speak. */
+  initials: string;
+  representing: string;
+  email: string;
+  present: boolean;
+}
+
+/** What the top of the notes says and the recording does not. Unknown fields are empty. */
+export interface NotesDetails {
+  location: string;
+  facilitator: string;
+  noteTaker: string;
+  attendees: NotesAttendee[];
 }
 
 /** `transcriptChanged`: nothing was saved, because the file would not match the revision asked for. */
@@ -576,7 +610,9 @@ export interface ChatNotes {
   outdated: boolean;
   /** Rows of the pasted replies that could not be used. */
   skipped: number;
-  items: ChatNote[];
+  format: NotesFormat;
+  details: NotesDetails;
+  lines: ChatNotesLine[];
 }
 
 /** On failure nothing is saved and earlier notes are kept. */

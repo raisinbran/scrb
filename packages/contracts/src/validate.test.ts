@@ -342,6 +342,22 @@ describe('isValidRequest', () => {
     for (const rate of [0.24, 2.01, Number.NaN, Infinity]) expect(request(rate)).toBe(false);
   });
 
+  it('checks the notes format, agenda and details', () => {
+    const layout = (value: unknown) =>
+      isValidRequest('setNotesLayout', { meetingId: 'one', layout: value });
+    expect(layout({ format: 'minutes', agenda: '1. Budget' })).toBe(true);
+    expect(layout({ format: 'poem', agenda: '' })).toBe(false);
+    expect(layout({ format: 'topics', agenda: 'x'.repeat(20_001) })).toBe(false);
+    const person = { name: 'Ana', initials: 'AN', representing: '', email: '', present: true };
+    const details = (attendees: unknown[]) =>
+      isValidRequest('updateNotesDetails', {
+        meetingId: 'one',
+        details: { location: '', facilitator: '', noteTaker: '', attendees },
+      });
+    expect(details([person])).toBe(true);
+    expect(details([{ ...person, present: 'yes' }])).toBe(false);
+  });
+
   it('caps the size and number of pasted ChatGPT replies', () => {
     const request = (replies: unknown) =>
       isValidRequest('addChatNotes', { meetingId: 'one', revision: 3, replies });
