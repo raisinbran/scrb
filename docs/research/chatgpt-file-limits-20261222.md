@@ -8,7 +8,8 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 - **Copying in parts gains little.** ChatGPT now turns any paste over 10,000 characters into an attached file. One of our parts is about 33,000 characters, so it becomes a file anyway.
 - **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
 - **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
-- **Instant failed on 8 hours but worked on 1 hour.** On a one-hour meeting it found all 8 hidden decisions in both of two tries.
+- **A 2-hour meeting at Medium in Codex gave usable minutes.** They held 31 of the 33 decisions people had noted, under the pasted agenda.
+- **Instant failed on 8 hours but worked on 1 hour.** Codex has no Instant. On a one-hour meeting it found all 8 hidden decisions in both of two tries.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
 
@@ -143,15 +144,40 @@ Two files of joined AMI meetings, with no hidden decisions. The aim was to count
 | ES2008a to d               | 2.2 h  | 1,301 | 33,023 | 33                        | No answer |
 | The same plus TS3003a to d | 4.6 h  | 2,519 | 59,965 | 64                        | No answer |
 
-**The cause is not known.** Three things changed from the 1-hour test that passed:
+Both tries were in Codex, and that is the likely cause. OpenAI's page on [agentic tools][agentic] says "Codex threads do not support Instant." So these two failures say nothing about how long a file Instant can read. The longest it is known to read to its end is still 1 hour.
 
-- The files are longer.
-- The message is new. It asks for an indented outline under an agenda, not a list.
-- The owner's report names Codex, which [OpenAI describes][merge] as separate from ChatGPT chats. The 1-hour test was meant for an ordinary chat.
+## Codex and ChatGPT
 
-So this does not show where Instant stops. The longest file Instant has read to its end is still 1 hour. The 2-hour file is also well inside the published 54K-token window, so the window alone does not explain that failure.
+The owner asked for this to be checked, because OpenAI changed the product in December 2026. What its help pages say (stored copies that show only "Updated: 12 hours ago" or "36 minutes ago"):
 
-Next: the 2-hour file at Medium in an ordinary chat, with the same message.
+- Codex "remains a separate view in the ChatGPT desktop app", with its own chat history ([agentic tools][agentic]). Chat and Work are what merged ([merge page][merge]).
+- They share one usage allowance and mostly the same models and levels. Codex has no Instant.
+- New Codex chats on Business start with GPT-6.2 Sol at Medium.
+
+Whether the 1-hour and 8-hour tests above ran in Codex or in an ordinary chat was not recorded.
+
+## Result for 2 hours at Medium in Codex, 2026-12-23 (PT), run by the owner
+
+The same 2.2-hour file and message, GPT-6.2 Sol. The message asks for minutes under a pasted agenda, in the layout the owner uses. One try, complete reply of 644 lines. Usage went from 58% to 53% of the 5-hour limit and from 68% to 67% of the weekly limit.
+
+| Check                                           | Result                                                               |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| Read by Scribe's own reader                     | All 644 lines, after a fix for two one-word titles it first left out |
+| Agenda kept in its own words and order          | Yes, all 18 lines                                                    |
+| Agenda item nobody discussed ("Warehouse move") | Left empty, nothing invented                                         |
+| Decisions people had noted in the corpus        | 31 of 33 clearly there, 2 only in part                               |
+| Actions people had noted (16 usable)            | 15 clearly there, 1 only in part                                     |
+| Spread from start to end                        | 56 to 109 notes in each eighth of the file                           |
+| Accuracy sample: every 48th note, 13 in all     | All 13 match the lines they cite                                     |
+
+The matching and the accuracy sample were judged by the author of this page, not independently. The two partial decisions are the split between a main and a special remote, and one colour for all buttons, which the notes record as suggestions.
+
+What it showed about the message and the reader:
+
+- **Too long.** About 29 lines for every 1,000 words spoken. That is far more than finished minutes usually need. The message now asks for agreements and repeats to go into the note they answer, and for points about running the meeting to be left out. That wording is untested.
+- **Too many warnings.** 75 of 624 notes were flagged because a name or number was not in the cited lines. Many were spoken numbers such as "twelve point five" or letters such as "T_V_". The reader now understands these, and 39 are flagged. A third of those are tasks where the person was named by role and not by name.
+
+What it does not show: other meetings, other formats, or whether a second try gives the same notes.
 
 ## Recommendation
 
@@ -167,6 +193,7 @@ Next: the 2-hour file at Medium in an ordinary chat, with the same message.
 [rn1]: https://latest.md/chatgpt/29969
 [rn2]: https://releasebot.io/updates/openai/chatgpt
 [rn3]: https://www.ai-club.cn/frontier-article/82405
+[agentic]: https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt
 [ent]: https://help.openai.com/en/articles/10029836-optimizing-file-uploads-in-chatgpt-enterprise
 [faq]: https://help.openai.com/en/articles/8555545-file-uploads-faq
 [paste1]: https://clipboardai.app/blog/articles/chatgpt-paste-character-limit
