@@ -31,7 +31,7 @@ interface SectionProps {
   onPlay(ms: number): void;
 }
 
-/** Meeting notes the user carries to and from their own ChatGPT. */
+/** Meeting notes the user carries to and from their own AI chat. */
 export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: SectionProps) {
   const backend = useBackend();
   const load = useCallback(
@@ -42,6 +42,7 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
   const [dialog, setDialog] = useState<'prepare' | 'delete' | null>(null);
   /** Details typed since the notes were loaded. */
   const typed = useRef<NotesDetails | null>(null);
+  const [savedAs, setSavedAs] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { busy, error, run } = useAction();
 
@@ -82,7 +83,7 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
         {(notes) => (
           <>
             <div className={styles.summaryBar}>
-              <h3 className={styles.sectionTitle}>Meeting notes from your ChatGPT</h3>
+              <h3 className={styles.sectionTitle}>Meeting notes from your AI chat</h3>
               {notes && <span className={styles.badgeWarning}>Unchecked draft</span>}
               {notes?.outdated && (
                 <Tooltip label="The transcript changed after these notes were added.">
@@ -111,6 +112,17 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
                   >
                     {copied ? 'Copied' : 'Copy notes'}
                   </Button>
+                  <Button
+                    disabled={busy || notes.lines.length === 0}
+                    onClick={() =>
+                      void run(async () => {
+                        const file = await backend.call('saveNotesDocument', { meetingId });
+                        if (file) setSavedAs(file.fileName);
+                      })
+                    }
+                  >
+                    Save as Word
+                  </Button>
                   {prepare('Replace', 'secondary')}
                   <Button variant="danger" onClick={() => setDialog('delete')}>
                     Delete notes
@@ -118,6 +130,11 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
                 </>
               )}
             </div>
+            {notes && savedAs && (
+              <p role="status" className={styles.muted}>
+                Saved: {savedAs}
+              </p>
+            )}
             {notes ? (
               <Notes
                 key={notes.addedAt}
@@ -132,10 +149,10 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
             ) : (
               <>
                 <p className={styles.muted}>
-                  Scribe saves a transcript file. You attach it in your own ChatGPT, then paste the
-                  reply back.
+                  Scribe saves a transcript file. You attach it in your own AI chat, such as
+                  ChatGPT, then give Scribe the reply.
                 </p>
-                {prepare('Prepare for ChatGPT', 'primary')}
+                {prepare('Prepare for AI chat', 'primary')}
               </>
             )}
           </>
@@ -170,8 +187,8 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
           }}
         >
           <p>
-            This removes the notes from ChatGPT and the details you typed above them. The agenda,
-            the recording, the transcript and the summary stay.
+            This removes the notes from the AI chat and the details you typed above them. The
+            agenda, the recording, the transcript and the summary stay.
           </p>
         </ActionDialog>
       )}
@@ -206,7 +223,7 @@ function Notes({ meetingId, heading, notes, busy, onTyped, onRemove, onPlay }: N
   return (
     <>
       <p className={styles.muted}>
-        ChatGPT can be wrong or miss things. Check each line against the recording.
+        AI can be wrong or miss things. Check each line against the recording.
         {skipped > 0 &&
           ` Scribe left out ${skipped} ${skipped === 1 ? 'line' : 'lines'} it couldn't match to the transcript.`}
       </p>

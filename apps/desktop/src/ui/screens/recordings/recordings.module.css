@@ -1018,8 +1018,18 @@
 }
 
 .notesWarning {
+  display: block;
   font-size: var(--text-sm);
-  color: var(--color-warning);
+}
+
+.notesWarning p,
+.notesWarning ul {
+  margin: 0;
+}
+
+.notesWarning ul {
+  padding-inline-start: var(--space-4);
+  margin-top: var(--space-1);
 }
 
 .notesError {
