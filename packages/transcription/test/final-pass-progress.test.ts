@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -152,6 +152,38 @@ describe('runFinalPass saved progress', () => {
     expect(await rerun(filtered)).toEqual([]);
     writeFileSync(file('filter'), 'an updated invented tool');
     expect(await rerun(filtered)).toEqual(['words mic']);
+  });
+
+  it('notices new bytes behind the same name, size and modification time', async () => {
+    const old = new Date('2026-01-02T03:04:05Z');
+    const names = ['mic.wav', 'meeting.wav', 'speech', 'vad', 'seg', 'emb', 'whisper', 'sherpa'];
+    for (const name of names) utimesSync(file(name), old, old);
+    await runFinalPass(options());
+    const replace = async (name: string) => {
+      const before = statSync(file(name));
+      // Some file systems move their clock only every few milliseconds.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      writeFileSync(file(name), 'INVENTED');
+      utimesSync(file(name), old, old);
+      const after = statSync(file(name));
+      expect([after.size, after.mtimeMs]).toEqual([before.size, before.mtimeMs]);
+      h.ran = [];
+      await runFinalPass(options());
+      return h.ran;
+    };
+    const words = ['words mic', 'words meeting'];
+    expect(await replace('mic.wav')).toEqual(['words mic']);
+    expect(await replace('meeting.wav')).toEqual(['words meeting', 'voices']);
+    for (const name of ['speech', 'vad', 'whisper']) expect(await replace(name)).toEqual(words);
+    for (const name of ['seg', 'emb', 'sherpa']) expect(await replace(name)).toEqual(['voices']);
+  });
+
+  it('keeps stages when only the times of the audio changed', async () => {
+    await runFinalPass(options());
+    utimesSync(file('mic.wav'), new Date(), new Date('2026-01-02T03:04:05Z'));
+    h.ran = [];
+    await runFinalPass(options());
+    expect(h.ran).toEqual([]);
   });
 
   it('redoes a stage whose saved file is damaged', async () => {

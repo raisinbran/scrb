@@ -19,7 +19,7 @@ import {
   type MicDecision,
   type MicDiagnostics,
 } from './micSeparation.js';
-import { fileMark, PassProgress } from './passProgress.js';
+import { contentMark, fileMark, PassProgress } from './passProgress.js';
 import { SherpaWorker, type RawSegment } from './sherpa.js';
 import {
   assignSpeakers,
@@ -381,20 +381,15 @@ interface HeardVoices {
 }
 
 async function audioMarks(tracks: TrackInput[]): Promise<unknown> {
-  return Promise.all(
-    tracks.map(({ kind, source }) =>
-      'wavPath' in source
-        ? fileMark(source.wavPath)
-        : Promise.all(
-            source.chunks.map(async ({ path, startMs, durationMs }) => [
-              kind,
-              await fileMark(path),
-              startMs,
-              durationMs,
-            ]),
-          ),
-    ),
-  );
+  const marks: unknown[] = [];
+  for (const { kind, source } of tracks) {
+    if ('wavPath' in source) marks.push([kind, await contentMark(source.wavPath)]);
+    else {
+      for (const { path, startMs, durationMs } of source.chunks)
+        marks.push([kind, await contentMark(path), startMs, durationMs]);
+    }
+  }
+  return marks;
 }
 
 const isWords = (value: unknown): value is WhisperWord[] => Array.isArray(value);
