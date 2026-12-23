@@ -106,8 +106,8 @@ export function ChatNotesSection({ meetingId, unfinished, onPlay }: SectionProps
             ) : (
               <>
                 <p className={styles.muted}>
-                  Scribe prepares the text. You paste it into your own ChatGPT, then paste the reply
-                  back.
+                  Scribe saves a transcript file. You attach it in your own ChatGPT, then paste the
+                  reply back.
                 </p>
                 {prepare('Prepare for ChatGPT', 'primary')}
               </>

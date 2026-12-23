@@ -31,12 +31,13 @@ export function ChatNotesDialog({ meetingId, onAdded, onClose }: DialogProps) {
   return (
     <Modal title="Meeting notes with your ChatGPT" onClose={onClose}>
       <p className={`${styles.bannerWarning} ${styles.notesWarning}`}>
-        The transcript, with speaker names, leaves this computer when you paste it: it goes to
+        The transcript, with speaker names, leaves this computer when you attach it: it goes to
         OpenAI. Check your ChatGPT data controls, and only share meetings you are allowed to share.
       </p>
       {changed && (
         <p role="alert" className={styles.notesError}>
-          The transcript changed since you copied it. Nothing was saved. Copy the text again.
+          The transcript changed, so the file no longer matches. No notes were added. Save the file
+          and start again.
         </p>
       )}
       <DataView state={state}>
@@ -76,13 +77,36 @@ function Parts({
   const backend = useBackend();
   const { meetingId, revision, parts } = prompt;
   const [replies, setReplies] = useState(() => parts.map(() => ''));
+  const [files, setFiles] = useState<Record<number, string>>({});
   const [copied, setCopied] = useState<number[]>([]);
   /** The part whose rows the backend could not use, until its reply changes. */
   const [refused, setRefused] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const ready = replies.every(isReadableReply);
-  const next = parts.find(({ part }) => !copied.includes(part))?.part;
+  /** The one step to do next, so the dialog has a single primary button. */
+  const next = parts
+    .flatMap(({ part }) => [
+      { part, step: 'save', done: part in files },
+      { part, step: 'copy', done: copied.includes(part) },
+    ])
+    .find(({ done }) => !done);
+  const variant = (part: number, step: string) =>
+    !ready && next?.part === part && next.step === step ? 'primary' : 'secondary';
+
+  const save = async (part: number) => {
+    setError(null);
+    setSaving(true);
+    try {
+      const result = await backend.call('saveNotesFile', { meetingId, revision, part });
+      if (result.ok) setFiles((before) => ({ ...before, [part]: result.fileName }));
+      else onChanged();
+    } catch {
+      setError('The file could not be saved. Check that the library folder is available.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const copy = async (part: number, text: string) => {
     setError(null);
@@ -90,9 +114,7 @@ function Parts({
       await writeClipboardText(text);
       setCopied((before) => [...before, part]);
     } catch {
-      setError(
-        'The text could not be copied. Open "See exactly what gets copied" to copy it by hand.',
-      );
+      setError('The message could not be copied. Open "See the message" to copy it by hand.');
     }
   };
 
@@ -113,7 +135,7 @@ function Parts({
 
   return (
     <>
-      {parts.map(({ part, total, firstLine, lastLine, text }, index) => {
+      {parts.map(({ part, total, firstLine, lastLine, level, message }, index) => {
         const reply = replies[index]!;
         const unreadable = reply.trim() !== '' && !isReadableReply(reply);
         const problem = unreadable ? UNREADABLE : refused === part ? NOTHING_USABLE : null;
@@ -127,16 +149,33 @@ function Parts({
             )}
             <div className={styles.inlineActions}>
               <Button
-                variant={part === next && !ready ? 'primary' : 'secondary'}
-                onClick={() => void copy(part, text)}
+                variant={variant(part, 'save')}
+                disabled={saving}
+                onClick={() => void save(part)}
               >
-                {total > 1 ? `Copy part ${part}` : 'Copy'}
+                {total > 1 ? `Save file ${part}` : 'Save transcript file'}
               </Button>
               <span className={styles.muted} role="status">
-                Lines {firstLine} to {lastLine}
-                {copied.includes(part) ? ' · Copied' : ''}
+                {files[part]
+                  ? `Saved: ${files[part]}`
+                  : total > 1
+                    ? `Lines ${firstLine} to ${lastLine}`
+                    : 'Opens its folder when saved'}
               </span>
             </div>
+            <div className={styles.inlineActions}>
+              <Button variant={variant(part, 'copy')} onClick={() => void copy(part, message)}>
+                {total > 1 ? `Copy message ${part}` : 'Copy message'}
+              </Button>
+              <span className={styles.muted} role="status">
+                {copied.includes(part) ? 'Copied' : ''}
+              </span>
+            </div>
+            <p className={styles.muted}>
+              Start a new chat in ChatGPT at {level === 'instant' ? 'Instant' : 'Medium'} level or
+              higher. Attach the file, paste the message and send. If no answer comes, try again in
+              another new chat.
+            </p>
             <textarea
               className={styles.input}
               rows={3}
@@ -158,9 +197,9 @@ function Parts({
         );
       })}
       <details>
-        <summary className={styles.muted}>See exactly what gets copied</summary>
+        <summary className={styles.muted}>See the message</summary>
         <pre className={styles.notesPreview} tabIndex={0}>
-          {parts.map(({ text }) => text).join('\n\n')}
+          {parts.map(({ message }) => message).join('\n\n')}
         </pre>
       </details>
       {error && (

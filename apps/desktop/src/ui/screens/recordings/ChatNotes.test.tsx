@@ -48,12 +48,8 @@ describe('meeting notes from ChatGPT', () => {
     fireEvent.click(await button('Prepare for ChatGPT'));
     return screen.findByRole('dialog', { name: 'Meeting notes with your ChatGPT' });
   };
-  /** The mock's short meetings make two parts; the second has nothing to report. */
-  const paste = async (text: string) => {
-    const [first, second] = await screen.findAllByLabelText(/^ChatGPT's reply to part/);
-    fireEvent.change(second!, { target: { value: '{"claims":[]}' } });
-    fireEvent.change(first!, { target: { value: text } });
-  };
+  const paste = async (text: string) =>
+    fireEvent.change(await screen.findByLabelText("ChatGPT's reply"), { target: { value: text } });
   const addNotes = async () => {
     await openDialog();
     await paste(REPLY);
@@ -61,15 +57,16 @@ describe('meeting notes from ChatGPT', () => {
     await screen.findByText('Unchecked draft');
   };
 
-  it('says the transcript leaves the computer, and copies the text it shows', async () => {
+  it('says the transcript leaves the computer, saves the file and copies the message it shows', async () => {
     show();
     const dialog = await openDialog();
-    expect(within(dialog).getByText(/leaves this computer when you paste it/)).toBeTruthy();
-    fireEvent.click(await button('Copy part 1'));
-    expect(await screen.findByText(/Copied/)).toBeTruthy();
-    fireEvent.click(await button('Copy part 2'));
-    await waitFor(() => expect(copied).toHaveLength(2));
-    expect(dialog.querySelector('pre')!.textContent).toBe(copied.join('\n\n'));
+    expect(within(dialog).getByText(/leaves this computer when you attach it/)).toBeTruthy();
+    expect(within(dialog).getByText(/at Instant level or higher/)).toBeTruthy();
+    fireEvent.click(await button('Save transcript file'));
+    expect(await screen.findByText('Saved: transcript-for-ChatGPT.txt')).toBeTruthy();
+    fireEvent.click(await button('Copy message'));
+    expect(await screen.findByText('Copied')).toBeTruthy();
+    expect(dialog.querySelector('pre')!.textContent).toBe(copied.join());
   });
 
   it('keeps Add notes greyed until the reply is readable', async () => {
@@ -123,11 +120,9 @@ describe('meeting notes from ChatGPT', () => {
       remember: false,
     });
     fireEvent.click(await button('Add notes'));
-    expect((await screen.findByRole('alert')).textContent).toContain('Nothing was saved');
+    expect((await screen.findByRole('alert')).textContent).toContain('No notes were added');
     await waitFor(() =>
-      expect(
-        (screen.getByLabelText("ChatGPT's reply to part 1") as HTMLTextAreaElement).value,
-      ).toBe(''),
+      expect((screen.getByLabelText("ChatGPT's reply") as HTMLTextAreaElement).value).toBe(''),
     );
   });
 
@@ -144,18 +139,21 @@ describe('meeting notes from ChatGPT', () => {
     expect(await button('Prepare for ChatGPT')).toBeTruthy();
   });
 
-  it('drops the part wording when the meeting fits in one', async () => {
-    const real = backend.call.bind(backend);
-    const { parts, ...rest } = await real('getNotesPrompt', { meetingId: 'meeting-imported' });
+  it('gives each file its own buttons and reply when a meeting needs two', async () => {
+    const real = backend.call.bind(backend) as (name: string, request: unknown) => unknown;
+    const prompt = await backend.call('getNotesPrompt', { meetingId: 'meeting-imported' });
+    const [only] = prompt.parts;
+    const parts = [1, 2].map((part) => ({ ...only!, part, total: 2, level: 'medium' }));
     vi.spyOn(backend, 'call').mockImplementation(((name: string, request: unknown) =>
       name === 'getNotesPrompt'
-        ? Promise.resolve({ ...rest, parts: [{ ...parts[0]!, total: 1 }] })
-        : (real as (name: string, request: unknown) => unknown)(name, request)) as never);
+        ? Promise.resolve({ ...prompt, parts })
+        : real(name, request)) as never);
     show();
     await openDialog();
-    expect(await button('Copy')).toBeTruthy();
-    expect(screen.getByLabelText("ChatGPT's reply")).toBeTruthy();
-    expect(screen.queryByText(/Part 1/)).toBeNull();
+    expect(await button('Save file 2')).toBeTruthy();
+    expect(await button('Copy message 2')).toBeTruthy();
+    expect(screen.getByLabelText("ChatGPT's reply to part 2")).toBeTruthy();
+    expect(screen.getAllByText(/at Medium level or higher/)).toHaveLength(2);
   });
 
   it('is greyed with the reason while the final transcript is not ready', async () => {
