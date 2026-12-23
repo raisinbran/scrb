@@ -264,8 +264,8 @@ function Steps({
             </div>
             <p className={styles.muted}>
               Start a new chat in ChatGPT at {level === 'instant' ? 'Instant' : 'Medium'} level or
-              higher. Attach the file, paste the message and send. If no answer comes, try again in
-              another new chat.
+              higher, or in Codex at Medium, because Codex has no Instant. Attach the file, paste
+              the message and send. If no answer comes, try again in another new chat.
             </p>
             <textarea
               className={styles.input}
