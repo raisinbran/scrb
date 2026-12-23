@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { statfs } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
@@ -28,6 +29,13 @@ import { errorFields, type Library } from '@scrb/storage';
 import type { CallHandlers } from './dispatch.ts';
 import { listInputDevices, listMeetingApps, resolveSources } from './sources.ts';
 import { MicCheckController } from './mic-check.ts';
+import {
+  DISK_CHECK_MS,
+  DISK_OK_BYTES,
+  LOW_DISK_BYTES,
+  MicSilenceTimer,
+  anyAlive,
+} from './recording-watch.ts';
 import { LiveCaptureSession, type LiveSetup } from './live-feed.ts';
 
 type Emit = <K extends EventName>(name: K, payload: BackendEvents[K]) => void;
@@ -52,6 +60,11 @@ function recoveryDecoder(helper: string): DecodeRecoveryChunk | null {
   return existsSync(ffmpeg)
     ? (path, signal) => decodeChunk(toolsIn(dirname(helper)), path, signal)
     : null;
+}
+
+async function freeBytesAt(dir: string): Promise<number> {
+  const info = await statfs(dir);
+  return Number(info.bavail) * Number(info.bsize);
 }
 
 function lockHeld(helper: string, lock: string): boolean {
@@ -90,6 +103,14 @@ export interface SourceStore {
   save(selection: SourceSelection): void;
 }
 
+export interface RecordingWatch {
+  /** The "No audio detected warning" setting. */
+  micSilenceWarning?: () => boolean;
+  /** Free space where recordings are saved. */
+  freeBytes?: () => Promise<number>;
+  anyAlive?: (pids: readonly number[]) => boolean;
+}
+
 /** Runs real recordings for the UI. One recording at a time. */
 export class RecordingController {
   private state: RecordingState = IDLE;
@@ -111,6 +132,11 @@ export class RecordingController {
   private activeSilenceScan: AbortController | null = null;
   private silenceScan: Promise<void> | null = null;
   private shuttingDown = false;
+  private readonly micSilence = new MicSilenceTimer();
+  private nextDiskCheck = 0;
+  /** The picked app's processes, watched here where the helper does not report their exit. */
+  private meetingPids: number[] = [];
+  private meetingAppClosed = false;
 
   constructor(
     private readonly library: Library,
@@ -124,6 +150,7 @@ export class RecordingController {
     private readonly beforeCaptureStart: () => Promise<void> = async () => undefined,
     private readonly echoCancellation: () => boolean = () => false,
     private readonly buildVoiceProfiles: () => boolean = () => true,
+    private readonly watch: RecordingWatch = {},
   ) {
     this.micCheck = new MicCheckController(
       helper,
@@ -255,13 +282,92 @@ export class RecordingController {
   }
 
   private streamDead(track: Track): void {
+    if (track === 'microphone') this.micSilence.reset();
+    // Losing the stream is expected once its app has closed, and that warning already says so.
+    if (track === 'meeting' && this.meetingAppClosed) return;
     if (this.deadStreams.has(track)) return;
     this.deadStreams.add(track);
     this.warn({ kind: 'audioMissing', track, message: streamDeadMessage(track) }, 'warning');
   }
 
+  /** Only a microphone that is open, allowed and recording can be called silent. */
+  private micLevel(micDb: number, now: number): void {
+    const watching =
+      this.state.status === 'recording' &&
+      !this.deadStreams.has('microphone') &&
+      !this.blockedTracks.has('microphone') &&
+      (this.watch.micSilenceWarning?.() ?? true);
+    if (!watching) this.micSilence.reset();
+    const silent = watching && this.micSilence.sample(micDb, now);
+    const warned = this.health?.warnings.some((w) => w.kind === 'micSilent') ?? false;
+    if (silent && !warned) {
+      this.warn(
+        { kind: 'micSilent', track: 'microphone', message: 'No sound from the microphone.' },
+        'warning',
+      );
+    } else if (!silent && warned) this.clearWarning((w) => w.kind === 'micSilent');
+  }
+
+  private meetingAppExited(): void {
+    if (this.meetingAppClosed) return;
+    this.meetingAppClosed = true;
+    this.deadStreams.delete('meeting');
+    this.clearWarning(
+      (w) =>
+        w.track === 'meeting' &&
+        (w.message === streamDeadMessage('meeting') ||
+          w.message === trackMissingMessage('meeting')),
+    );
+    this.warn(
+      {
+        kind: 'meetingAppExited',
+        track: 'meeting',
+        message: 'The meeting app closed, so its sound has stopped.',
+      },
+      'warning',
+    );
+  }
+
+  private watchMeetingApp(source: number[] | 'wholeComputer'): void {
+    this.meetingAppClosed = false;
+    // The Windows helper reports the exit itself. -1 stands for an app that was not running.
+    this.meetingPids =
+      source === 'wholeComputer' || process.platform === 'win32'
+        ? []
+        : source.filter((pid) => pid > 0);
+  }
+
+  private async checkDisk(meetingId: string): Promise<void> {
+    let free: number;
+    try {
+      free = await (this.watch.freeBytes?.() ?? freeBytesAt(this.library.paths.root));
+    } catch {
+      return; // A drive that cannot be measured is not evidence of a full one.
+    }
+    if (this.state.meetingId !== meetingId || !this.health) return;
+    this.health = { ...this.health, diskFreeBytes: free };
+    const warned = this.health.warnings.some((w) => w.kind === 'lowDisk');
+    if (free < LOW_DISK_BYTES && !warned) {
+      this.warn(
+        { kind: 'lowDisk', message: 'Less than 2 GB of free space is left for recordings.' },
+        'warning',
+      );
+    } else if (free >= DISK_OK_BYTES && warned) this.clearWarning((w) => w.kind === 'lowDisk');
+  }
+
   private tick(): void {
     const now = Date.now();
+    if (this.state.meetingId && now >= this.nextDiskCheck) {
+      this.nextDiskCheck = now + DISK_CHECK_MS;
+      void this.checkDisk(this.state.meetingId);
+    }
+    if (
+      !this.meetingAppClosed &&
+      this.meetingPids.length > 0 &&
+      !(this.watch.anyAlive ?? anyAlive)(this.meetingPids)
+    ) {
+      this.meetingAppExited();
+    }
     if (this.state.status === 'recording') {
       this.update({ elapsedMs: this.state.elapsedMs + (now - this.lastTick) });
     }
@@ -360,6 +466,8 @@ export class RecordingController {
     this.deadStreams.clear();
     this.blockedTracks.clear();
     this.pauseSpans = [];
+    this.micSilence.reset();
+    this.watchMeetingApp(sources.source);
     this.state = {
       ...IDLE,
       meetingId: meeting.id,
@@ -402,7 +510,14 @@ export class RecordingController {
         adapter.onEvent((event) => {
           // The activity-only meetingSilent event has no samples to verify digital silence.
           if (event.type === 'meter') {
+            // A stopped stream also reads -100 here, so only sound is taken from the meter.
+            if (event.micDb > -100) this.micLevel(event.micDb, Date.now());
             this.emit('levelMeter', { micDb: event.micDb, meetingDb: event.meetingDb });
+          } else if (event.type === 'health') {
+            this.micLevel(event.micDb, Date.now());
+          } else if (event.type === 'sourceChanged') {
+            // Only a closed app carries `alive`; a source switch sends the event without it.
+            if (event.alive === false) this.meetingAppExited();
           } else if (event.type === 'writeError') {
             this.writeError(event.track);
           } else if (event.type === 'streamDead' || event.type === 'serviceRestarted') {
@@ -435,8 +550,10 @@ export class RecordingController {
           });
         }
       },
-      onTrackMissing: (track) =>
-        this.warn({ kind: 'audioMissing', track, message: trackMissingMessage(track) }, 'warning'),
+      onTrackMissing: (track) => {
+        if (track === 'meeting' && this.meetingAppClosed) return;
+        this.warn({ kind: 'audioMissing', track, message: trackMissingMessage(track) }, 'warning');
+      },
       onEnded: (end) => {
         this.finishing = this.finish(meeting.id, end)
           .catch((error: unknown) => {
@@ -462,6 +579,8 @@ export class RecordingController {
       throw failure;
     }
     this.lastTick = Date.now();
+    this.nextDiskCheck = this.lastTick + DISK_CHECK_MS;
+    void this.checkDisk(meeting.id);
     this.ticker = setInterval(() => this.tick(), 1000);
     return { meetingId: meeting.id };
   }
@@ -531,6 +650,13 @@ export class RecordingController {
         throw conflict(`Could not switch the ${what}. Still recording with the previous one.`);
       }
       this.sources.save(selection);
+      if (micChanged) {
+        this.micSilence.reset();
+        this.clearWarning((w) => w.kind === 'micSilent');
+      } else {
+        this.watchMeetingApp(resolved.source);
+        this.clearWarning((w) => w.kind === 'meetingAppExited');
+      }
       this.warn(
         {
           kind: 'deviceChanged',
