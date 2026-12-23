@@ -6,8 +6,9 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 
 - **The 14 parts were our choice, not a ChatGPT limit.** The 6,000-word part size was a cautious guess, marked unverified in the plan (#764).
 - **Copying in parts gains little.** ChatGPT now turns any paste over 10,000 characters into an attached file. One of our parts is about 33,000 characters, so it becomes a file anyway.
-- **One file should work for meetings of a few hours.** An 8-hour meeting may be too long to be read whole. OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
-- **For the owner's plan (Business) the cut-off for files is not published.** It needs the test below. Until it runs, nothing here shows that ChatGPT reads a whole 8-hour file.
+- **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
+- **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
+- **At Instant it did not work.** ChatGPT gave no list and said it had not finished reading.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
 
@@ -86,9 +87,34 @@ The test runs twice, each in a new chat with the same file and message: once wit
 
 One run at each level gives one answer each. It does not show how good the notes are on real decisions.
 
+## Result, 2026-12-22 (PT), run by the owner
+
+Business plan, GPT-6.2 Sol, the 8.1-hour file and the message described above.
+
+| Level                          | Outcome                                                                        | Usage (5-hour / weekly)               |
+| ------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------- |
+| Medium, first try              | Failed after 1 min 41 s, no answer                                             | 8% / 1%                               |
+| Medium, second try             | Complete reply, 122 items                                                      | 3% / 1% (62% to 59%, 69% to 68% left) |
+| Instant, two tries in one chat | No list. Asked why, it said it had "not completed the full review of L1-L4106" | No change                             |
+
+Scoring the complete reply by line number:
+
+- **Hidden decisions: 25 of 25**, each with the exact three lines, including the 4 after the first 110K tokens and the last one at L4100 to L4102.
+- **Real items: 97**, spread from start to end (10, 9, 11, 15, 16, 10, 15 and 11 in each eighth of the file). So the coverage does not rest on the hidden ones alone.
+- **Accuracy sample:** every eighth real item, 12 in all, read against its cited lines by the author of this page. All 12 match what the lines discuss. Two or three are closer to a leaning than a settled decision. This was not an independent check.
+
+What this does not show:
+
+- One success and one failure is too few to give a failure rate, and the cause of the failure is unknown.
+- The hidden decisions share one wording, so they are easier to find than real ones. How many real decisions were missed is not known.
+- Instant was only tried on 8 hours. A one-hour meeting is about 15,000 tokens, inside its 54K window, and was not tried.
+- Other plans, models and levels were not tried.
+
 ## Recommendation
 
-Replace the copies with one saved file plus one short message to paste. Let the test set the length at which Scribe splits into a second file. Until it runs, the only split inside every published Business limit is about 2.5 hours of talk per file, each in its own chat, because files in one chat share its limit. That makes an 8-hour meeting 4 files instead of 14 copies.
+1. Replace the copies with one saved file plus one short message to paste.
+2. Tell the user to choose Medium or higher, and to try again if ChatGPT stops without an answer.
+3. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
 
 [biz]: https://openai.com/business/pricing/
 [price]: https://chatgpt.com/pricing/
