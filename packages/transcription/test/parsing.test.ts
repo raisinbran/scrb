@@ -10,11 +10,73 @@ import {
   decodeWithoutFlatStyle,
   isEnglish,
   isFlat,
+  parseVadPiece,
   parseVadSegments,
   parseWords,
+  unstretchSilences,
   wholeFileArgs,
 } from '../src/whisper.js';
 import type { Word } from '../src/types.js';
+
+describe('words timed inside a skipped silence', () => {
+  // Speech at 40-50 s and 60-70 s: the 10 s between them is 200 ms (10.0-10.2 s) when decoded.
+  const pieces = [
+    'whisper_vad: vad_segment_info: orig_start: 40.00, orig_end: 50.00, vad_start: 0.00, vad_end: 10.00',
+    'whisper_vad: vad_segment_info: orig_start: 60.00, orig_end: 70.00, vad_start: 10.20, vad_end: 20.20',
+  ].flatMap((line) => parseVadPiece(line) ?? []);
+  const word = (text: string, startMs: number, endMs: number) => ({
+    text,
+    startMs,
+    endMs,
+    confidence: 0.9,
+  });
+
+  it('reads the speech stretches from the tool output', () => {
+    expect(pieces).toEqual([
+      { startMs: 40_000, endMs: 50_000, trimmedStartMs: 0, trimmedEndMs: 10_000 },
+      { startMs: 60_000, endMs: 70_000, trimmedStartMs: 10_200, trimmedEndMs: 20_200 },
+    ]);
+    expect(parseVadPiece('whisper_print_progress_callback: progress =  25%')).toBeNull();
+  });
+
+  it('moves the first words after a pause next to the speech they belong to', () => {
+    const fixed = unstretchSilences(
+      [
+        word('before', 49_000, 49_500),
+        word('The', 52_000, 55_000),
+        word('purple', 55_000, 60_300),
+        word('giraffe', 60_300, 60_900),
+      ],
+      pieces,
+    );
+    expect(fixed.map((w) => [w.startMs, w.endMs])).toEqual([
+      [49_000, 49_500],
+      [59_920, 60_020],
+      [59_950, 60_300],
+      [60_300, 60_900],
+    ]);
+  });
+
+  it('keeps the last word before a pause where it was and ends it there', () => {
+    const [last] = unstretchSilences([word('done.', 49_400, 55_000)], pieces);
+    expect(last).toMatchObject({ startMs: 49_400, endMs: 50_150 });
+  });
+
+  it('never moves a word past the neighbouring speech when the silence is shorter than the cut', () => {
+    const tight = [
+      { startMs: 0, endMs: 1000, trimmedStartMs: 0, trimmedEndMs: 1000 },
+      { startMs: 1050, endMs: 2000, trimmedStartMs: 1200, trimmedEndMs: 2150 },
+    ];
+    const [w] = unstretchSilences([word('so', 1010, 1400)], tight);
+    expect(w).toMatchObject({ startMs: 1000, endMs: 1400 });
+  });
+
+  it('changes nothing without at least two stretches', () => {
+    const words = [word('hi', 100, 300)];
+    expect(unstretchSilences(words, [])).toBe(words);
+    expect(unstretchSilences(words, pieces.slice(0, 1))).toBe(words);
+  });
+});
 
 describe('whisper settings', () => {
   it('uses the proven final-pass settings', () => {
@@ -22,6 +84,8 @@ describe('whisper settings', () => {
     expect(args.join(' ')).toContain('--vad --vad-model v -mc 0');
     expect(args).toContain('-sow');
     expect(args).not.toContain('--carry-initial-prompt');
+    // It would hide the lines parseVadPiece reads.
+    expect(args).not.toContain('-np');
   });
 
   it('carries a vocabulary hint across segments with a bounded text context', () => {
