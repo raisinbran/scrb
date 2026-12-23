@@ -7,6 +7,7 @@ import type {
   AddChatNotesResult,
   CallName,
   ChatNotes,
+  NotesLayout,
   NotesPrompt,
   SaveNotesFileResult,
 } from '@scrb/contracts';
@@ -14,13 +15,18 @@ import { Library } from '@scrb/storage';
 import { createChatNotesHandlers } from './chat-notes.ts';
 import { dispatchCall } from './dispatch.ts';
 
-const REPLY = JSON.stringify({
-  claims: [
-    { kind: 'decision', lines: 'L1', claim: 'The invented page ships on Friday.' },
-    { kind: 'action', lines: 'L2', claim: 'Someone will test it with 30 users.' },
-    { kind: 'action', lines: 'L99', claim: 'This row cites a missing line.' },
-  ],
-});
+const MINUTES = { format: 'minutes', agenda: '1. Launch\n   - Page' } as const;
+const REPLY = [
+  '```',
+  '1. Launch [A1]',
+  '   • Page [A2]',
+  '      o S1: The invented page ships on Friday. [L1]',
+  '         - S1: Will test it with 30 users. [L2]',
+  '      o S1: This cites a missing line. [L99]',
+  '2. Action Items [A3]',
+  '3. Open Discussion [A4]',
+  '```',
+].join('\n');
 
 describe('chat notes handlers', () => {
   let library: Library;
@@ -57,8 +63,9 @@ describe('chat notes handlers', () => {
         })),
       },
     ]);
+  const pick = (layout: NotesLayout = MINUTES) => value<NotesPrompt>('setNotesLayout', { layout });
   const add = async (reply = REPLY) => {
-    const { revision, parts } = await value<NotesPrompt>('getNotesPrompt');
+    const { revision, parts } = await pick();
     return value<AddChatNotesResult>('addChatNotes', { revision, replies: parts.map(() => reply) });
   };
 
@@ -72,6 +79,20 @@ describe('chat notes handlers', () => {
       status: 'ready',
       durationMs: 9000,
     }));
+    await library.appendSegments(
+      meetingId,
+      [],
+      [
+        {
+          id: 'person',
+          label: 'Pat Example',
+          name: null,
+          userNamed: false,
+          profileId: null,
+          mergedInto: null,
+        },
+      ],
+    );
     await say('s1', 0, 'The invented page ships on Friday');
     await say('s2', 4000, 'I will test it with users');
   });
@@ -79,8 +100,9 @@ describe('chat notes handlers', () => {
   afterEach(() => library.close());
 
   it('prepares the message, stores the pasted notes and reads them back', async () => {
-    const { parts } = await value<NotesPrompt>('getNotesPrompt');
+    const { parts } = await pick();
     expect(parts).toHaveLength(1);
+    expect(parts[0]!.message).toContain('1. Launch [A1]');
     expect(parts[0]!.message).toContain('lines L1 to L2');
     // The screen gets the message only; the transcript goes to the file.
     expect(JSON.stringify(parts)).not.toContain('invented page');
@@ -94,17 +116,27 @@ describe('chat notes handlers', () => {
       addedAt: '2026-12-22T10:00:00.000Z',
       outdated: false,
       skipped: 1,
-      items: [
-        { id: 'note-1', kind: 'decision', sourceMs: 0, missing: [] },
-        { id: 'note-2', kind: 'action', sourceMs: 4000, missing: ['30'] },
+      format: 'minutes',
+      details: {
+        location: '',
+        attendees: [{ name: 'Pat Example', initials: 'PE', present: true }],
+      },
+      lines: [
+        { id: 'line-1', kind: 'agenda', level: 0, text: 'Launch', sourceMs: null },
+        { id: 'line-2', kind: 'agenda', level: 1, text: 'Page', sourceMs: null },
+        { id: 'line-3', kind: 'note', level: 2, sourceMs: 0 },
+        { id: 'line-4', kind: 'note', level: 3, sourceMs: 4000 },
+        { kind: 'agenda', level: 0, text: 'Action Items' },
+        { kind: 'agenda', level: 0, text: 'Open Discussion' },
       ],
     });
+    expect(notes.lines[3]!.missing).toContain('30');
     // The pasted reply itself is not kept.
-    expect(readFileSync(library.meetingPaths(meetingId).chatNotes, 'utf8')).not.toContain('claims');
+    expect(readFileSync(library.meetingPaths(meetingId).chatNotes, 'utf8')).not.toContain('L99');
   });
 
   it('saves the transcript file with the meeting and shows it, but not for an older transcript', async () => {
-    const { revision } = await value<NotesPrompt>('getNotesPrompt');
+    const { revision } = await pick();
     const save = (part = 1) => value<SaveNotesFileResult>('saveNotesFile', { revision, part });
     const fileName = 'Invented a b-2026-12-22-for-ChatGPT.txt';
     expect(await save()).toEqual({ ok: true, fileName });
@@ -146,16 +178,73 @@ describe('chat notes handlers', () => {
     expect(await value<ChatNotes>('getChatNotes')).toMatchObject({ outdated: true });
   });
 
-  it('removes one note, then all of them', async () => {
+  it('removes one note and keeps the ones below it, but never an agenda line', async () => {
     await add();
-    const left = await value<ChatNotes>('removeChatNote', { noteId: 'note-1' });
-    expect(left.items.map((item) => item.id)).toEqual(['note-2']);
-    expect(await call('removeChatNote', { noteId: 'note-1' })).toMatchObject({
-      error: { code: 'notFound' },
-    });
+    const left = await value<ChatNotes>('removeChatNote', { noteId: 'line-3' });
+    expect(left.lines.map(({ id, level }) => [id, level])).toEqual([
+      ['line-1', 0],
+      ['line-2', 1],
+      ['line-4', 2],
+      ['line-5', 0],
+      ['line-6', 0],
+    ]);
+    for (const noteId of ['line-3', 'line-1']) {
+      expect(await call('removeChatNote', { noteId })).toMatchObject({
+        error: { code: 'notFound' },
+      });
+    }
+  });
+
+  it('keeps typed details when notes are replaced, and the agenda when they are deleted', async () => {
+    await add();
+    const { details } = await value<ChatNotes>('getChatNotes');
+    const typed = {
+      ...details,
+      location: 'Room 2',
+      attendees: [
+        { ...details.attendees[0]!, email: 'someone@example.com' },
+        { name: 'Ana Absent', initials: '', representing: '', email: '', present: false },
+      ],
+    };
+    await value('updateNotesDetails', { details: typed });
+    await add();
+    expect((await value<ChatNotes>('getChatNotes')).details).toEqual(typed);
+
     await value('deleteChatNotes');
     await value('deleteChatNotes');
     expect(await value('getChatNotes')).toBeNull();
+    expect((await value<NotesPrompt>('getNotesPrompt')).layout).toEqual(MINUTES);
+    expect(await call('updateNotesDetails', { details: typed })).toMatchObject({
+      error: { code: 'notFound' },
+    });
+  });
+
+  it('asks for a format the first time, then offers the one picked last', async () => {
+    const first = await value<NotesPrompt>('getNotesPrompt');
+    expect(first).toMatchObject({ layout: null, parts: [] });
+    expect(
+      await call('addChatNotes', { revision: first.revision, replies: [REPLY] }),
+    ).toMatchObject({ error: { code: 'conflict' } });
+    await pick({ format: 'topics', agenda: '' });
+
+    const other = await library.createMeeting({
+      title: 'Other',
+      source: 'recorded',
+      status: 'ready',
+      durationMs: 1,
+    });
+    const id = meetingId;
+    meetingId = other.id;
+    await say('o1', 0, 'Another invented line');
+    expect((await value<NotesPrompt>('getNotesPrompt')).layout).toEqual({
+      format: 'topics',
+      agenda: '',
+    });
+    // Notes made earlier keep the format they were made in.
+    meetingId = id;
+    await add();
+    await pick({ format: 'decisions', agenda: '' });
+    expect((await value<ChatNotes>('getChatNotes')).format).toBe('minutes');
   });
 
   it('goes with the meeting when it is deleted', async () => {

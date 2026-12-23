@@ -99,12 +99,10 @@ describe('library storage move helpers', () => {
       status: 'ready',
       durationMs: 1,
     });
-    await library.saveChatNotes(id, {
-      transcriptRevision: 0,
-      addedAt: '2026-12-22T10:00:00.000Z',
-      skipped: 0,
-      items: [],
-    });
+    await library.updateChatNotes(id, () => ({
+      layout: { format: 'minutes', agenda: '1. Invented item' },
+      notes: null,
+    }));
     const { chatNotes } = library.meetingPaths(id);
     const copy = await copyLibraryToStaging({
       sourceRoot: source,

@@ -229,6 +229,8 @@ export async function readSummaryState(
   }
 }
 
+export const UNKNOWN_SPEAKER = 'Unknown';
+
 /** Engine lines and the time spans a saved link may point at, from the corrected transcript. */
 export function toEngineTranscript(transcript: TranscriptFile): {
   engine: { lines: Array<{ startSec: number; speaker: string; text: string }> };
@@ -242,7 +244,7 @@ export function toEngineTranscript(transcript: TranscriptFile): {
     .map((segment) => ({
       startMs: segment.tokens[0]?.startMs ?? 0,
       endMs: segment.tokens.at(-1)?.endMs ?? 0,
-      speaker: names.get(segment.speakerId) ?? 'Unknown',
+      speaker: names.get(segment.speakerId) ?? UNKNOWN_SPEAKER,
       text: segment.tokens.map((token) => token.text).join(' '),
     }))
     .sort((a, b) => a.startMs - b.startMs);

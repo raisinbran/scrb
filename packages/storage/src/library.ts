@@ -1823,38 +1823,34 @@ export class Library {
     return loaded?.doc ?? null;
   }
 
-  /** Replaces the meeting's notes, unless the transcript has moved on from the revision they cite. */
-  saveChatNotes(
+  /**
+   * Saves what `change` returns, unless it returns null. With `revision`, refuses once the transcript has
+   * moved on from it.
+   */
+  updateChatNotes(
     meetingId: string,
-    notes: Omit<ChatNotesFile, 'schemaVersion' | 'meetingId'>,
-  ): Promise<ChatNotesFile> {
+    change: (current: ChatNotesFile | null) => Pick<ChatNotesFile, 'layout' | 'notes'> | null,
+    revision?: number,
+  ): Promise<ChatNotesFile | null> {
     return this.withLock(meetingId, async () => {
-      const { revision } = await this.readTranscript(meetingId);
-      if (revision !== notes.transcriptRevision) {
-        throw new StaleRevisionError(notes.transcriptRevision, revision);
+      if (revision !== undefined) {
+        const transcript = await this.readTranscript(meetingId);
+        if (transcript.revision !== revision)
+          throw new StaleRevisionError(revision, transcript.revision);
       }
-      const doc: ChatNotesFile = { ...notes, schemaVersion: 1, meetingId };
-      await saveDocument(this.meetingPaths(meetingId).chatNotes, doc, null);
-      return doc;
-    });
-  }
-
-  /** Null when the meeting has no such note. */
-  removeChatNote(meetingId: string, noteId: string): Promise<ChatNotesFile | null> {
-    return this.withLock(meetingId, async () => {
       const file = this.meetingPaths(meetingId).chatNotes;
       const loaded = await loadDocument(CHAT_NOTES_FORMAT, file);
-      if (!loaded?.doc.items.some((item) => item.id === noteId)) return null;
-      const next = { ...loaded.doc, items: loaded.doc.items.filter((item) => item.id !== noteId) };
-      await saveDocument(file, next, loaded.fileVersion);
-      return next;
+      const next = change(loaded?.doc ?? null);
+      if (!next) return null;
+      const doc: ChatNotesFile = {
+        schemaVersion: 1,
+        meetingId,
+        layout: next.layout,
+        notes: next.notes,
+      };
+      await saveDocument(file, doc, loaded?.fileVersion ?? null);
+      return doc;
     });
-  }
-
-  deleteChatNotes(meetingId: string): Promise<void> {
-    return this.withLock(meetingId, () =>
-      fs.rm(this.meetingPaths(meetingId).chatNotes, { force: true }),
-    );
   }
 
   /** Title and date come from the index; transcript text comes from reading each file. */

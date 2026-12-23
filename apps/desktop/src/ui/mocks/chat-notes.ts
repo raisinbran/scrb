@@ -1,9 +1,23 @@
-import type { ChatNote, NotesPromptPart, TranscriptSegment } from '@scrb/contracts';
+import type {
+  ChatNotesLine,
+  NotesLayout,
+  NotesPromptPart,
+  TranscriptSegment,
+} from '@scrb/contracts';
 
 const PART_WORDS = 90_000;
 
+const WANTED = {
+  minutes: 'meeting notes under the agenda',
+  topics: 'meeting notes under topics',
+  decisions: 'decisions, action items and open points',
+};
+
 /** The mock's stand-in for the backend's splitter: whole segments, no repeated lines, a short message. */
-export function notesParts(segments: TranscriptSegment[]): NotesPromptPart[] {
+export function notesParts(
+  segments: TranscriptSegment[],
+  { format, agenda }: NotesLayout,
+): NotesPromptPart[] {
   const chunks: { first: number; last: number; size: number }[] = [];
   segments.forEach((segment, index) => {
     const last = chunks.at(-1);
@@ -20,53 +34,66 @@ export function notesParts(segments: TranscriptSegment[]): NotesPromptPart[] {
     firstLine: first,
     lastLine: last,
     level: size <= 12_000 ? 'instant' : 'medium',
-    message: `The attached file is a meeting transcript, lines L${first} to L${last}. List the decisions, action items and open points.`,
+    message: `The attached file is a meeting transcript, lines L${first} to L${last}. Write the ${WANTED[format]}.${format === 'minutes' && agenda.trim() ? `\n\nAgenda:\n${agenda}` : ''}`,
   }));
 }
 
 type Read =
-  | { ok: true; items: ChatNote[]; skipped: number }
+  | { ok: true; lines: ChatNotesLine[]; skipped: number }
   | { ok: false; reason: 'unreadable' | 'nothingUsable'; part: number };
 
-const KINDS = { decision: 'decision', action: 'action', tentative: 'open' } as const;
+const LEVELS = ['1', '•', 'o', '-'];
 
+/** Reads the outline as it stands: no reordering, and no merging of parts. */
 export function readReplies(
   segments: TranscriptSegment[],
   parts: NotesPromptPart[],
   replies: string[],
 ): Read {
-  const items: ChatNote[] = [];
+  const lines: ChatNotesLine[] = [];
   let skipped = 0;
   for (const [index, { part, firstLine, lastLine }] of parts.entries()) {
-    const reply = replies[index] ?? '';
-    let rows: { kind?: string; lines?: string; claim?: string }[];
-    try {
-      const body = reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1);
-      ({ claims: rows } = JSON.parse(body) as { claims: typeof rows });
-      if (!Array.isArray(rows)) throw new Error('no claims');
-    } catch {
-      return { ok: false, reason: 'unreadable', part };
-    }
-    const before = items.length;
-    for (const { kind, lines, claim } of rows) {
-      const line = Number(/^L(\d+)/.exec(lines ?? '')?.[1] ?? 0);
-      const noteKind = KINDS[kind as keyof typeof KINDS];
-      if (!noteKind || !claim || line < firstLine || line > lastLine) {
+    const rows = [
+      ...(replies[index] ?? '').matchAll(
+        /^ *(\d(?=\d*\.)|[•o-])\S* +(.*?)(?: *\[([AL])(\d+)[^\]]*\])?$/gm,
+      ),
+    ];
+    if (!rows.some((row) => row[3])) return { ok: false, reason: 'unreadable', part };
+    let used = 0;
+    for (const [, mark, text, label, number] of rows) {
+      const segment = label === 'L' ? segments[Number(number) - 1] : undefined;
+      if (label === 'L' && (!segment || Number(number) < firstLine || Number(number) > lastLine)) {
         skipped += 1;
         continue;
       }
-      const said = segments[line - 1]!.words.map((word) => word.text).join(' ');
-      items.push({
-        id: `note-${items.length + 1}`,
-        kind: noteKind,
-        text: claim,
-        sourceMs: segments[line - 1]!.words[0]?.startMs ?? 0,
-        missing: (claim.match(/\d+/g) ?? []).filter((number) => !said.includes(number)),
+      if (segment) used += 1;
+      const said = segment?.words.map((word) => word.text).join(' ') ?? '';
+      lines.push({
+        id: `line-${lines.length + 1}`,
+        kind: segment ? 'note' : label === 'A' ? 'agenda' : 'topic',
+        level: Math.max(0, LEVELS.indexOf(mark!)),
+        text: text!,
+        sourceMs: segment ? (segment.words[0]?.startMs ?? 0) : null,
+        missing: segment ? (text!.match(/\d+/g) ?? []).filter((n) => !said.includes(n)) : [],
       });
     }
-    if (rows.length > 0 && items.length === before) {
-      return { ok: false, reason: 'nothingUsable', part };
-    }
+    if (used === 0) return { ok: false, reason: 'nothingUsable', part };
   }
-  return { ok: true, items, skipped };
+  return { ok: true, lines, skipped };
 }
+
+/** Lines below the removed one move up a level. */
+export function withoutLine(lines: ChatNotesLine[], id: string): ChatNotesLine[] | null {
+  const at = lines.findIndex((line) => line.id === id && line.kind !== 'agenda');
+  if (at < 0) return null;
+  const { level } = lines[at]!;
+  let below = true;
+  return lines.flatMap((line, i) => {
+    if (i === at) return [];
+    if (i > at && line.level <= level) below = false;
+    return [i > at && below ? { ...line, level: line.level - 1 } : line];
+  });
+}
+
+export const initialsOf = (name: string) =>
+  (name.match(/[\p{L}\d]+/gu) ?? ['?']).map((word) => word[0]!.toUpperCase()).join('');
