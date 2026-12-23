@@ -85,12 +85,13 @@ export function CorrectionEditor({
             onChange={(event) => setText(event.target.value)}
           />
           <IconButton
+            tipPlacement="above"
             type="submit"
             label="Save"
             icon="save"
             disabled={saving || text.trim() === ''}
           />
-          <IconButton label="Cancel" icon="close" onClick={onCancel} />
+          <IconButton tipPlacement="above" label="Cancel" icon="close" onClick={onCancel} />
         </div>
         <label className={styles.editorCheck}>
           <input

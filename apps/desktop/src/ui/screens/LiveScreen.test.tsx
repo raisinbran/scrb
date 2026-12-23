@@ -565,6 +565,7 @@ describe('LiveScreen', () => {
 
   describe('recording dot and timer tooltips', () => {
     const tipAfterFocus = (element: HTMLElement) => {
+      fireEvent.keyDown(window, { key: 'Tab' });
       fireEvent.focus(element);
       return screen.getByRole('tooltip').textContent;
     };
@@ -1216,6 +1217,7 @@ describe('Live text styles help', () => {
     const info = await screen.findByRole('button', { name: 'Text styles' });
     expect(screen.queryByText('Provisional')).toBeNull();
     info.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
     fireEvent.focus(info);
     const tip = await screen.findByRole('tooltip');
     expect(tip.textContent).toContain('Provisional: text just heard');

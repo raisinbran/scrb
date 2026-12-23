@@ -1,5 +1,5 @@
 import { type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { Tooltip } from './Tooltip.tsx';
+import { Tooltip, type TooltipSide } from './Tooltip.tsx';
 import styles from './IconButton.module.css';
 
 /** SVG paths on a 24-unit grid, drawn as strokes. */
@@ -108,6 +108,8 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   tip?: ReactNode;
   /** Lets the pointer move onto the tooltip, for tips that hold a link. */
   interactiveTip?: boolean;
+  /** The tooltip's one fixed side; below unless set. */
+  tipPlacement?: TooltipSide;
   danger?: boolean;
 }
 
@@ -117,6 +119,7 @@ export function IconButton({
   icon,
   tip,
   interactiveTip,
+  tipPlacement,
   danger,
   className,
   ...props
@@ -130,7 +133,11 @@ export function IconButton({
     .filter(Boolean)
     .join(' ');
   return (
-    <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
+    <Tooltip
+      label={tip ?? label}
+      {...(tipPlacement ? { placement: tipPlacement } : {})}
+      {...(interactiveTip ? { interactive: true } : {})}
+    >
       <button type="button" aria-label={label} {...props} className={classes}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
           <IconGlyph name={icon} />

@@ -67,3 +67,40 @@ Limits:
 - The meeting track was digital silence for the whole run. This shows the recorder kept running without gaps, not that meeting sound was captured correctly.
 - Recorder only: no transcription, installed app or app memory budget. No device switch, no shared-sound alignment, no Windows run.
 - The Nov 25 single 10.64 ms gap did not recur, so its cause is still unknown. One missed 512-frame buffer at 48 kHz (10.67 ms) would still fail the 10 ms per-gap limit.
+
+## 7. Eight-hour Mac run, 2026-12-22: FAIL
+
+Same method and silent tone as section 6, `--seconds 28800`, helper built from main `ae866aa`, 15:58 to 23:58 PT on the owner's MacBook Air (16 GB). A 300 s smoke passed first. Evidence: `~/scrb-long-run/g8-8h-20261222-155822`, outside git.
+
+| Check                                                                 | Result                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Clean stop, timeline 28800.315 s                                      | PASS                                                                |
+| Chunk continuity (5244 per track, none partial, damaged or recovered) | PASS                                                                |
+| Drift between tracks                                                  | PASS: 0.00 ms                                                       |
+| Helper memory and CPU                                                 | PASS: peak 43.3 MB, growth 2.1 MB, average 5.14% of one core        |
+| Lost audio, each track                                                | FAIL: microphone 2583.851 s, meeting 2583.415 s of gaps, all marked |
+| Stalled minutes                                                       | FAIL: 41 samples                                                    |
+| **Overall RESULT**                                                    | **FAIL**                                                            |
+
+Two separate causes:
+
+1. **Sleep.** The Mac went to battery at 21:59:38 and its lid closed at 21:59:40; it woke at 22:42:39. The gap is 2583.765 s (microphone) and 2582.957 s (meeting). One more 266.7 ms meeting skip followed at 22:42:44, while macOS was reconfiguring audio after waking.
+2. **A local AI model loading while memory was short.** At 19:27:00 the microphone lost 34.4, 29.9 and 21.7 ms and the meeting track 21.3 and 170.7 ms, all marked `deviceSkip`. Ollama had begun loading a 4B model at 19:26:59 with 2.2 GB free and no swap free. The helper's log shows five "skipping cycle due to overload" messages in the same second. These skips alone fail the 10 ms per-gap limit.
+
+## 8. Can the recorder be protected? Paired test, 2026-12-23: no fix found
+
+One overload report at 19:27 named page faults on the audio thread, and the helper's capture buffers were not locked in memory. A trial build locked them with `mlock`. The unchanged helper (main `67bddeb`) and the trial build (`d928e14c`) recorded side by side for 10 minutes while the same model was loaded five times.
+
+| Result                    | Unchanged        | Buffers locked   |
+| ------------------------- | ---------------- | ---------------- |
+| Microphone gaps (longest) | 0.564 s (292 ms) | 0.564 s (292 ms) |
+| Meeting gaps (longest)    | 0.653 s (555 ms) | 0.653 s (555 ms) |
+| "Skipping cycle" messages | 9                | 10               |
+
+- The skips matched between the two helpers to within 0.1 ms. Two of the five loads caused them, with 120 to 164 MB of memory free at the loads.
+- **Locking the buffers did not help, so it is not included.** Identical losses in two separate processes suggest the stall is in something they share, such as the system audio service or the whole Mac. This is an inference. The two helpers ran together, so the unchanged one disturbing the other is not fully ruled out.
+- What a user would see: a model load by another app on a memory-short 16 GB Mac can cost up to about half a second of audio in one skip. The recorder marks each skip as missing audio.
+
+Checker fix found on the way: the chunk log and the sealed manifest can differ by 1 ns for the same gap, so `overnight.mjs` counted some gaps twice and said the lists disagreed. It now aligns them first. Re-reported on a copy, the 8-hour run has 4 marked and 4 matched gaps per track and still fails.
+
+A repeat needs mains power, an open lid and no local AI model running. Passing it would show the recorder can run for 8 hours, not that it is immune to memory shortage.

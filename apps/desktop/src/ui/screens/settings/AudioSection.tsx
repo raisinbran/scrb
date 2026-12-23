@@ -79,7 +79,11 @@ export function AudioSection({ audio, devices, apps, onChange }: AudioSectionPro
   ) => {
     const tip = PLACEHOLDER_TIPS[key];
     if (!tip) return node;
-    return <Tooltip label={tip}>{cloneElement(node, { tabIndex: 0 })}</Tooltip>;
+    return (
+      <Tooltip label={tip} placement="above">
+        {cloneElement(node, { tabIndex: 0 })}
+      </Tooltip>
+    );
   };
 
   return (

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import styles from './ManualText.module.css';
 
 interface Props {
   content: string;
@@ -49,6 +50,23 @@ function inline(text: string, onNavigate: Props['onNavigate']): ReactNode[] {
   return pieces;
 }
 
+/** A short bold label that opens a paragraph or list item, such as "**Live text.** Text appears…". */
+const LEAD = /^\*\*([^*:.()]{1,40})[.:]\*\* (?=\S)/;
+/** The same label further into a paragraph: the text there starts a paragraph of its own. */
+const INNER_LEAD = / (?=\*\*[^*:.()]{1,40}[.:]\*\* \S)/;
+
+/** Puts an opening label on its own line as a small heading, so long text is easy to scan. */
+function withLead(text: string, onNavigate: Props['onNavigate']): ReactNode {
+  const lead = LEAD.exec(text);
+  if (!lead) return inline(text, onNavigate);
+  return (
+    <>
+      <strong className={styles.lead}>{lead[1]}</strong>
+      {inline(text.slice(lead[0].length), onNavigate)}
+    </>
+  );
+}
+
 function cells(row: string): string[] {
   return row
     .split('|')
@@ -60,7 +78,7 @@ function cells(row: string): string[] {
 export function ManualText({ content, onNavigate }: Props) {
   const blocks = content.trim().split(/\n\s*\n/);
   return (
-    <>
+    <div className={styles.text}>
       {blocks.map((block, index) => {
         const lines = block.trim().split(/\r?\n/);
         const first = lines[0] ?? '';
@@ -99,12 +117,15 @@ export function ManualText({ content, onNavigate }: Props) {
           const ordered = !first.startsWith('- ');
           const items = lines.map((line) => line.replace(ordered ? /^\d+\. / : /^- /, ''));
           const children = items.map((item, position) => (
-            <li key={position}>{inline(item, onNavigate)}</li>
+            <li key={position}>{withLead(item, onNavigate)}</li>
           ));
           return ordered ? <ol key={index}>{children}</ol> : <ul key={index}>{children}</ul>;
         }
-        return <p key={index}>{inline(lines.join(' '), onNavigate)}</p>;
+        return lines
+          .join(' ')
+          .split(INNER_LEAD)
+          .map((text, part) => <p key={`${index}-${part}`}>{withLead(text, onNavigate)}</p>);
       })}
-    </>
+    </div>
   );
 }

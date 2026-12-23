@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '../lib/backend-context.tsx';
-import { APP_INFO } from '../mocks/fixtures.ts';
+import { APP_INFO, LICENSES } from '../mocks/fixtures.ts';
 import { MockBackend } from '../mocks/index.ts';
 import { HelpScreen } from './HelpScreen.tsx';
 import { numberedManualSections } from './help/manual-content.ts';
@@ -22,7 +22,7 @@ describe('HelpScreen', () => {
     show(backend);
     expect(numberedManualSections).toHaveLength(14);
     const nav = screen.getByRole('navigation', { name: 'Manual sections' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(17 + 4);
+    expect(within(nav).getAllByRole('button')).toHaveLength(17 + 3);
     expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: '14. Help and About' })).toBeTruthy();
     expect(screen.getByText(/searchable User Manual/)).toBeTruthy();
@@ -52,7 +52,7 @@ describe('HelpScreen', () => {
     fireEvent.change(search, { target: { value: '' } });
     expect(
       within(screen.getByRole('navigation', { name: 'Manual sections' })).getAllByRole('button'),
-    ).toHaveLength(17 + 4);
+    ).toHaveLength(17 + 3);
     backend.dispose();
   });
 
@@ -78,7 +78,7 @@ describe('HelpScreen', () => {
     backend.dispose();
   });
 
-  it('retains About and verified third-party notices without changing model inventory', async () => {
+  it('retains About without changing model inventory', async () => {
     const backend = new MockBackend();
     show(backend);
     expect(
@@ -86,7 +86,34 @@ describe('HelpScreen', () => {
     ).toBeTruthy();
     expect(screen.getByText(/Scribe keeps your data on this computer/)).toBeTruthy();
     expect(screen.getByText(/development-only sources are not part of the app/)).toBeTruthy();
-    expect(await screen.findByText(/Electron 45\.1\.0 \(MIT\)/)).toBeTruthy();
+    backend.dispose();
+  });
+
+  it('keeps third-party notices off the page, in a window that shows one at a time', async () => {
+    const backend = new MockBackend();
+    const call = vi.spyOn(backend, 'call');
+    show(backend);
+    expect(call).not.toHaveBeenCalledWith('getLicenses');
+    expect(screen.queryByText(LICENSES[0]!.text)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View third-party notices' }));
+    const pick = (await screen.findByRole('combobox', { name: 'Software' })) as HTMLSelectElement;
+    expect([...pick.options].map((option) => option.text)).toEqual(
+      LICENSES.map((entry) => `${entry.name} ${entry.version} (${entry.license})`),
+    );
+    expect(screen.getByRole('region', { name: 'Notice text' }).textContent).toBe(LICENSES[0]!.text);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    backend.dispose();
+  });
+
+  it('gives every chapter its own card and turns opening labels into small headings', () => {
+    const backend = new MockBackend();
+    show(backend);
+    for (const heading of screen.getAllByRole('heading', { level: 2 })) {
+      expect(heading.closest('section')?.querySelectorAll('h2')).toHaveLength(1);
+    }
+    // "**Live text.** Text appears…" shows the label without its full stop, on its own line.
+    expect(screen.getByText('Live text').tagName).toBe('STRONG');
     backend.dispose();
   });
 
