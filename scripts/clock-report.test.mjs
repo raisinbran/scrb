@@ -75,8 +75,16 @@ describe('clock report', () => {
     const stats = healthStats(
       '{"event":"health"}\n{"event":"framesDropped","frames":512,"total":512}\n{"event":"health"}\nnot json\n',
     );
-    expect(stats).toEqual({ events: 2, droppedFrames: 512, droppedEvents: 1 });
+    expect(stats).toEqual({ events: 2, droppedFrames: 512, droppedEvents: 1, ringsWired: null });
     expect(healthLines(stats)[0]).toContain('512 frames dropped');
+  });
+
+  it('reports whether the capture buffers were locked in memory for the whole run', () => {
+    const line = (...wired) =>
+      healthLines(healthStats(wired.map((w) => JSON.stringify({ event: 'health', ringsWired: w })).join('\n')))[0];
+    expect(line(undefined)).toContain('locked in memory: not reported');
+    expect(line(true, true)).toContain('locked in memory: yes');
+    expect(line(true, false, true)).toContain('locked in memory: NO');
   });
 
   const row = (extra) =>

@@ -186,6 +186,23 @@ struct TrackFeedTests {
         require(back.count == 2 && back[1]["missingCause"] == nil, "backwards jump splits unmarked")
         print("PASS device sample clock: skip marked, host-only step recorded, small skip counted")
 
+        // A track's ring is locked in memory from the start, so the IO thread cannot page-fault on a slot.
+        func residentPages(_ ring: UnsafeMutablePointer<RtRing>) -> (resident: Int, total: Int) {
+            let page = Int(getpagesize())
+            let start = UInt(bitPattern: ring.pointee.slots) / UInt(page) * UInt(page)
+            let end = UInt(bitPattern: ring.pointee.slots) + UInt(Int(RT_SLOTS) * MemoryLayout<RtSlot>.size)
+            var pages = [CChar](repeating: 0, count: (Int(end - start) + page - 1) / page)
+            require(mincore(UnsafeRawPointer(bitPattern: start), Int(end - start), &pages) == 0, "mincore")
+            return (pages.filter { Int32($0) & MINCORE_INCORE != 0 }.count, pages.count)
+        }
+        let plain = residentPages(rt_ring_create()!)
+        require(plain.resident < plain.total, "an unlocked new ring is not fully in memory")
+        let locked = Track(name: "wired")
+        require(locked.ring.pointee.wired == 1, "track ring is locked")
+        let held = residentPages(locked.ring)
+        require(held.resident == held.total, "every ring page is in memory, got \(held.resident) of \(held.total)")
+        print("PASS capture ring locked in memory")
+
         // A 5 ppm clock difference must leave no step between rollover chunks: they follow the device clock.
         let drift = try clockCase(root, "drift", packets: 400, hostPpm: 5)
         require(drift.count >= 3, "drift run has several chunks, got \(drift.count)")

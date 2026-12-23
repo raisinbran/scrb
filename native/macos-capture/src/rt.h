@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 
 #define RT_SLOT_FRAMES 2048
 #define RT_SLOTS 4096
@@ -35,6 +36,7 @@ typedef struct {
   _Atomic uint32_t peak;
   RtSlot *slots;
   double rate;
+  int wired; // 1 once rt_ring_wire has locked the ring in memory
 } RtRing;
 
 // Packets pass only if they start at or after resumeAfter and end by cutoff.
@@ -77,6 +79,15 @@ static inline RtRing *rt_ring_create(void) {
   RtRing *ring = calloc(1, sizeof(RtRing));
   ring->slots = calloc(RT_SLOTS, sizeof(RtSlot));
   return ring;
+}
+
+// Locks the ring in physical memory. The IO thread returns to each slot only once per lap (about 44 s at
+// 512 frames, 48 kHz), so when memory is short macOS pages idle slots out, and the page fault makes the
+// IO thread miss cycles. Not real-time safe: call before the stream starts. On failure the ring still
+// works, unprotected. See docs/plans/gate8-wired-capture-ring-20261223.md.
+static inline int rt_ring_wire(RtRing *ring) {
+  ring->wired = mlock(ring, sizeof(RtRing)) == 0 && mlock(ring->slots, RT_SLOTS * sizeof(RtSlot)) == 0;
+  return ring->wired;
 }
 
 // sampleTime, rateScalar and flags come from the IO proc's AudioTimeStamp. They are copied into slots

@@ -96,9 +96,9 @@ export function clockStats(logText) {
   return stats;
 }
 
-/** Totals from helper-health.jsonl: dropped frames and the event count. */
+/** Totals from helper-health.jsonl. ringsWired is null when no event says (older or Windows helper). */
 export function healthStats(jsonlText) {
-  const stats = { events: 0, droppedFrames: 0, droppedEvents: 0 };
+  const stats = { events: 0, droppedFrames: 0, droppedEvents: 0, ringsWired: null };
   for (const line of jsonlText.split('\n')) {
     if (!line.trim()) continue;
     let event;
@@ -110,7 +110,11 @@ export function healthStats(jsonlText) {
     if (event.event === 'framesDropped') {
       stats.droppedEvents += 1;
       stats.droppedFrames += Number(event.frames) || 0;
-    } else stats.events += 1;
+    } else {
+      stats.events += 1;
+      if (typeof event.ringsWired === 'boolean')
+        stats.ringsWired = event.ringsWired && stats.ringsWired !== false;
+    }
   }
   return stats;
 }
@@ -136,6 +140,7 @@ export function clockLines(track, stats) {
 
 export function healthLines(stats) {
   return [
-    `clock helper health: ${stats.events} health events stored, ${stats.droppedEvents} framesDropped events, ${stats.droppedFrames} frames dropped`,
+    `clock helper health: ${stats.events} health events stored, ${stats.droppedEvents} framesDropped events, ${stats.droppedFrames} frames dropped, ` +
+      `capture buffers locked in memory: ${stats.ringsWired === null ? 'not reported' : stats.ringsWired ? 'yes' : 'NO'}`,
   ];
 }
