@@ -541,6 +541,8 @@ export interface NotesPromptPart {
   total: number;
   firstLine: number;
   lastLine: number;
+  /** The lowest ChatGPT level to suggest for a file this long. */
+  level: 'instant' | 'medium';
   message: string;
 }
 

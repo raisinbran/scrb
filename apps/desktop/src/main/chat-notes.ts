@@ -63,11 +63,12 @@ export function createChatNotesHandlers(
         meetingId,
         revision,
         // The transcript itself goes to the file, not to the screen.
-        parts: parts.map(({ part, total, firstLine, lastLine, message }) => ({
+        parts: parts.map(({ part, total, firstLine, lastLine, level, message }) => ({
           part,
           total,
           firstLine,
           lastLine,
+          level,
           message,
         })),
       };

@@ -14,11 +14,12 @@ export function notesParts(segments: TranscriptSegment[]): NotesPromptPart[] {
       chunks.push({ first: index + 1, last: index + 1, size: segment.words.length });
     }
   });
-  return chunks.map(({ first, last }, index) => ({
+  return chunks.map(({ first, last, size }, index) => ({
     part: index + 1,
     total: chunks.length,
     firstLine: first,
     lastLine: last,
+    level: size <= 12_000 ? 'instant' : 'medium',
     message: `The attached file is a meeting transcript, lines L${first} to L${last}. List the decisions, action items and open points.`,
   }));
 }
