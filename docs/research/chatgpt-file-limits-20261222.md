@@ -9,7 +9,7 @@ Date: 2026-12-22 (PT). Question from the owner: a long meeting needs 14 separate
 - **For Business the cut-off for files is not published.** OpenAI publishes the exact cut-off only for Enterprise (110,000 tokens, about 7 hours of talk).
 - **Tested on the owner's Business plan: GPT-6.2 Sol at Medium handled the whole 8-hour file.** It found all 25 hidden decisions, including the last one, on its second try. The first try failed with no answer.
 - **A 2-hour meeting at Medium gave usable minutes.** They held 31 of the 33 decisions people had noted, under the pasted agenda.
-- **Codex works too.** On the 2-hour meeting, GPT-6.2 Sol at Light matched Medium's coverage in a third of the length.
+- **Codex works too, even at its lowest level.** GPT-6.2 Sol at Light (Low) found 31 of 33 decisions in a 2-hour meeting and 60 of 64 in a 4.6-hour one.
 - **Instant works for 1 hour and fails from 2 hours up.** On a one-hour meeting it found all 8 hidden decisions in both of two tries. At 2.2, 4.6 and 8.1 hours it gave no usable answer.
 
 A token is a piece of a word; ChatGPT's limits are counted in them.
@@ -213,14 +213,53 @@ What it showed:
 
 What this suggests for Scribe:
 
-- The reader should drop a repeated agenda heading that has nothing under it. Models do this.
+- Repeated headings and tasks one level too deep need no change: Scribe's reader already puts both right.
+- Notes often cite two places. The reader kept only the last one and left the other in the text. It now reads them all, which cut the flagged notes from 40 to 21 for Sol and from 15 to 9 for Luna.
 - The message should say to use names or initials, never "he" or "she".
+
+## Results in Codex on the Mac, 2026-12-23 (PT)
+
+Six more runs, started by a script with `codex exec` (Codex CLI 0.180.0-alpha.5 from the ChatGPT app, signed in with ChatGPT, web search off). The message was the newer one, which asks for a text file. One try each, no failures, and every run made `meeting-notes.txt`.
+
+| Model, level          | Meeting | Time       | Lines | Decisions found     | Actions found | Sample right | Flagged | "He" or "she" |
+| --------------------- | ------- | ---------- | ----- | ------------------- | ------------- | ------------ | ------- | ------------- |
+| GPT-6.2 Sol, Low      | 2.2 h   | 3 min 5 s  | 232   | 31 of 33, 2 in part | 16 of 16      | 8 of 8       | 16      | 0 lines       |
+| GPT-6.2 Sol, Medium   | 2.2 h   | 4 min 4 s  | 288   | 31 of 33, 2 in part | 16 of 16      | 8 of 8       | 23      | 1             |
+| GPT-6 Luna, Medium    | 2.2 h   | 1 min 48 s | 135   | 31 of 33, 2 in part | 13 of 16      | 8 of 8       | 8       | 12            |
+| GPT-6.1 Terra, Medium | 2.2 h   | 1 min 10 s | 111   | 29 of 33, 2 in part | 8 of 16       | 8 of 8       | 8       | 4             |
+| GPT-6.2 Sol, Low      | 4.6 h   | 4 min 3 s  | 325   | 60 of 64, 4 in part | 23 of 23      | 12 of 12     | 29      | 3             |
+| GPT-6.2 Sol, Medium   | 4.6 h   | 5 min 29 s | 364   | 59 of 64, 5 in part | 23 of 23      | 12 of 12     | 37      | 4             |
+
+Light in the Codex app and `low` on the command line are taken to be the same level. "Flagged" uses the reader that accepts several cited places, so compare it with the 21 and 9 above, not the 40 and 15.
+
+Usage left went from 51% to 30% of the 5-hour limit and from 67% to 64% of the weekly limit over all six. The owner's two runs may overlap the start, so this is an upper bound, about 3.5 points of the 5-hour limit for each run.
+
+| Run              | Input tokens (of which cached) | Output tokens | Commands run |
+| ---------------- | ------------------------------ | ------------- | ------------ |
+| 2.2 h Sol Low    | 414,816 (367,251)              | 8,332         | 10           |
+| 2.2 h Sol Medium | 529,530 (476,802)              | 11,264        | 14           |
+| 2.2 h Luna       | 328,361 (276,364)              | 4,449         | 7            |
+| 2.2 h Terra      | 206,375 (162,648)              | 3,955         | 6            |
+| 4.6 h Sol Low    | 709,152 (628,133)              | 11,093        | 15           |
+| 4.6 h Sol Medium | 1,018,748 (926,012)            | 15,363        | 14           |
+
+What it showed:
+
+- **Codex handles a 4.6-hour file at Low**, with nearly every noted decision and all noted actions. Instant in a chat gave no answer for it.
+- **Medium added length, not coverage.** Low found as much on both meetings, in less time.
+- **Luna and Terra are faster and shorter but drop tasks.** Terra left out half of them.
+- **An AI can return the notes as a file.** All six did, so the newer message works in Codex. Whether an ordinary chat gives a file to download is untested.
+- **The message caused a fault in the action list.** Some lines read "HI: TQ, OR and IP respectively", because it asked for the speaker's initials first and for who does the task. The message now asks for one line for each person who does the task. That wording is untested.
+
+The same limits apply: one try each, two joined meetings, and matching and samples judged by the author of this page. The decision files are public meetings, so a model could have seen them before.
+
+Models Codex offered on this account, with levels: GPT-6.3 Astra (default model), GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra and GPT-6 Sol (low, medium, high, xhigh, max, ultra; GPT-6.3 Astra also persistent), and GPT-6 Luna and GPT-5.6 Luna (low to max). No level is below low. The list has no "GPT-6.2 Luna", so the owner's Luna run was most likely GPT-6 Luna.
 
 ## Recommendation
 
 1. Replace the copies with one saved file plus one short message to paste.
 2. Suggest Instant for meetings up to about an hour, the longest length it passed, and Medium or higher above that.
-3. Codex with GPT-6.2 Sol at Light also works for a 2-hour meeting. Longer files there are untested.
+3. Codex with GPT-6.2 Sol at Light (Low) is a good choice for longer meetings too. It is tested up to 4.6 hours.
 4. Tell the user to try again if ChatGPT stops without an answer.
 5. Split into a second file only above about 90,000 words, just under the longest file tested. That is roughly 8 to 9 hours of average talk.
 6. Keep the "Unchecked draft" label and the Remove button. The results above show why both are needed.
