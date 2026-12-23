@@ -5,6 +5,7 @@ import {
   type MeetingApp,
   type SourceSelection,
 } from '@scrb/contracts';
+import { SelectNote, type FieldNote } from '../../components/SelectNote.tsx';
 import styles from '../LiveScreen.module.css';
 
 const WHOLE_COMPUTER: MeetingApp = {
@@ -44,67 +45,85 @@ export function SourcePickers({
   const mic = devices.find((device) => device.id === selection.micDeviceId);
   const defaultMic = devices.find((device) => device.isSystemDefault);
 
+  const useWholeComputer = () => onSelect({ ...selection, meetingAppId: WHOLE_COMPUTER_SOURCE_ID });
+
+  // While switching both boxes are dimmed, which says enough; the status below tells screen readers.
+  const appNote: FieldNote | null = switching
+    ? null
+    : locked
+      ? { tone: 'info', text: 'Stop recording to change the meeting app.' }
+      : !app.isRunning
+        ? {
+            tone: 'warning',
+            text: 'This app isn’t running.',
+            tip: (
+              <>
+                This app isn’t running.{'\n'}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={styles.linkButton}
+                  onClick={useWholeComputer}
+                >
+                  Use Whole computer audio
+                </button>
+              </>
+            ),
+          }
+        : app.kind === 'browser'
+          ? { tone: 'info', text: 'Records the entire browser, including other tabs.' }
+          : null;
+  const micNote: FieldNote | null = switching
+    ? null
+    : locked
+      ? { tone: 'info', text: 'Stop recording to change the microphone.' }
+      : (mic ?? defaultMic)?.transport === 'bluetoothHandsFree'
+        ? { tone: 'warning', text: 'Hands-free Bluetooth lowers the audio quality.' }
+        : null;
+
   return (
     <div className={styles.pickers} aria-busy={switching}>
       <div className={`${styles.picker} ${styles.appPicker}`}>
         <label htmlFor={appId}>Meeting app</label>
-        <select
-          id={appId}
-          value={app.id}
-          disabled={switching || locked}
-          onChange={(event) => onSelect({ ...selection, meetingAppId: event.target.value })}
-        >
-          {choices.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-              {item.isRunning ? '' : ' (not running)'}
-            </option>
-          ))}
-        </select>
-        <div className={styles.hintSlot}>
-          {switching ? (
-            <p className={styles.hint}>Switching…</p>
-          ) : locked ? (
-            <p className={styles.hint}>Stop recording to change the meeting app.</p>
-          ) : !app.isRunning ? (
-            <p className={styles.hint}>
-              Not running.{' '}
-              <button
-                type="button"
-                className={styles.linkButton}
-                onClick={() => onSelect({ ...selection, meetingAppId: WHOLE_COMPUTER_SOURCE_ID })}
-              >
-                Use Whole computer audio
-              </button>
-            </p>
-          ) : app.kind === 'browser' ? (
-            <p className={styles.hint}>Records the entire browser, including other tabs.</p>
-          ) : null}
-        </div>
+        <SelectNote note={appNote}>
+          <select
+            id={appId}
+            value={app.id}
+            disabled={switching || locked}
+            onChange={(event) => onSelect({ ...selection, meetingAppId: event.target.value })}
+          >
+            {choices.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+                {item.isRunning ? '' : ' (not running)'}
+              </option>
+            ))}
+          </select>
+        </SelectNote>
       </div>
       <div className={`${styles.picker} ${styles.micPicker}`}>
         <label htmlFor={micId}>Microphone</label>
-        <select
-          id={micId}
-          value={selection.micDeviceId ?? ''}
-          disabled={switching || locked}
-          onChange={(event) => onSelect({ ...selection, micDeviceId: event.target.value || null })}
-        >
-          <option value="">System default{defaultMic ? ` (${defaultMic.name})` : ''}</option>
-          {devices.map((device) => (
-            <option key={device.id} value={device.id}>
-              {device.name}
-            </option>
-          ))}
-        </select>
-        <div className={styles.hintSlot}>
-          {locked ? (
-            <p className={styles.hint}>Stop recording to change the microphone.</p>
-          ) : (mic ?? defaultMic)?.transport === 'bluetoothHandsFree' ? (
-            <p className={styles.hint}>Hands-free Bluetooth lowers the audio quality.</p>
-          ) : null}
-        </div>
+        <SelectNote note={micNote}>
+          <select
+            id={micId}
+            value={selection.micDeviceId ?? ''}
+            disabled={switching || locked}
+            onChange={(event) =>
+              onSelect({ ...selection, micDeviceId: event.target.value || null })
+            }
+          >
+            <option value="">System default{defaultMic ? ` (${defaultMic.name})` : ''}</option>
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+        </SelectNote>
       </div>
+      <span className={styles.srOnly} role="status">
+        {switching ? 'Switching…' : ''}
+      </span>
     </div>
   );
 }

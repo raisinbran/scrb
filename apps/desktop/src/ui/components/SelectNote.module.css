@@ -1,0 +1,42 @@
+/* Tells the shared select rule (tokens.css) to end its text before the icon. */
+.field[data-note] {
+  --select-note: calc(16px + var(--space-2));
+}
+
+.field {
+  position: relative;
+  display: flex;
+}
+
+/* Just left of the caret, which sits one --space-2 from the edge and is two --caret-size wide. */
+.slot {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(var(--space-2) * 2 + var(--caret-size) * 2);
+  display: flex;
+}
+
+/* As tall as the box, so the tooltip opens below the box and covers nothing in its row. */
+.note {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+}
+
+.note[data-tone='warning'] {
+  color: var(--color-warning);
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
