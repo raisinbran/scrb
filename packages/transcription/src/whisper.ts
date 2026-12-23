@@ -37,7 +37,8 @@ export const HINTED_MAX_CONTEXT = 128;
  * (`-mc 0`) when there is no hint; its original reason ("turbo loops or skips")
  * is unverified, so it stays for hint-less runs.  `-ml 1 -sow` gives one result
  * per word because only segment times are mapped back through the VAD; token
- * times in the JSON stay in VAD-trimmed time.
+ * times in the JSON stay in VAD-trimmed time.  `-np` must stay off: it also hides the VAD
+ * lines that `parseVadPiece` reads.
  */
 export function wholeFileArgs(wavPath: string, outBase: string, o: WholeFileOptions): string[] {
   const args = [
@@ -60,7 +61,6 @@ export function wholeFileArgs(wavPath: string, outBase: string, o: WholeFileOpti
     '-ojf',
     '-of',
     outBase,
-    '-np',
     '-pp',
   ];
   if (o.useGpu === false) args.push('-ng');
@@ -75,6 +75,10 @@ interface RawJson {
     tokens?: { text?: string; p?: number }[];
   }[];
 }
+
+/** Silence whisper.cpp puts between two stretches of speech, and its shortest word. */
+const VAD_SILENCE_MS = 100;
+const MIN_WORD_MS = 100;
 
 /** Sound tags such as [BLANK_AUDIO] are not spoken words. */
 const SOUND_TAG = /^[[(].*[\])]$/;
@@ -97,6 +101,68 @@ export function parseWords(json: string): WhisperWord[] {
     });
   }
   return words;
+}
+
+/** One stretch of speech whisper.cpp kept, in file time and in the silence-trimmed time it decodes. */
+export interface VadPiece {
+  startMs: number;
+  endMs: number;
+  trimmedStartMs: number;
+  trimmedEndMs: number;
+}
+
+const VAD_PIECE =
+  /vad_segment_info: orig_start: ([\d.]+), orig_end: ([\d.]+), vad_start: ([\d.]+), vad_end: ([\d.]+)/;
+
+export function parseVadPiece(line: string): VadPiece | null {
+  const m = VAD_PIECE.exec(line);
+  if (!m) return null;
+  const ms = (i: number): number => Math.round(Number(m[i]) * 1000);
+  return { startMs: ms(1), endMs: ms(2), trimmedStartMs: ms(3), trimmedEndMs: ms(4) };
+}
+
+/**
+ * Moves words out of the silences whisper.cpp skipped.  It decodes with each silence cut to about
+ * 200 ms and then stretches times inside that cut over the whole silence, so a word timed 50 ms
+ * early can land many seconds early.  Each word is timed from the speech its middle belongs to
+ * instead; the middle past the end of one stretch means it belongs to the next.
+ */
+export function unstretchSilences(words: WhisperWord[], pieces: VadPiece[]): WhisperWord[] {
+  if (pieces.length < 2) return words;
+  const lastStartingBy = (value: number, key: 'startMs' | 'trimmedStartMs'): number => {
+    let lo = 0;
+    let hi = pieces.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pieces[mid]![key] <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo - 1);
+  };
+  const toTrimmed = (ms: number): number => {
+    const i = lastStartingBy(ms, 'startMs');
+    const p = pieces[i]!;
+    const next = pieces[i + 1];
+    if (ms <= p.endMs || !next || next.startMs <= p.endMs) return p.trimmedStartMs + ms - p.startMs;
+    const share = (ms - p.endMs) / (next.startMs - p.endMs);
+    // The silence itself is the last part of the cut; whisper.cpp keeps a little audio before it.
+    const cutStart = Math.max(p.trimmedEndMs, next.trimmedStartMs - VAD_SILENCE_MS);
+    return cutStart + share * (next.trimmedStartMs - cutStart);
+  };
+  return words.map((w) => {
+    const start = toTrimmed(w.startMs);
+    const end = Math.max(start, toTrimmed(w.endMs));
+    const middle = (start + end) / 2;
+    let i = lastStartingBy(middle, 'trimmedStartMs');
+    if (middle >= pieces[i]!.trimmedEndMs && i + 1 < pieces.length) i++;
+    const p = pieces[i]!;
+    const from = pieces[i - 1]?.endMs ?? 0;
+    const to = pieces[i + 1]?.startMs ?? Infinity;
+    const toFile = (ms: number): number =>
+      Math.round(Math.min(to, Math.max(from, p.startMs + ms - p.trimmedStartMs)));
+    const startMs = toFile(start);
+    return { ...w, startMs, endMs: Math.max(startMs + MIN_WORD_MS, toFile(end)) };
+  });
 }
 
 /**
@@ -185,6 +251,7 @@ async function decodeOnce(
   options: WholeFileOptions,
 ): Promise<WhisperWord[]> {
   const outBase = join(workDir, 'whisper-out');
+  const pieces: VadPiece[] = [];
   const worker = new WorkerProcess({
     name: 'whisper-cli',
     command: tools.whisperCli,
@@ -193,6 +260,8 @@ async function decodeOnce(
     onStderrLine: (line) => {
       const m = /progress =\s*(\d+)%/.exec(line);
       if (m) options.onFraction?.(Number(m[1]) / 100);
+      const piece = parseVadPiece(line);
+      if (piece) pieces.push(piece);
     },
   });
   worker.stdout.resume();
@@ -201,7 +270,7 @@ async function decodeOnce(
   const path = `${outBase}.json`;
   const words = parseWords(await readFile(path, 'utf8'));
   await rm(path, { force: true });
-  return words;
+  return unstretchSilences(words, pieces);
 }
 
 export interface VadSpan {

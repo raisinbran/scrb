@@ -92,12 +92,15 @@ export function createTimers(setup: TimerSetup) {
         const outBase = path.join(setup.workDir, `bench-${process.pid}-${i}`);
         const args =
           spec.purpose === 'final'
-            ? wholeFileArgs(setup.clipWav, outBase, {
-                model,
-                vadModel: setup.models.vad,
-                threads: spec.threads,
-                useGpu: spec.useGpu,
-              })
+            ? [
+                ...wholeFileArgs(setup.clipWav, outBase, {
+                  model,
+                  vadModel: setup.models.vad,
+                  threads: spec.threads,
+                  useGpu: spec.useGpu,
+                }),
+                '-np',
+              ]
             : [
                 '-m',
                 model,
