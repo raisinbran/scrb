@@ -743,6 +743,79 @@ describe('final pass after Stop', () => {
     expect(resumedScratchAtStart).toBe(true);
   });
 
+  describe('progress of finished stages', () => {
+    const progressOf = (id: string) => join(library.meetingCache(id), 'final-pass-progress');
+    const saveStage = (dir: string | undefined) => {
+      mkdirSync(dir!, { recursive: true });
+      writeFileSync(join(dir!, 'words-0.json'), 'invented');
+    };
+    const stoppedAfterOneStage =
+      (saved: () => void): RunFinalPass =>
+      ({ progressDir, signal }) =>
+        new Promise((_, reject) => {
+          saveStage(progressDir);
+          signal.addEventListener('abort', () => reject(new Error('stopped')));
+          saved();
+        });
+
+    it('survives a quit and is removed once the resumed pass succeeds', async () => {
+      const { id } = await sealedMeeting();
+      const saved = vi.fn();
+      const queue = new FinalPassQueue(library, stoppedAfterOneStage(saved));
+      queue.enqueue(id);
+      await vi.waitFor(() => expect(saved).toHaveBeenCalled());
+      await queue.shutdown();
+      await library.close();
+      library = await Library.open({ root: join(root, 'library') });
+      let kept = false;
+      const next = new FinalPassQueue(library, async ({ progressDir }) => {
+        kept = existsSync(join(progressDir!, 'words-0.json'));
+        return TRANSCRIPT;
+      });
+      await resumeFinalPasses(library, next);
+      await next.idle();
+      expect(kept).toBe(true);
+      expect((await library.getMeeting(id)).status).toBe('ready');
+      expect(existsSync(progressOf(id))).toBe(false);
+    });
+
+    it('survives a new recording', async () => {
+      const { id } = await sealedMeeting();
+      const saved = vi.fn();
+      const first = stoppedAfterOneStage(saved);
+      const kept: boolean[] = [];
+      const queue = new FinalPassQueue(library, async (input) => {
+        kept.push(existsSync(join(input.progressDir!, 'words-0.json')));
+        return kept.length === 1 ? first(input) : TRANSCRIPT;
+      });
+      queue.enqueue(id);
+      await vi.waitFor(() => expect(saved).toHaveBeenCalled());
+      queue.pauseForRecording();
+      await vi.waitFor(() => expect(queue.currentProgress(id)?.stage).toBe('queued'));
+      queue.resumeAfterRecording();
+      await queue.idle();
+      expect(kept).toEqual([false, true]);
+      expect(existsSync(progressOf(id))).toBe(false);
+    });
+
+    it('is removed when the pass fails, so a retry starts clean', async () => {
+      const { id } = await sealedMeeting();
+      await runQueue(id, async ({ progressDir }) => {
+        saveStage(progressDir);
+        throw new Error('invented');
+      });
+      expect((await library.getMeeting(id)).status).toBe('transcriptionFailed');
+      expect(existsSync(progressOf(id))).toBe(false);
+    });
+
+    it('is swept at start for a meeting whose pass is over', async () => {
+      const { id } = await sealedMeeting();
+      saveStage(progressOf(id));
+      await sweepFinalPassScratch(library, new Set());
+      expect(existsSync(progressOf(id))).toBe(false);
+    });
+  });
+
   it('ends an interrupted pass when transcription is not turned on', async () => {
     const { id } = await sealedMeeting();
     await library.close();

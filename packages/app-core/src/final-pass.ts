@@ -72,6 +72,8 @@ export class FinalPassUnavailableError extends Error {
 export type RunFinalPass = (input: {
   tracks: TrackInput[];
   workDir: string;
+  /** Finished stages are kept here, so a stopped pass repeats only the stage it was in. */
+  progressDir?: string;
   signal: AbortSignal;
   vocabularyHint?: string;
   /** The saved transcript has user edits on mic voices: keep them, skip mic separation. */
@@ -313,6 +315,7 @@ export function createFinalPassRunner(
   return async ({
     tracks,
     workDir,
+    progressDir,
     signal,
     vocabularyHint: hint,
     micEdited,
@@ -339,6 +342,7 @@ export function createFinalPassRunner(
       models,
       tracks,
       workDir,
+      ...(progressDir ? { progressDir } : {}),
       signal,
       ...(useGpu === undefined ? {} : { useGpu }),
       ...(threads ? { threads } : {}),
@@ -373,6 +377,12 @@ function finalPassDir(library: Library, meetingId: string): string {
   return join(library.meetingCache(meetingId), 'final-pass');
 }
 
+/** Holds transcript text and voice data, so it goes as soon as the pass succeeds or fails. */
+function finalPassProgressDir(library: Library, meetingId: string): string {
+  return join(library.meetingCache(meetingId), PROGRESS_DIR);
+}
+
+const PROGRESS_DIR = 'final-pass-progress';
 const SCRATCH_ATTEMPTS = 3;
 const SCRATCH_RETRY_MS = 250;
 
@@ -420,16 +430,17 @@ export async function sweepFinalPassScratch(
   }
   for (const name of names) {
     if (skip.has(name)) continue;
-    const dir = join(library.paths.cache, name, 'final-pass');
-    try {
-      await remove(dir);
-    } catch (error) {
-      const found = (error as { code?: unknown } | null)?.code;
-      library.logger.log('warn', 'final-pass-scratch-left', {
-        meetingId: name,
-        code: typeof found === 'string' ? found : 'unknown',
-        stage: 'sweep',
-      });
+    for (const leftover of ['final-pass', PROGRESS_DIR]) {
+      try {
+        await remove(join(library.paths.cache, name, leftover));
+      } catch (error) {
+        const found = (error as { code?: unknown } | null)?.code;
+        library.logger.log('warn', 'final-pass-scratch-left', {
+          meetingId: name,
+          code: typeof found === 'string' ? found : 'unknown',
+          stage: 'sweep',
+        });
+      }
     }
   }
 }
@@ -545,6 +556,8 @@ export class FinalPassQueue {
     // Cancelled by shutdown or by a recording starting; `committed` ends the second kind.
     const signal = AbortSignal.any([this.abort.signal, running.abort.signal]);
     const workDir = finalPassDir(this.library, meetingId);
+    const progressDir = finalPassProgressDir(this.library, meetingId);
+    const forgetProgress = () => removeScratchDir(this.library, meetingId, progressDir);
     let matching: ProfileMatchingJob | undefined;
     try {
       matching = this.startMatching(this.library);
@@ -589,6 +602,7 @@ export class FinalPassQueue {
           return this.run({
             tracks,
             workDir,
+            progressDir,
             signal,
             vocabularyHint: jobVocabularyHint(this.library.vocabulary.enabledTerms()),
             micEdited,
@@ -635,6 +649,7 @@ export class FinalPassQueue {
         transcriptionFailure: null,
         statusBeforeReprocess: null,
       });
+      await forgetProgress();
       try {
         this.onReady?.(meetingId);
       } catch {
@@ -663,7 +678,11 @@ export class FinalPassQueue {
       if (this.abort.signal.aborted) return 'done';
       // A recording started: not a failure. The scratch files go in `finally`, nothing was published.
       if (running.abort.signal.aborted && !running.committed) outcome = 'deferred';
-      else await this.fail(meetingId, error);
+      else {
+        // A retry starts clean, so a bad saved stage cannot fail the meeting again and again.
+        await forgetProgress();
+        await this.fail(meetingId, error);
+      }
     } finally {
       reporting = false;
       this.current = null;
@@ -723,6 +742,7 @@ export async function resumeFinalPasses(
     if (queue) queue.enqueue(meetingId);
     else {
       await rm(finalPassDir(library, meetingId), { recursive: true, force: true });
+      await rm(finalPassProgressDir(library, meetingId), { recursive: true, force: true });
       const { statusBeforeReprocess } = await library.getMeeting(meetingId);
       await library.updateMeeting(
         meetingId,
