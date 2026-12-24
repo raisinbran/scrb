@@ -1939,6 +1939,8 @@ export class MockBackend implements Backend {
       if (action === 'switchToEarlier') this.armed.delete('libraryRecovery');
     },
 
+    answerQuit: () => undefined,
+
     getSetupStatus: () => {
       const missing = this.armed.has('modelsMissing');
       const denied = this.armed.has('permissionDenied');
