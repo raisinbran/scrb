@@ -243,4 +243,18 @@ The 8-hour run's logs fit this cause: no delay in the app that reads the live au
 Not shown:
 
 - The 8-hour run did not record how long the waits were, so the cause of its losses is inferred. Why the waits were short enough for hours and then too long is unknown.
-- The fix has not been run in the whole app or for 8 hours.
+- The fix has not been run for 8 hours.
+
+**30 minutes in the whole app, same Mac, 14:52 to 15:22 PT (owner approved in chat):** a packaged build of main `265dfad7`, not installed, recorded public AMI speech with the speakers muted. This run does not prove the fix, because the old exporter, run beside it on synthetic audio, lost nothing either.
+
+| Measure                               | Result                                        |
+| ------------------------------------- | --------------------------------------------- |
+| Live audio, fixed app                 | 1798.9 s delivered per track, nothing lost    |
+| Live text delay, one reading a minute | Median 1.2 s, at most 4.2 s                   |
+| Recording check                       | PASS: no gaps, 0.00 ms drift                  |
+| Peak memory                           | 891 MB                                        |
+| Final transcript                      | Ready after 5.0 min                           |
+| Old exporter beside it: audio lost    | None                                          |
+| Old exporter beside it: "2 ms" wait   | Median 7.8 to 7.9 ms, 95th percentile 10.0 ms |
+
+The waits stayed just under the 10.7 ms at which loss starts. The raw files stay on the Mac in `~/scrb-long-run/g8-live-fix-30min-20261224-144822`; `REPORT.txt` has SHA-256 `b7d4b078f45138bc6c1b9123c959962a7243d119f86544234e5a2b30c6460b19`.
