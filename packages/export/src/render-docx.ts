@@ -15,16 +15,16 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
-import type { IParagraphOptions, IRunOptions, ISectionOptions } from 'docx';
+import type { IParagraphOptions, IPropertiesOptions, IRunOptions, ISectionOptions } from 'docx';
 import type { Block, ExportDocument, Line, ParagraphBlock, Span, TableBlock } from './layout.js';
 import { FOOTER_OF, FOOTER_PAGE, MARGIN_TWIPS, PAGE_TWIPS } from './page.js';
 import type { PageOptions } from './page.js';
 
 const FONT = { ascii: 'Arial', hAnsi: 'Arial', cs: 'Arial' };
-const MUTED = '555555';
+export const MUTED = '555555';
 const BORDER = { style: BorderStyle.SINGLE, size: 4, color: '999999' };
-const CELL_BORDERS = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
-const CELL_MARGINS = { top: 40, bottom: 40, left: 80, right: 80 };
+export const CELL_BORDERS = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
+export const CELL_MARGINS = { top: 40, bottom: 40, left: 80, right: 80 };
 
 const HEADING_LEVELS = {
   1: HeadingLevel.HEADING_1,
@@ -45,9 +45,25 @@ export async function renderDocx(
   document: ExportDocument,
   options: PageOptions = {},
 ): Promise<Uint8Array> {
-  const page = PAGE_TWIPS[options.pageSize ?? 'Letter'];
-  const contentWidth = page.width - 2 * MARGIN_TWIPS;
+  const contentWidth = contentWidthOf(options);
+  return packDocument(
+    document.title ?? 'Meeting export',
+    document.blocks.map((block) => renderBlock(block, contentWidth)).flat(),
+    options,
+  );
+}
 
+export const contentWidthOf = ({ pageSize = 'Letter' }: PageOptions) =>
+  PAGE_TWIPS[pageSize].width - 2 * MARGIN_TWIPS;
+
+/** The Word file around the content: page, fonts, heading styles and page numbers. */
+export async function packDocument(
+  title: string,
+  children: (Paragraph | Table)[],
+  options: PageOptions,
+  numbering?: IPropertiesOptions['numbering'],
+): Promise<Uint8Array> {
+  const page = PAGE_TWIPS[options.pageSize ?? 'Letter'];
   const section: ISectionOptions = {
     properties: {
       page: {
@@ -61,14 +77,15 @@ export async function renderDocx(
       },
     },
     footers: { default: pageFooter() },
-    children: document.blocks.map((block) => renderBlock(block, contentWidth)).flat(),
+    children,
   };
 
   const file = new Document({
     // The library writes "Un-named" unless told otherwise.
     creator: 'Scribe',
     lastModifiedBy: 'Scribe',
-    title: document.title ?? 'Meeting export',
+    title,
+    ...(numbering ? { numbering } : {}),
     styles: {
       default: {
         document: {

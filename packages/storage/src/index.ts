@@ -43,6 +43,7 @@ export { emptyTranscript, TRANSCRIPT_FORMAT } from './formats/transcript.ts';
 export type * from './formats/transcript.ts';
 export { mergeRegeneratedSummary, SUMMARY_FORMAT } from './formats/summary.ts';
 export type * from './formats/summary.ts';
+export type { ChatNotesAttendee, ChatNotesFile, ChatNotesFileLine } from './formats/chat-notes.ts';
 export type * from './formats/meeting.ts';
 export type { MeetingFilter, MeetingRow } from './db/meetings-index.ts';
 export { DEFAULT_AUTO_DELETE } from './db/settings.ts';

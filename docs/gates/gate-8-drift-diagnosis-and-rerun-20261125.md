@@ -104,3 +104,38 @@ One overload report at 19:27 named page faults on the audio thread, and the help
 Checker fix found on the way: the chunk log and the sealed manifest can differ by 1 ns for the same gap, so `overnight.mjs` counted some gaps twice and said the lists disagreed. It now aligns them first. Re-reported on a copy, the 8-hour run has 4 marked and 4 matched gaps per track and still fails.
 
 A repeat needs mains power, an open lid and no local AI model running. Passing it would show the recorder can run for 8 hours, not that it is immune to memory shortage.
+
+## 9. Repeat 8-hour Mac run, 2026-12-23: PASS
+
+Owner approved the repeat in chat. Same method as section 7, helper built from main `67bddeb`, 03:43 to 11:43 PT on the same MacBook Air. This time the Mac stayed on mains power with the lid open, and Ollama was closed for the whole run. A 300 s smoke passed first. Evidence: `~/scrb-long-run/g8-8h-20261223-034301`, outside git.
+
+| Check                                                                                                 | Result                                                         |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Clean stop (exit 0), timeline 28800.442 s vs 28800 s                                                  | PASS                                                           |
+| Chunk continuity (5758 per track, none partial, damaged or recovered), no stalled minute              | PASS                                                           |
+| Lost audio, each track: 0.000 s of gaps, 0 marked, 0 unmarked, 0 overlaps of 2 ms or more, net 0.0 ms | PASS                                                           |
+| Marked gaps, whole run (limit 100 ms)                                                                 | PASS: 0.0 ms                                                   |
+| Drift between tracks (limit 50 ms)                                                                    | PASS: 0.00 ms over 5757 rollover steps                         |
+| Helper memory and CPU                                                                                 | PASS: peak 93.7 MB, growth -18.8 MB, average 6.43% of one core |
+| **Overall RESULT**                                                                                    | **PASS**                                                       |
+
+Clock report: 0 marked device skips, 0 skips inside chunks, 0 host-only steps of 2 ms or more, 0 dropped frames. Each track delivered 214.5 ms more audio than the host clock predicted (about 7.4 ppm), largest step 0.040 ms.
+
+A once-a-minute log (479 samples, 03:43:21 to 11:42:17 PT, largest gap 61 s) shows mains power, an open lid and no Ollama process in every sample. Memory free was 31 to 51%, swap used 4.4 to 6.5 GB, and the 1-minute load average 1.0 to 9.4, above 4 in 12 samples, without loss.
+
+**Evidence that can be checked here:** the checker's full report is committed unedited as [mac-8h-recorder-20261223-REPORT.txt](gate-8/mac-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report and of the raw files that stay on the owner's Mac:
+
+| File                         | SHA-256                                                            |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `REPORT.txt`                 | `d3d60123455074c4083b17c451187886ea9026af2bca2753ff9d410d95e5212e` |
+| `logs/sealed.json`           | `df091679bd1c337529ce2e991632087c40e5bc500a4a932d861acc58688f57a0` |
+| `logs/microphone.chunks.log` | `fb1b5e1b2f600cc29f8aaa5a9a8d0abb5a83ae630128d2601ec38e45cf5a4e7f` |
+| `logs/meeting.chunks.log`    | `f2196aabd35cd573983517fb6100a92679ec0eda4a04273ef7a9a167673b9a63` |
+
+The built helper and its hash were not kept, and the run's logs do not record them. That it was built from `67bddeb` rests on the run notes, not on a file.
+
+Limits:
+
+- The meeting track was digital silence, so this does not show that meeting sound was captured correctly.
+- Recorder only: no transcription, installed app or whole-app memory budget. No Windows run.
+- Conditions were controlled. Section 8 still applies: a model load by another app on a memory-short Mac can cost audio.

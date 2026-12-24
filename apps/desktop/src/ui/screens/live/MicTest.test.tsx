@@ -90,7 +90,7 @@ describe('mic test during a recording', () => {
 });
 
 describe('MicTest layout', () => {
-  it('keeps a fixed-size button, lets the note wrap cleanly, and Settings places it above Input Profile', async () => {
+  it('keeps a fixed-size button, lets the note wrap cleanly, and Settings places it above the switches', async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const css = readFileSync(join(__dirname, 'MicTest.module.css'), 'utf8');
@@ -100,11 +100,8 @@ describe('MicTest layout', () => {
     expect(rule('testNote')).toMatch(/flex: 1 1 14rem/);
     const audio = readFileSync(join(__dirname, '../settings/AudioSection.tsx'), 'utf8');
     const micTestIndex = audio.indexOf('<MicTest');
-    const profileIndex = audio.search(/>\s*Input Profile\s*</);
     expect(micTestIndex).toBeGreaterThan(0);
-    expect(profileIndex).toBeGreaterThan(0);
-    expect(micTestIndex).toBeLessThan(profileIndex);
-    expect(micTestIndex).toBeLessThan(audio.indexOf('OTHER_TOGGLES.map'));
+    expect(micTestIndex).toBeLessThan(audio.indexOf('TOGGLES.map'));
   });
 });
 

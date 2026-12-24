@@ -45,7 +45,7 @@ Every screen must handle each state listed; a state not designed is a bug.
 | **Summary tab** | Brief/Full toggle; narrative; action-item and decision tables with clickable timestamps; edit; regenerate | Not generated, generating, ready, edited, outdated |
 | **Speakers** | Voice profiles with name, meeting count; rename, merge, delete | Empty, suggested match awaiting confirmation, deleting |
 | **Vocabulary** | Terms, misheard variants, history; edit, disable, delete | Empty, disabled entry |
-| **Settings** | Audio devices, presets and toggles; input sensitivity slider (0 to −100 dB, plus Automatic); transcription quality; model updates with revert; summary default length; storage location; auto-delete period and scope; location for the banner; theme | Unsaved change, model update available, model download in progress |
+| **Settings** | Audio devices and toggles; input sensitivity slider (0 to −100 dB, plus Automatic); transcription quality; model updates with revert; summary default length; storage location; auto-delete period and scope; location for the banner; theme | Unsaved change, model update available, model download in progress |
 | **Export dialog** | Transcript, Summary or Both; DOCX or PDF; transcript and summary options | Exporting, done with "Open folder," failed |
 | **User Manual** | Contents list, search, sections as listed in V1 Requirements; opened from Help, F1 or "?" links on other screens | Contents, search results, no results, opened at a specific section |
 | **About** | Name, version, build date, "© 2026 BJC, all rights reserved; personal use only" above the third-party notices, models in use, local-storage statement, licenses viewer, "Open logs folder" | Default, licenses open, model info unavailable (models not yet downloaded) |
@@ -113,7 +113,7 @@ In each phase the contract freezes first; then Claude Code builds against the mo
 | --- | --- |
 | 0 | Nothing; spikes are backend only |
 | 1 | App shell, sidebar, empty screens (including Help), themes and tokens, settings screen skeleton, mock backend framework |
-| 2 | Record/pause/resume/stop controls, recording indicator, source pickers, meters, audio settings and presets, warnings, first-launch screen |
+| 2 | Record/pause/resume/stop controls, recording indicator, source pickers, meters, audio settings, warnings, first-launch screen |
 | 3 | Live transcript view with virtualization, provisional styling, lag indicator, click-to-play |
 | 4 | Speaker labels and menus, Speakers screen, privacy banner, US state question with warning |
 | 5 | Selection, inline editor, undo/redo, Vocabulary screen |

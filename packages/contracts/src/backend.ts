@@ -8,6 +8,13 @@
  */
 
 import type {
+  AddChatNotesResult,
+  ChatNotes,
+  NotesDetails,
+  NotesLayout,
+  NotesPrompt,
+  PickNotesDocumentResult,
+  SaveNotesFileResult,
   ActiveImport,
   AppInfo,
   PauseSpansChanged,
@@ -55,6 +62,8 @@ import type {
   SettingsPatch,
   LibraryRecovery,
   LibraryRecoveryAction,
+  QuitAnswer,
+  QuitQuestion,
   SetupStatus,
   SourceSelection,
   SpeakerId,
@@ -223,6 +232,49 @@ export interface BackendCalls {
     response: MeetingSummaryDoc;
   };
 
+  // Meeting notes from the user's own AI chat
+  /** @addition The text to paste into the AI chat. `conflict` while the final transcript is not ready or has no text. */
+  getNotesPrompt: { request: { meetingId: MeetingId }; response: NotesPrompt };
+  /** @addition Keeps the format and agenda with the meeting, and the format as the one picked last. */
+  setNotesLayout: {
+    request: { meetingId: MeetingId; layout: NotesLayout };
+    response: NotesPrompt;
+  };
+  /**
+   * @addition Saves one part's transcript file in the meeting's exports folder, replacing an earlier one, and
+   * shows it in the system file manager. A part that does not exist gives `notFound`.
+   */
+  saveNotesFile: {
+    request: { meetingId: MeetingId; revision: number; part: number };
+    response: SaveNotesFileResult;
+  };
+  /**
+   * @addition Asks for one document (Word, PDF, saved email, web page or text) and returns its text, with its
+   * numbering and indentation. Nothing is saved. Null when the user cancels.
+   */
+  pickNotesDocument: {
+    request: { purpose: 'agenda' | 'reply' };
+    response: PickNotesDocumentResult | null;
+  };
+  /** @addition Reads one reply per part, in order, and replaces the meeting's notes. Their details are kept. */
+  addChatNotes: {
+    request: { meetingId: MeetingId; revision: number; replies: string[] };
+    response: AddChatNotesResult;
+  };
+  /** @addition */
+  getChatNotes: { request: { meetingId: MeetingId }; response: ChatNotes | null };
+  /** @addition */
+  updateNotesDetails: {
+    request: { meetingId: MeetingId; details: NotesDetails };
+    response: ChatNotes;
+  };
+  /** @addition Lines below the removed one stay and move up a level. Agenda lines cannot be removed. */
+  removeChatNote: { request: { meetingId: MeetingId; noteId: string }; response: ChatNotes };
+  /** @addition Asks where to save the notes as a Word file. Null when the user cancels, `notFound` without notes. */
+  saveNotesDocument: { request: { meetingId: MeetingId }; response: { fileName: string } | null };
+  /** @addition Deletes the notes and their details; the agenda stays. Does nothing when there are none. */
+  deleteChatNotes: { request: { meetingId: MeetingId }; response: void };
+
   // Library
   listMeetings: { request: { filter?: MeetingFilter }; response: MeetingListItem[] };
   /** @addition */
@@ -277,6 +329,8 @@ export interface BackendCalls {
   getLibraryRecovery: { request: void; response: LibraryRecovery | null };
   /** @addition `switchToEarlier` verifies the earlier library, points the app at it and restarts; `tryAgain` restarts; `openEarlierFolder` shows it in the file manager. Nothing is deleted. Refused with `conflict` when there is no recovery or the earlier library does not verify. */
   resolveLibraryRecovery: { request: { action: LibraryRecoveryAction }; response: void };
+  /** @addition Answers `quitAsked`. Refused with `conflict` when that question is no longer open. */
+  answerQuit: { request: { id: string; answer: QuitAnswer }; response: void };
   /** @addition */
   getSetupStatus: { request: void; response: SetupStatus };
   /** @addition */
@@ -344,6 +398,10 @@ export interface BackendEvents {
   // Mini window
   /** @addition The user hid the mini window (true) or it is back (false). */
   miniWindowHiddenChanged: { hidden: boolean };
+
+  // Quitting
+  /** @addition Sent to the main window only. Without a `shown` answer within 2 seconds the system asks instead. */
+  quitAsked: QuitQuestion;
 }
 
 export type CallName = keyof BackendCalls;
@@ -449,6 +507,16 @@ const CALL_TABLE: Record<CallName, true> = {
   generateSummary: true,
   cancelSummary: true,
   updateSummaryItem: true,
+  getNotesPrompt: true,
+  setNotesLayout: true,
+  saveNotesFile: true,
+  pickNotesDocument: true,
+  addChatNotes: true,
+  getChatNotes: true,
+  updateNotesDetails: true,
+  removeChatNote: true,
+  saveNotesDocument: true,
+  deleteChatNotes: true,
   listMeetings: true,
   getMeeting: true,
   retryFinalPass: true,
@@ -475,6 +543,7 @@ const CALL_TABLE: Record<CallName, true> = {
   revertModel: true,
   getLibraryRecovery: true,
   resolveLibraryRecovery: true,
+  answerQuit: true,
   getSetupStatus: true,
   startModelDownload: true,
   cancelModelDownload: true,
@@ -508,6 +577,7 @@ const EVENT_TABLE: Record<EventName, true> = {
   meetingChanged: true,
   modelDownloadProgress: true,
   miniWindowHiddenChanged: true,
+  quitAsked: true,
 };
 
 export const CALL_NAMES = Object.keys(CALL_TABLE) as CallName[];

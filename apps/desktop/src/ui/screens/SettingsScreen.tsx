@@ -135,7 +135,7 @@ function autoDeleteSentence({ period, scope }: Draft['autoDelete']): string {
   const age = PERIOD_OPTIONS.find((option) => option.value === period)?.label.toLowerCase();
   return scope === 'audioOnly'
     ? `The audio of meetings older than ${age} will be permanently deleted. Transcripts and summaries stay.`
-    : `Meetings older than ${age} will be permanently deleted: the audio, the transcript, the summary and the exports.`;
+    : `Meetings older than ${age} will be permanently deleted: the audio, the transcript, the summary, the meeting notes and the exports.`;
 }
 
 function Select<T extends string>({

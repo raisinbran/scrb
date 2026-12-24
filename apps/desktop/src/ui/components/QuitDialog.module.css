@@ -1,0 +1,15 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* With the actions' own margin this makes the 24px the design guide asks for. */
+  padding-bottom: var(--space-3);
+}
+
+.body p {
+  margin: 0;
+}
+
+.note {
+  color: var(--color-text-muted);
+}

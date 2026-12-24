@@ -16,6 +16,7 @@
     "@scrb/app-core": "*",
     "@scrb/capture": "*",
     "@scrb/contracts": "*",
+    "@scrb/documents": "*",
     "@scrb/export": "*",
     "@scrb/storage": "*",
     "@scrb/summary": "*",

@@ -21,12 +21,14 @@ These were not in the UI Specification's contract table. Each is tagged `@additi
 | `splitSpeaker`                                              | V1 Requirements list split; the table does not                                                                                                                                           |
 | `answerSpeakerSuggestion`                                   | `speakerSuggestion` has no way to confirm or reject                                                                                                                                      |
 | `getSummary`, `getMeeting`                                  | Meeting detail and the Summary tab must load stored data                                                                                                                                 |
+| `getNotesPrompt`, `setNotesLayout`, `saveNotesFile`, `addChatNotes`, `getChatNotes`, `updateNotesDetails`, `removeChatNote`, `deleteChatNotes` | Meeting notes from the user's own ChatGPT (`docs/plans/meeting-notes-copy-paste-20261222.md`); owner approved 2026-12-22 and 2026-12-23, see `APPROVALS.md` |
 | `updateMeeting`                                             | Import requires the meeting date to be editable                                                                                                                                          |
 | `startAudioCheck`, `stopAudioCheck`, `audioCheck`           | The mic test the requirements ask for; meters otherwise run only while recording                                                                                                         |
 | `pickStorageLocation`                                       | Settings needs a native folder dialog                                                                                                                                                    |
 | `installModelUpdate`                                        | `checkModelUpdates` finds updates but nothing could install one                                                                                                                          |
 | `getSetupStatus`, `startModelDownload`, `requestPermission` | The First launch screen                                                                                                                                                                  |
 | `getSharedLibraryNotice`, `dismissSharedLibraryNotice`      | Display a nonblocking, library-specific shared-folder notice and persist explicit dismissal; **contract addition approved by the owner on 2026-11-23 (see `APPROVALS.md`; issue #349)**. |
+| `quitAsked`, `answerQuit`                                   | The quit warning is drawn by the app, and the main process must know that it is showing and what the person chose.                                                                       |
 
 ## Decisions
 
