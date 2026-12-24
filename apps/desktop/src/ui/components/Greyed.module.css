@@ -1,0 +1,6 @@
+.greyed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  border-radius: var(--radius-control);
+}

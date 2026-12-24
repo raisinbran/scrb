@@ -105,6 +105,53 @@ describe('meeting notes from ChatGPT', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('refuses a reply made for another format or agenda until it fits again', async () => {
+    show();
+    await openDialog();
+    await pick();
+    await typeAgenda();
+    await paste(REPLY);
+    const add = async () => (await button('Add notes')).disabled;
+    expect(await add()).toBe(false);
+    await typeAgenda('1. Hiring');
+    expect(await add()).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain('no longer fits');
+    // The reply is kept, so undoing the change is enough.
+    await typeAgenda();
+    expect(await add()).toBe(false);
+    await pick('By topic');
+    expect(await add()).toBe(true);
+    await paste(`${REPLY}\n`);
+    expect(await add()).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('gives the reason for a greyed control to keyboard users', async () => {
+    const tip = () => document.querySelector('[role="tooltip"][data-open="true"]')?.textContent;
+    const reach = (name: string) => {
+      const control = screen.getByRole('group', { name });
+      expect(control.tabIndex).toBe(0);
+      fireEvent.keyDown(window, { key: 'Tab' });
+      fireEvent.focus(control);
+      const text = tip();
+      fireEvent.blur(control);
+      return text;
+    };
+    show('meeting-final-pass', true);
+    await button('Prepare for ChatGPT');
+    expect(reach('Prepare for ChatGPT')).toContain('Waiting: the final transcript');
+    cleanup();
+    show();
+    await openDialog();
+    await pick('By topic');
+    expect(reach('Agenda')).toBe('Unused: only Agenda minutes follow an agenda.');
+    expect(reach('Add notes')).toBe('Waiting: paste a readable reply.');
+    await pick();
+    await paste(REPLY);
+    expect(screen.queryByRole('group', { name: 'Add notes' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Agenda' })).toBeNull();
+  });
+
   it('picks nothing the first time, then the last pick, and greys an agenda that is not used', async () => {
     show();
     await openDialog();
