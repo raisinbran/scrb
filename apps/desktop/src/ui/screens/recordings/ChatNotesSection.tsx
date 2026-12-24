@@ -3,6 +3,7 @@ import type { Backend, ChatNotes, ChatNotesLine, NotesDetails } from '@scrb/cont
 import { Button } from '../../components/Button.tsx';
 import { ActionDialog } from '../../components/Dialog.tsx';
 import { DismissButton } from '../../components/DismissButton.tsx';
+import { Greyed } from '../../components/Greyed.tsx';
 import { Tooltip } from '../../components/Tooltip.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { useAction } from '../../lib/use-action.ts';
@@ -61,7 +62,10 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
   }, [copied]);
 
   const prepare = (label: string, variant: 'primary' | 'secondary') => (
-    <Tooltip label={unfinished ? "Waiting: the final transcript isn't ready yet." : ''}>
+    <Greyed
+      reason={unfinished ? "Waiting: the final transcript isn't ready yet." : ''}
+      name={label}
+    >
       <Button
         variant={unfinished ? 'secondary' : variant}
         disabled={unfinished}
@@ -69,7 +73,7 @@ export function ChatNotesSection({ meetingId, heading, unfinished, onPlay }: Sec
       >
         {label}
       </Button>
-    </Tooltip>
+    </Greyed>
   );
   const remove = (noteId: string) =>
     void run(async () => {

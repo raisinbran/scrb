@@ -7,7 +7,7 @@ import type {
   NotesPromptPart,
 } from '@scrb/contracts';
 import { Button } from '../../components/Button.tsx';
-import { Tooltip } from '../../components/Tooltip.tsx';
+import { Greyed } from '../../components/Greyed.tsx';
 import { useBackend } from '../../lib/backend-context.tsx';
 import { useBackendData } from '../../lib/use-backend-data.ts';
 import { DataView } from '../Screen.tsx';
@@ -33,6 +33,8 @@ const NOT_USED = {
   empty: (name: string) => `${name} has no text. A scanned PDF has only pictures of text.`,
   tooLong: (name: string) => `${name} is too long.`,
 };
+const OUTDATED =
+  'You changed the format or agenda after adding this reply, so it no longer fits. Change it back, or copy the new message and add a new reply.';
 const TYPING_MS = 400;
 const NOTHING_USABLE =
   "Nothing in this reply matches this part of the transcript. Check that it is the AI's reply to this part.";
@@ -98,6 +100,9 @@ export function ChatNotesDialog({ meetingId, onAdded, onClose }: DialogProps) {
   );
 }
 
+const minutesAgenda = ({ format, agenda }: NotesLayout) =>
+  format === 'minutes' ? agenda.trim() : '';
+
 function Steps({
   initial,
   onAdded,
@@ -114,7 +119,11 @@ function Steps({
   const [prompt, setPrompt] = useState(initial);
   const [layout, setLayout] = useState(initial.layout);
   const parts = layout && prompt.parts.length > 0 ? prompt.parts : [NO_PART];
-  const [replies, setReplies] = useState<string[]>([]);
+  /** What the message is made from. A reply only fits the layout it was added under. */
+  const layoutKey = layout && `${layout.format}\n${minutesAgenda(layout)}`;
+  const [added, setAdded] = useState<{ text: string; layoutKey: string | null }[]>([]);
+  const replies = parts.map((_, i) => added[i]?.text ?? '');
+  const outdated = replies.map((text, i) => text !== '' && added[i]!.layoutKey !== layoutKey);
   const [files, setFiles] = useState<Record<number, string>>({});
   const [agendaFile, setAgendaFile] = useState<string | null>(null);
   const [replyFiles, setReplyFiles] = useState<Record<number, string>>({});
@@ -124,14 +133,14 @@ function Steps({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const minutes = layout?.format === 'minutes';
-  const agendaUnused = minutes ? '' : 'Unused: only Agenda minutes follow an agenda.';
-  const ready = layout !== null && parts.every((_, i) => isReadableReply(replies[i] ?? ''));
+  const done = replies.map((text, i) => isReadableReply(text) && !outdated[i]);
+  const ready = layout !== null && done.every(Boolean);
   /** The one step to do next, so the dialog has a single primary button. */
   const next = parts
     .flatMap(({ part }) => [
       { part, step: 'save', done: part in files },
       { part, step: 'copy', done: copied.includes(part) },
-      { part, step: 'reply', done: isReadableReply(replies[part - 1] ?? '') },
+      { part, step: 'reply', done: done[part - 1] ?? false },
     ])
     .find(({ done }) => !done);
   const variant = (part: number, step: string) =>
@@ -201,7 +210,11 @@ function Steps({
     if (name) setReplyFiles((before) => ({ ...before, [index]: name }));
   };
   const setReply = (index: number, text: string) => {
-    setReplies((before) => parts.map((_, i) => (i === index ? text : (before[i] ?? ''))));
+    setAdded((before) =>
+      parts.map((_, i) =>
+        i === index ? { text, layoutKey } : (before[i] ?? { text: '', layoutKey }),
+      ),
+    );
     if (refused === index + 1) setRefused(null);
   };
 
@@ -225,7 +238,7 @@ function Steps({
       const result = await backend.call('addChatNotes', {
         meetingId,
         revision,
-        replies: parts.map((_, i) => replies[i] ?? ''),
+        replies,
       });
       if (result.ok) onAdded(result.notes);
       else if (result.reason === 'transcriptChanged') onChanged();
@@ -258,17 +271,18 @@ function Steps({
       </fieldset>
       <fieldset className={`${styles.fieldset} ${styles.notesPart}`}>
         <legend className={styles.legend}>Agenda</legend>
-        <div className={styles.inlineActions}>
-          <Tooltip label={agendaUnused}>
+        <Greyed
+          reason={minutes ? '' : 'Unused: only Agenda minutes follow an agenda.'}
+          name="Agenda file and text"
+        >
+          <div className={styles.inlineActions}>
             <Button disabled={!minutes} onClick={() => void pickAgenda()}>
               Choose agenda file
             </Button>
-          </Tooltip>
-          <span className={styles.muted} role="status">
-            {agendaFile ? `From ${agendaFile}` : 'Word, PDF, email or text'}
-          </span>
-        </div>
-        <Tooltip label={agendaUnused}>
+            <span className={styles.muted} role="status">
+              {agendaFile ? `From ${agendaFile}` : 'Word, PDF, email or text'}
+            </span>
+          </div>
           <textarea
             className={styles.input}
             rows={5}
@@ -279,7 +293,7 @@ function Steps({
             value={layout?.agenda ?? ''}
             onChange={(event) => change({ agenda: event.target.value })}
           />
-        </Tooltip>
+        </Greyed>
         <span className={styles.notesHint}>
           The notes keep its wording and order. Scribe adds Action Items and Open Discussion at the
           end if they are missing. The notes use initials, so name the speakers first.
@@ -288,7 +302,13 @@ function Steps({
       {parts.map(({ part, total, firstLine, lastLine, level }, index) => {
         const reply = replies[index] ?? '';
         const unreadable = reply.trim() !== '' && !isReadableReply(reply);
-        const problem = unreadable ? UNREADABLE : refused === part ? NOTHING_USABLE : null;
+        const problem = unreadable
+          ? UNREADABLE
+          : outdated[index]
+            ? OUTDATED
+            : refused === part
+              ? NOTHING_USABLE
+              : null;
         const of = total > 1 ? ` to part ${part}` : '';
         return (
           <fieldset key={part} className={`${styles.fieldset} ${styles.notesPart}`}>
@@ -371,15 +391,18 @@ function Steps({
       )}
       <div className={styles.modalActions}>
         <Button onClick={onClose}>Cancel</Button>
-        <Tooltip
-          label={
+        <Greyed
+          name="Add notes"
+          reason={
             ready
               ? ''
               : !layout
                 ? 'Waiting: pick a notes format first.'
-                : parts.length > 1
-                  ? 'Waiting: add a readable reply for every part.'
-                  : 'Waiting: add the AI reply first.'
+                : outdated.some(Boolean)
+                  ? 'Outdated: the reply was made for another format or agenda.'
+                  : parts.length > 1
+                    ? 'Waiting: add a readable reply for every part.'
+                    : 'Waiting: add the AI reply first.'
           }
         >
           {/* A greyed primary button keeps the accent fill and looks pressable. */}
@@ -390,7 +413,7 @@ function Steps({
           >
             Add notes
           </Button>
-        </Tooltip>
+        </Greyed>
       </div>
     </>
   );
