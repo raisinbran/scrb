@@ -66,7 +66,7 @@ For **every** V01–V14 per-host verdict, store locally:
 
 - Verify source identity **separately** from each platform's package and tool/model hashes. Matching app version is not binary equivalence. Do not use older provisional Mac/Windows builds as final-source V1 evidence.
 - Use a disposable OS user/library/profile where needed; never overwrite the owner recording library. Retain original audio, transcript, logs and failed-run evidence. A failed cell triggers a bounded causal follow-up, **not** blanket reruns.
-- Plan Windows 11 and current Apple Silicon macOS runs independently; BCHEN-W10 needs a verified Windows 11 build/runtime before Windows 11 is claimed. REGIURN is unavailable and receives no work while unavailable.
+- Plan Windows 11 and current Apple Silicon macOS runs independently; BCH-W10 needs a verified Windows 11 build/runtime before Windows 11 is claimed. REGIURN is unavailable and receives no work while unavailable.
 - For imported files, explicitly score every named format and separate decode/speaker/profile/correction/summary/export/cleanup stages. Live/pause/mic requirements do not apply to a finished one-track import.
 - For eight-hour endurance, forced crash, microphone-output measurement and physical DSP, set up safe known-input fixtures and the owner's controls; synthetic/AMI runs are supporting research, not installed V1 PASS.
 - Use actual installed GUI, real clipboard, audible seek, manual/offline pages and persisted data. Include accessibility (keyboard, screen reader, focus, 200% zoom) and complete virtualized transcript. No hidden shortcuts through mock data.

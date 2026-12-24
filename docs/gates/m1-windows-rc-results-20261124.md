@@ -1,6 +1,6 @@
 # Windows M1 release candidate: local build, install and agent-only B0, 2026-11-24
 
-Owner authorization 2026-11-24 ("proceed with the windows test"): local NSIS build (W1.1), standard-user install/launch/uninstall then install for B0 (W1.2), one agent-only B0 run of at most 60 minutes (W1.4). Host: BCHEN-W10 (Windows 11 Pro for Workstations 10.0.26300). Raw audio, transcripts, installer and screenshots stay in `C:\Users\bchen\scrb-b0-win-20261124` (not committed, nothing deleted). The owner's library and recordings were never opened.
+Owner authorization 2026-11-24 ("proceed with the windows test"): local NSIS build (W1.1), standard-user install/launch/uninstall then install for B0 (W1.2), one agent-only B0 run of at most 60 minutes (W1.4). Host: BCH-W10 (Windows 11 Pro for Workstations 10.0.26300). Raw audio, transcripts, installer and screenshots stay in `C:\Users\bchen\scrb-b0-win-20261124` (not committed, nothing deleted). The owner's library and recordings were never opened.
 
 ## Verdicts
 

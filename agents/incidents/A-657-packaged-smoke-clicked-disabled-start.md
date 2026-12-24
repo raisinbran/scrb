@@ -1,4 +1,4 @@
-### A-657 — 2026-11-16 — Codex / BCHEN-W10 — Packaged smoke tried to click a disabled Start button
+### A-657 — 2026-11-16 — Codex / BCH-W10 — Packaged smoke tried to click a disabled Start button
 
 - **Observed effect:** The packaged-app Playwright test timed out trying to click Start when the clean temporary profile correctly had no speech models and the button was disabled.
 - **Evidence:** `apps/desktop/build/packaged-smoke-slice2.log` records the disabled button title, `Download the speech models first`; prior assertions in that same test confirmed setup incomplete and `startRecording` returned the packaged app's refusal.

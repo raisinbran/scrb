@@ -1,4 +1,4 @@
-### A-658 — 2026-11-16 — Codex / BCHEN-W10 — Full lint scanned local build and upstream source artifacts
+### A-658 — 2026-11-16 — Codex / BCH-W10 — Full lint scanned local build and upstream source artifacts
 
 - **Observed effect:** The requested `npm run check` stopped at `eslint .` with 2,047 errors across generated `apps/desktop/build` output and the temporary upstream Whisper source checkout; type checking had completed successfully, while tests and later check steps were not reached.
 - **Evidence:** `build/check-slice2.log`; the reported paths include `apps/desktop/build/diag-electron-absolute/main.js` and `upstream/whisper.cpp/tests/test-whisper.js`.

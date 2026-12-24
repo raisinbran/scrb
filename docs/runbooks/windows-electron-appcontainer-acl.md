@@ -1,6 +1,6 @@
 # Windows Electron AppContainer filesystem access
 
-This runbook records the BCHEN-W10 startup repair observed on 2026-11-17. The repair grants the standard Windows application-package group read/execute access only to Electron's runtime directory. It does not change Electron's Chromium sandbox or any application security setting.
+This runbook records the BCH-W10 startup repair observed on 2026-11-17. The repair grants the standard Windows application-package group read/execute access only to Electron's runtime directory. It does not change Electron's Chromium sandbox or any application security setting.
 
 ## Observed failure
 

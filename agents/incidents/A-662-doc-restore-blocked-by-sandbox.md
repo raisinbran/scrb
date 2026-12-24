@@ -1,4 +1,4 @@
-### A-662 — 2026-11-16 — Codex / BCHEN-W10 — Git restore blocked by sandbox index permission
+### A-662 — 2026-11-16 — Codex / BCH-W10 — Git restore blocked by sandbox index permission
 
 - **Observed effect:** `git restore` could not restore two agent-edited documentation files because the sandbox denied creating `.git/worktrees/package-win-slice2-20261116/index.lock`.
 - **Evidence:** Git returned “Unable to create ... index.lock: Permission denied”; the two files remain modified and uncommitted.

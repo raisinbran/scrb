@@ -1,4 +1,4 @@
-### A-647 — 2026-11-16 — Codex / BCHEN-W10 — staging CLI called a nonexistent Node system-version API
+### A-647 — 2026-11-16 — Codex / BCH-W10 — staging CLI called a nonexistent Node system-version API
 
 - **Effect:** The first real staging invocation stopped before creating the staging directory; no tools or evidence were written there.
 - **Evidence:** Node 22 reported `process.getSystemVersion is not a function` while assembling provenance.

@@ -1,4 +1,4 @@
-### A-653 — 2026-11-16 — Codex / BCHEN-W10 — Incorrect sherpa build-output path in staging preflight
+### A-653 — 2026-11-16 — Codex / BCH-W10 — Incorrect sherpa build-output path in staging preflight
 
 - **Observed effect:** The first full staging command stopped before moving or changing the existing staging directory because its preflight expected `build/win-sherpa-v2.0.1/bin`, while the executable was under `build/win-sherpa-v2.0.1/cmake-build/Release`.
 - **Evidence:** PowerShell reported the missing input at the preflight check. A targeted search then located `scrb-sherpa.exe` in `cmake-build/Release`.

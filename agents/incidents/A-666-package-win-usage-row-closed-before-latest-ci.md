@@ -1,4 +1,4 @@
-### A-666 — 2026-11-16 — Codex / BCHEN-W10 — packaging usage row marked complete before latest-head CI
+### A-666 — 2026-11-16 — Codex / BCH-W10 — packaging usage row marked complete before latest-head CI
 
 - **Status / attribution:** Confirmed agent error; no application-code defect established.
 - **What failed:** I marked the packaging task complete in its usage row after CI and independent review passed at code head `80937acc`, then pushed a usage-only commit as head `9b67c5fe`. CI for that new exact head failed on Windows in `scripts/memory-worker-kill.test.mjs` because `summary.workerRestarted` was null; macOS passed. The row therefore overstated the final PR status.

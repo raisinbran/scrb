@@ -1,4 +1,4 @@
-### A-540 — 2026-11-16 — Codex / BCHEN-W10 — incident IDs selected without scanning open PR filenames
+### A-540 — 2026-11-16 — Codex / BCH-W10 — incident IDs selected without scanning open PR filenames
 
 - **Status / attribution:** Confirmed agent error; no application defect.
 - **What failed:** I assigned A-532–A-535 to PR #324 after checking the merged main register and issue-text search, but did not inspect open PR changed filenames. Open PR #322 already reserves A-532/A-533 and #318 reserves A-534/A-535.

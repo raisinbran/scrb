@@ -1,4 +1,4 @@
-### A-661 — 2026-11-16 — Codex / BCHEN-W10 — Prettier expanded the plan and notices diff
+### A-661 — 2026-11-16 — Codex / BCH-W10 — Prettier expanded the plan and notices diff
 
 - **Observed effect:** Running Prettier on the plan and third-party notice reflowed unrelated Markdown tables and spacing, making the documentation diff broader than the slice requires.
 - **Evidence:** `git diff --stat` reported 94 changed plan lines and 42 changed notice lines before content review; most were table alignment and spacing.

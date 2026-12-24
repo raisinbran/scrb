@@ -1,4 +1,4 @@
-### A-651 — 2026-11-16 — Codex / BCHEN-W10 — PowerShell DLL summary regex matched no files
+### A-651 — 2026-11-16 — Codex / BCH-W10 — PowerShell DLL summary regex matched no files
 
 - **Effect:** A read-only summary command reported zero DLL and executable counts for the generated dependency audit; it changed no files and no report was published.
 - **Evidence:** The PowerShell expression used a doubled backslash in a single-quoted regex, so it searched for a literal backslash before the file extension.

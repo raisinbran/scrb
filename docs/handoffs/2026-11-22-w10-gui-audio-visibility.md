@@ -1,4 +1,4 @@
-# BCHEN-W10 GUI and audio visibility check — November 22, 2026
+# BCH-W10 GUI and audio visibility check — November 22, 2026
 
 **Disposition:** `VISIBLE_ONLY`. Desktop window inventory was visible; actual mouse/keyboard control was not confirmed. Windows Sound and microphone settings could not be inspected. No Scribe app was launched or installed; no audio was captured.
 
@@ -11,7 +11,7 @@
 | `INPUT_ENDPOINTS_VISIBLE` | `UNKNOWN` | Settings > System > Sound could not be inspected because the Settings window did not expose accessibility state. A separate sandbox CIM query was access-denied and does not establish owner-session device availability. |
 | `OUTPUT_ENDPOINTS_VISIBLE` | `UNKNOWN` | Same Settings UI limitation; no output endpoint state was observed. |
 | `MIC_PRIVACY_UI_VISIBLE` | `UNKNOWN` | Settings > Privacy & security > Microphone could not be inspected; no permission was changed or read from another user's profile. |
-| `CODEX_SHELL_USER` | `BCHEN-W10\CodexSandboxOffline` | Previously verified executor identity remains separate from `bchen`, even though both use session ID 2. No impersonation, `runas`, privilege workaround, or account change. |
+| `CODEX_SHELL_USER` | `BCH-W10\CodexSandboxOffline` | Previously verified executor identity remains separate from `bchen`, even though both use session ID 2. No impersonation, `runas`, privilege workaround, or account change. |
 | `ACTUAL_CAPTURE_NOT_TESTED` | YES | No Scribe launch, recording, or audio acquisition. |
 
 ## Interpretation

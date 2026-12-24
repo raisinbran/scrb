@@ -1,6 +1,6 @@
 # Gate 7 automated walkthrough, Windows (2026-11-15)
 
-**Spec:** `apps/desktop/e2e/real-gate7-walkthrough.spec.ts`, the same spec as the [Mac run](gate-7-mac-walkthrough-20261114.md). **Machine:** BCHEN-WIN10 (Windows 11 Pro for Workstations, no admin), dev build (`npm run build`, then Playwright driving Electron). **Data:** invented speech made with the built-in Windows speech voice (`System.Speech`, never committed) and invented seeded meetings. No real recordings.
+**Spec:** `apps/desktop/e2e/real-gate7-walkthrough.spec.ts`, the same spec as the [Mac run](gate-7-mac-walkthrough-20261114.md). **Machine:** BCH-W10 (Windows 11 Pro for Workstations, no admin), dev build (`npm run build`, then Playwright driving Electron). **Data:** invented speech made with the built-in Windows speech voice (`System.Speech`, never committed) and invented seeded meetings. No real recordings.
 
 Run it from `apps/desktop` (Git Bash shown; first test needs the real-mode assets, the second needs nothing):
 

@@ -1,4 +1,4 @@
-### A-544 — 2026-11-16 — Codex / BCHEN-W10 — A-543 correction wording remained imperative
+### A-544 — 2026-11-16 — Codex / BCH-W10 — A-543 correction wording remained imperative
 
 - **Status / attribution:** Confirmed records-maintenance error; no application defect.
 - **What failed:** Independent re-review found A-543's correction line still instructed future edits after those edits had already been made.

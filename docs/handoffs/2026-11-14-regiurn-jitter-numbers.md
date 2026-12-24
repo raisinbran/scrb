@@ -1,6 +1,6 @@
 # Regiurn 8-hour run: boundary-difference numbers (2026-11-14)
 
-Numbers only, no opinions and no thresholds. Source: a copy of the Regiurn 8-hour evidence (`rescore-copy-8h`, chunk logs only); the original folder was not read or changed. No audio was opened. The BCHEN-W10 8-hour run is not used.
+Numbers only, no opinions and no thresholds. Source: a copy of the Regiurn 8-hour evidence (`rescore-copy-8h`, chunk logs only); the original folder was not read or changed. No audio was opened. The BCH-W10 8-hour run is not used.
 
 "Boundary difference" = start of a chunk minus end of the previous chunk, in ms (negative = overlap). Only differences with magnitude under 2 ms are in the distribution; differences of 2 ms or more are counted separately.
 

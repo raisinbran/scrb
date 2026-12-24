@@ -6,7 +6,7 @@ Requirements: [V1 v1.2 audio settings](../../dev-plan/Meeting%20Scribe%20-%20V1%
 
 ## Evidence and disposition matrix
 
-Record result **PASS / FAIL / NOT RUN** for each row on **MacBook Air M5 (Apple Silicon)** and **Regiurn (Windows 11)**, plus **BCHEN-W10** for independent Windows-device coverage when available. Archive version/commit, capture-helper revision, OS build, input device, feature availability, original/processed audio digests, audio metrics, transcription metrics, test fixture, elapsed runtime and reviewer. **A simulated Settings save or UI click never counts as a functional pass.**
+Record result **PASS / FAIL / NOT RUN** for each row on **MacBook Air M5 (Apple Silicon)** and **Regiurn (Windows 11)**, plus **BCH-W10** for independent Windows-device coverage when available. Archive version/commit, capture-helper revision, OS build, input device, feature availability, original/processed audio digests, audio metrics, transcription metrics, test fixture, elapsed runtime and reviewer. **A simulated Settings save or UI click never counts as a functional pass.**
 
 | ID | Mandatory V1 acceptance check | macOS | Windows |
 | --- | --- | --- | --- |

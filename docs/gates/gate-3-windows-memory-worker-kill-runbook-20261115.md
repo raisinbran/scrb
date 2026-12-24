@@ -1,4 +1,4 @@
-# Gate 3 Windows: memory and worker-kill run on BCHEN-W10 (runbook, DRAFT, 2026-11-15)
+# Gate 3 Windows: memory and worker-kill run on BCH-W10 (runbook, DRAFT, 2026-11-15)
 
 **Status: DRAFT. Nothing here has been run on W10.** The tool below is tested only against invented stand-in processes on Regiurn. This run needs the owner's explicit approval of its total time before it starts (AGENTS.md: more than 20 minutes needs approval; the planned total below is about 25 minutes). If any step fails or is inconclusive, stop and report; do not rerun automatically. No private recording or owner meeting audio is used: invented speech (or AMI) only.
 

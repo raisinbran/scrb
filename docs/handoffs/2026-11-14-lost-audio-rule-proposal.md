@@ -2,7 +2,7 @@
 
 **Status: written AFTER seeing the Regiurn result, and still needs independent review of its limits before any Gate 8 verdict relies on it.** An independent review of the first version found two serious problems and three smaller ones; this revision addresses them. No evidence has been re-scored with it. The verifier that scored the Regiurn 8-hour run (RESULT: FAIL) is not the one described here.
 
-**All limits below are provisional and not calibrated.** The evidence behind them is one 5-minute smoke run and the one Regiurn 8-hour run (two tracks). The BCHEN-W10 8-hour run is not used. The report line for each track says so. The measured numbers are in `2026-11-14-regiurn-jitter-numbers.md`.
+**All limits below are provisional and not calibrated.** The evidence behind them is one 5-minute smoke run and the one Regiurn 8-hour run (two tracks). The BCH-W10 8-hour run is not used. The report line for each track says so. The measured numbers are in `2026-11-14-regiurn-jitter-numbers.md`.
 
 ## The problem
 

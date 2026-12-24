@@ -1,4 +1,4 @@
-### A-738 — 2026-11-17 — Codex / BCHEN-W10 — feature-branch creation first ran without repository-metadata access
+### A-738 — 2026-11-17 — Codex / BCH-W10 — feature-branch creation first ran without repository-metadata access
 
 - **What failed:** The first `git switch -c` attempt could not write the shared Git metadata under the managed filesystem restrictions.
 - **Impact:** The branch was not created by the first command; no refs or worktree files changed.

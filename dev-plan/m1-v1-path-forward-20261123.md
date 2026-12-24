@@ -19,7 +19,7 @@
 | ID | Decision | Recommendation |
 | --- | --- | --- |
 | O1 | **Re-baseline M1 order:** Mac installed M1 first, then Windows, instead of a single three-computer freeze | Yes. The owner uses the Mac daily; M1's goal is a usable app for real meetings soon. Windows follows on the same or a later SHA, each recorded on its own |
-| O2 | **Windows installer route:** build NSIS locally on Regiurn (or BCHEN-W10) with Claude Code, install as a standard user, keep the installer locally; park the hosted zero-upload workflows (#431 and the older smoke workflow) and #420/#454 | Yes. The hosted route was built around Codex's inability to dispatch or run GUI on the PCs. Local build plus recorded hashes is enough for a personal-use app |
+| O2 | **Windows installer route:** build NSIS locally on Regiurn (or BCH-W10) with Claude Code, install as a standard user, keep the installer locally; park the hosted zero-upload workflows (#431 and the older smoke workflow) and #420/#454 | Yes. The hosted route was built around Codex's inability to dispatch or run GUI on the PCs. Local build plus recorded hashes is enough for a personal-use app |
 | O3 | **#342 contract change** (139-character word IDs) | Approve as-is: it only widens one validator for generated live word IDs, with tests |
 | O4 | **Accounting batching** (see allocation proposal): one usage row per assigned task, carried in that task's PR; minor tool errors from one task grouped in one incident file; no standalone accounting PRs | Yes. Keeps the rules and removes most of the churn |
 | O5 | **Repo obfuscation** level (§6) | Option B now; C on request |
@@ -43,7 +43,7 @@ Each step names the agent and computer. "Done" is the exit check. Steps in the s
 - M1.5 Install over the owner's existing app with rollback preserved; run the frozen B0 30-turn protocol (needs O6). Done: all 15 M1 cells for Mac recorded PASS/FAIL with evidence; restart persistence checked.
 - M1.6 Owner uses the build in real meetings; feedback goes to issues, not new plans.
 
-**Lane B — Windows installed M1 (Claude Code on Regiurn; BCHEN-W10 as second host)**
+**Lane B — Windows installed M1 (Claude Code on Regiurn; BCH-W10 as second host)**
 - W1.1 (after O2) Local NSIS build from `MAC_RC_SHA` or newer on Regiurn using the merged staging scripts (`scripts/stage-win-tools.mjs`, `scripts/package-win-installer.ps1`). Record installer SHA-256 and tool/model manifest. Done: installer exists with manifest.
 - W1.2 Standard-user install, launch, uninstall on Regiurn (≤20 min). Then install for B0.
 - W1.3 Close Windows Gate 3 with the evidence already accepted plus this installed run; owner approves.

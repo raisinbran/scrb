@@ -1,4 +1,4 @@
-### A-548 — 2026-11-16 — Codex / BCHEN-W10 — usage row not refreshed after exact-head CI wait
+### A-548 — 2026-11-16 — Codex / BCH-W10 — usage row not refreshed after exact-head CI wait
 
 - **Status / attribution:** Confirmed task-record timing error; no application defect.
 - **What failed:** After the exact-head CI and independent records review completed, the task usage row still reflected the earlier 18:01 PT reading while closeout continued.

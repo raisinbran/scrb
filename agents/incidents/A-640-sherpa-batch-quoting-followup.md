@@ -1,4 +1,4 @@
-### A-640 — 2026-11-16 — Codex / BCHEN-W10 — follow-up batch quoting split sherpa compile arguments
+### A-640 — 2026-11-16 — Codex / BCH-W10 — follow-up batch quoting split sherpa compile arguments
 
 - **Effect:** The second local `scrb-sherpa.exe` build attempt also failed; the compiler produced no executable. Only ignored build-area files were created.
 - **Evidence:** `cmd.exe` treated quote fragments and portions of the include/source paths as separate commands; `cl.exe` printed usage and no output binary exists.

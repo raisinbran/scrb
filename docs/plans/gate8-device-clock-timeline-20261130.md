@@ -24,7 +24,7 @@ Known limit: at a host re-anchor after a long stretch (device change, backward j
 
 ## Windows
 
-The same drift does not show on Windows in the evidence we have. The Regiurn 8-hour run ([numbers](../handoffs/2026-11-14-regiurn-jitter-numbers.md)) has a mean boundary difference of 0.0008 ms, a worst clock-hour net of 0.594 ms on the microphone and 0.000 ms on the meeting track, and a whole-run net of 4.4 ms and 0 ms, against 10 ms per hour and 100 ms per run. WASAPI's capture timestamps follow the device position, so there is no steady slope to correct. No Windows change is made. The BCHEN-W10 run is not used.
+The same drift does not show on Windows in the evidence we have. The Regiurn 8-hour run ([numbers](../handoffs/2026-11-14-regiurn-jitter-numbers.md)) has a mean boundary difference of 0.0008 ms, a worst clock-hour net of 0.594 ms on the microphone and 0.000 ms on the meeting track, and a whole-run net of 4.4 ms and 0 ms, against 10 ms per hour and 100 ms per run. WASAPI's capture timestamps follow the device position, so there is no steady slope to correct. No Windows change is made. The BCH-W10 run is not used.
 
 ## Tests
 

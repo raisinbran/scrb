@@ -1,4 +1,4 @@
-### A-727 — 2026-11-17 — Codex / BCHEN-W10 — invalid review-query arguments
+### A-727 — 2026-11-17 — Codex / BCH-W10 — invalid review-query arguments
 
 - **What failed:** Two read-only GitHub review-list calls were rejected because I supplied `repository_full_name` instead of the required `repo_full_name` argument.
 - **Impact:** The review metadata was not returned by those calls; no GitHub state changed.

@@ -1,4 +1,4 @@
-### A-742 — 2026-11-17 — Codex / BCHEN-W10 — host PowerShell launch was blocked by desktop policy
+### A-742 — 2026-11-17 — Codex / BCH-W10 — host PowerShell launch was blocked by desktop policy
 
 - **What failed:** The computer-use tool rejected launching the explicit host PowerShell executable, so I could not resume the host-side app interaction through that route.
 - **Impact:** The requested UI-initiated normal quit and final host launch were not verified in this session.

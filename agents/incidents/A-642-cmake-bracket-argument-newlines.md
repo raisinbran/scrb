@@ -1,4 +1,4 @@
-### A-642 — 2026-11-16 — Codex / BCHEN-W10 — generated CMake bracket arguments split across lines
+### A-642 — 2026-11-16 — Codex / BCH-W10 — generated CMake bracket arguments split across lines
 
 - **Effect:** A second CMake configure for the sherpa sidecar failed before compilation; no executable was produced and tracked source remained unchanged.
 - **Evidence:** The temporary `CMakeLists.txt` placed each bracket-quoted path on its own line, and CMake reported no source plus a whitespace-wrapped import-library item.

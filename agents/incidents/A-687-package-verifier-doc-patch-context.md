@@ -1,4 +1,4 @@
-### A-687 — 2026-11-16 — Codex / BCHEN-W10 — package verifier documentation patch context mismatch
+### A-687 — 2026-11-16 — Codex / BCH-W10 — package verifier documentation patch context mismatch
 
 - **Status / attribution:** Confirmed agent command/editing error; no repository files were changed by the failed patch.
 - **What failed:** My first combined patch for the package verifier and Windows packaging plan was rejected because its escaped path text did not match the document's actual backslashes.

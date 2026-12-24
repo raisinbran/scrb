@@ -1,4 +1,4 @@
-### A-546 — 2026-11-16 — Codex / BCHEN-W10 — PR body update changed draft state
+### A-546 — 2026-11-16 — Codex / BCH-W10 — PR body update changed draft state
 
 - **Status / attribution:** Confirmed agent/tool workflow error; no application defect.
 - **What failed:** A body-only update to PR #324 unexpectedly returned the PR as ready for review even though no draft-state transition was requested.

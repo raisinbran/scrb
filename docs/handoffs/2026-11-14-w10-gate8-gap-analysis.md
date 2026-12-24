@@ -1,4 +1,4 @@
-# BCHEN-W10 Gate 8 run: marked-gap analysis (2026-11-14)
+# BCH-W10 Gate 8 run: marked-gap analysis (2026-11-14)
 
 Read-only analysis of the completed 8-hour recorder-only run (started 2026-11-14 01:39:58 PST, planned duration reached, `RESULT: FAIL` on both gap checks). Source: `logs/events.jsonl`, `logs/microphone.chunks.log`, `logs/meeting.chunks.log` in the evidence folder `20261114-014000`, and the Windows System and Application event logs for 01:39 to 09:45 PST. Numbers and event fields only; no audio was opened. Times are PST. Not independently reviewed.
 

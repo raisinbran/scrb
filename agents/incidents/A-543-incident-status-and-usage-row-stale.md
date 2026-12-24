@@ -1,4 +1,4 @@
-### A-543 — 2026-11-16 — Codex / BCHEN-W10 — incident status text and task usage row left stale
+### A-543 — 2026-11-16 — Codex / BCH-W10 — incident status text and task usage row left stale
 
 - **Status / attribution:** Confirmed documentation maintenance error; no application defect.
 - **What failed:** Independent re-review found three incident correction sections still described completed work as pending, and the rebase-task usage row had an earlier-than-final end time and allowance reading.
