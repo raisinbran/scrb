@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Tooltip } from './Tooltip.tsx';
+import { Tooltip, type TooltipSide } from './Tooltip.tsx';
 import styles from './Greyed.module.css';
 
 /**
@@ -9,16 +9,19 @@ import styles from './Greyed.module.css';
 export function Greyed({
   reason,
   name,
+  placement,
   children,
 }: {
   /** Why the control is off. Empty while it works. */
   reason: string;
   /** What a screen reader calls the greyed control. */
   name: string;
+  /** The side with room for the reason. Below unless set. */
+  placement?: TooltipSide;
   children: ReactNode;
 }) {
   return (
-    <Tooltip label={reason}>
+    <Tooltip label={reason} {...(placement && { placement })}>
       <span
         className={styles.greyed}
         {...(reason && { role: 'group', 'aria-label': name, tabIndex: 0 })}

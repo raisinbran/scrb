@@ -393,6 +393,7 @@ function Steps({
         <Button onClick={onClose}>Cancel</Button>
         <Greyed
           name="Add notes"
+          placement="above"
           reason={
             ready
               ? ''
