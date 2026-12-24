@@ -1,20 +1,31 @@
-/* One continuous page of every topic; the list column beside it jumps to a topic and follows the scroll. */
+/* One card per chapter; the list column beside it jumps to a chapter and follows the scroll. */
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-card-gap);
+}
+
+.topic {
   padding: var(--space-card-pad);
   background: var(--color-card);
   border-radius: var(--radius);
 }
 
-.topic {
-  scroll-margin-block-start: var(--space-card-pad);
+.topic > p {
+  max-width: 76ch;
+  margin: 0 0 var(--space-3);
+  line-height: 1.6;
+}
+
+.topic > :last-child,
+.topic > p:last-child {
+  margin-block-end: 0;
 }
 
 .topicTitle {
   margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
+  font-weight: 600;
 }
 
 /* Sits in the list column's title row, right of "Help", and never wider than the column. */
@@ -38,29 +49,9 @@
 
 .status,
 .noResults {
+  padding: var(--space-card-pad);
+  background: var(--color-card);
+  border-radius: var(--radius);
   margin: 0;
   color: var(--color-text-muted);
-}
-
-.article {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.article table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.article th,
-.article td {
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--color-border);
-  text-align: start;
-  vertical-align: top;
-}
-
-.article :is(p, ul, ol) {
-  margin-top: 0;
-  margin-bottom: var(--space-3);
 }

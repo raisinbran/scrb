@@ -165,7 +165,10 @@ test.describe('Gate 7 former manual checks', () => {
         await page.getByRole('button', { name: 'Export', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Transcript', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Export meeting' });
-        await dialog.getByLabel(format, { exact: true }).check();
+        await dialog
+          .getByRole('radiogroup', { name: 'Transcript format' })
+          .getByLabel(format, { exact: true })
+          .check();
         if (format === '.docx') {
           await page.screenshot({ path: join(userData, 'export-dialog.png') });
           keep('export-dialog.png', join(userData, 'export-dialog.png'));

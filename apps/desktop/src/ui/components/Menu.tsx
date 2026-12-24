@@ -129,7 +129,13 @@ export function MenuButton({
 
   return (
     <>
-      {tip ? <Tooltip label={tip}>{trigger}</Tooltip> : trigger}
+      {tip ? (
+        <Tooltip label={tip} placement={placement}>
+          {trigger}
+        </Tooltip>
+      ) : (
+        trigger
+      )}
       {position &&
         createPortal(
           <div

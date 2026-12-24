@@ -129,20 +129,22 @@ describe('Recordings disc', () => {
   });
 });
 
-describe('Sidebar footer buttons', () => {
-  it('are borderless and share the sidebar items hover and selected fills', () => {
-    const css = readFileSync(join(__dirname, 'Sidebar.module.css'), 'utf8');
-    const rule = (selector: string) =>
-      css.match(new RegExp(`${selector.replace(/[.[\]'=()]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? '';
-    expect(rule('.iconButton')).toMatch(/border: 0/);
-    expect(rule('.iconButton')).toMatch(/border-radius: var\(--radius-control\)/);
-    expect(rule('.iconButton')).toMatch(/text-decoration: none/);
-    expect(rule('.iconButton')).toMatch(/box-shadow: none/);
-    expect(css).toMatch(/\.iconButton:focus:not\(:focus-visible\)\s*\{\s*outline: none/);
-    expect(rule('.iconButton:hover:where(:not(:disabled))')).toMatch(/--color-surface-hover/);
-    expect(css).toMatch(
-      /\.iconButton\[aria-current='page'\],\s*\.iconButton\[aria-expanded='true'\] \{[^}]*--color-surface-selected/,
-    );
+describe('Sidebar items and toggle', () => {
+  const css = readFileSync(join(__dirname, 'Sidebar.module.css'), 'utf8');
+
+  it('are borderless and share hover and selected fills', () => {
+    for (const name of ['item', 'toggle']) {
+      const rule = css.match(new RegExp(`\\n\\.${name} \\{([^}]*)\\}`))?.[1] ?? '';
+      expect(rule).toMatch(/border: 0/);
+      expect(rule).toMatch(/border-radius: var\(--radius-control\)/);
+      expect(css).toMatch(new RegExp(`\\.${name}:focus:not\\(:focus-visible\\)`));
+      expect(css).toMatch(new RegExp(`\\.${name}:hover[^{]*\\{[^}]*--color-surface-hover`));
+    }
+    expect(css).toMatch(/\.item\[aria-current='page'\] \{[^}]*--color-surface-selected/);
+  });
+
+  it('has no separate layout for the narrow state, which would move the toggle and the icons', () => {
+    expect(css).not.toMatch(/\.\w*collapsed/i);
   });
 });
 

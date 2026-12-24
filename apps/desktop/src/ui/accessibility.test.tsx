@@ -104,6 +104,7 @@ describe('accessibility', () => {
   it('names the Live transcript tool buttons, including the text-styles info tip', async () => {
     await startLive();
     const info = screen.getByRole('button', { name: 'Text styles' });
+    fireEvent.keyDown(window, { key: 'Tab' });
     fireEvent.focus(info);
     expect(info.getAttribute('aria-describedby')).toBeTruthy();
     expect(screen.getByRole('tooltip').textContent).not.toBe('');
@@ -140,7 +141,7 @@ describe('focus styles', () => {
         // Electron Tab navigation checks the visible focus rings on both selector classes.
         const pointerOnlySidebar =
           file.replaceAll('\\', '/') === 'shell/Sidebar.module.css' &&
-          /^\.item:focus:not\(:focus-visible\),\s*\.iconButton:focus:not\(:focus-visible\)$/.test(
+          /^\.item:focus:not\(:focus-visible\),\s*\.toggle:focus:not\(:focus-visible\)$/.test(
             selector,
           );
         return !focusedHeading && !circularInfoRing && !pointerOnlySidebar;

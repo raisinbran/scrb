@@ -6,7 +6,7 @@
   grid-template-columns: clamp(212px, 24.6vw, 282px) minmax(0, 1fr);
   gap: var(--space-card-gap);
   min-height: 360px;
-  /* The right gutter belongs to the content panel (below), so a scrollbar sits inside it. */
+  /* The right gutter belongs to the content panel (below), which keeps its scroll bar there. */
   padding: var(--space-card-gap);
   padding-inline-end: 0;
   background: var(--color-page);
@@ -55,7 +55,13 @@
 .content {
   min-width: 0;
   min-height: 0;
-  /* The same gap as between cards, so a scrollbar sits beside the cards and never touches them. */
-  padding-inline-end: var(--space-card-gap);
+  /* The strip beside the cards is as wide as the gap between cards. It holds the scroll bar and is
+     there without one too, so cards never change width. */
+  scrollbar-gutter: stable;
   overflow-y: auto;
+}
+
+/* The panel fills its own box, so the ring goes inside it or the window's edge would cut it. */
+.content:focus-visible {
+  outline-offset: -2px;
 }

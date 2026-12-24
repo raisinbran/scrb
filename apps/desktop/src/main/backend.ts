@@ -468,6 +468,7 @@ export async function openBackend(
             );
           },
           () => settings.getSettings().voiceProfiles,
+          { micSilenceWarning: () => settings.getSettings().audio.noAudioWarning },
         )
       : null;
     imports = finalPassConfig

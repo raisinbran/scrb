@@ -103,7 +103,7 @@ function MeetingRow({ result: { meeting, matches }, query, selected, onOpen }: R
           {formatMeetingWhen(meeting.startedAt)} · {formatDurationShort(meeting.durationMs)}
         </span>
         <span className={styles.rowStatus}>
-          <Tooltip label="Speakers">
+          <Tooltip label="Speakers" placement="above">
             <span className={`${styles.muted} ${styles.speakerCount}`}>
               <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.speakerIcon}>
                 <path d={ICONS.person} />

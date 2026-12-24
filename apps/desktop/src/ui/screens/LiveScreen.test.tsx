@@ -239,10 +239,21 @@ describe('LiveScreen', () => {
       const app = screen.getByLabelText<HTMLSelectElement>('Meeting app');
       fireEvent.change(app, { target: { value: 'app-zoom' } });
       await advance(0);
+      const note = button('This app isn’t running.');
+      expect(note.closest('[data-note="warning"]')?.contains(app)).toBe(true);
+      fireEvent.pointerEnter(note.parentElement!);
       fireEvent.click(button('Use Whole computer audio'));
       await advance(0);
       expect(app.value).toBe('whole-computer');
       expect((await backend.call('getSettings')).audio.meetingAppId).toBe('whole-computer');
+    });
+
+    it('shows the Bluetooth quality note as information, not a warning', async () => {
+      await renderLive();
+      fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic-bt' } });
+      await advance(0);
+      const note = button('Hands-free Bluetooth lowers the audio quality.');
+      expect(note.getAttribute('data-tone')).toBe('info');
     });
 
     it('keeps the pickers enabled while recording and applies a change', async () => {
@@ -565,6 +576,7 @@ describe('LiveScreen', () => {
 
   describe('recording dot and timer tooltips', () => {
     const tipAfterFocus = (element: HTMLElement) => {
+      fireEvent.keyDown(window, { key: 'Tab' });
       fireEvent.focus(element);
       return screen.getByRole('tooltip').textContent;
     };
@@ -610,13 +622,13 @@ describe('LiveScreen', () => {
   });
 
   describe('fixed layout', () => {
-    it('gives the pickers fixed widths and every helper line a reserved slot', async () => {
+    it('gives the pickers fixed widths and keeps notes inside the boxes', async () => {
       const css = readFileSync(join(__dirname, 'LiveScreen.module.css'), 'utf8');
       const rule = (name: string) => css.match(new RegExp(`\\.${name} \\{([^}]*)\\}`))?.[1] ?? '';
       expect(rule('appPicker')).toMatch(/width: \d+px/);
       expect(rule('micPicker')).toMatch(/width: \d+px/);
       expect(rule('picker')).toMatch(/flex: none/);
-      expect(rule('hintSlot')).toMatch(/height:/);
+      expect(rule('pickersRoom')).toMatch(/flex: 0 1 calc\(260px \* 2/);
       expect(rule('meter')).toMatch(/width: \d+px/);
       expect(rule('meterLabel')).toMatch(/width: \d+ch/);
       expect(rule('levels')).toMatch(/flex: none/);
@@ -626,13 +638,15 @@ describe('LiveScreen', () => {
       expect(rule('sources')).toMatch(/padding-block: var\(--space-4\)/);
     });
 
-    it('keeps one helper slot per picker whether or not a hint shows', async () => {
+    it('adds nothing under a picker when a note shows', async () => {
       await renderLive();
-      const slots = () => document.querySelectorAll('[class*="hintSlot"]').length;
-      expect(slots()).toBe(2);
-      fireEvent.change(screen.getByLabelText('Meeting app'), { target: { value: 'app-zoom' } });
+      const app = screen.getByLabelText('Meeting app');
+      const picker = app.closest('[class*="appPicker"]')!;
+      expect(picker.children).toHaveLength(2);
+      fireEvent.change(app, { target: { value: 'app-zoom' } });
       await advance(0);
-      expect(slots()).toBe(2);
+      expect(button('This app isn’t running.')).toBeTruthy();
+      expect(picker.children).toHaveLength(2);
     });
   });
 
@@ -1216,6 +1230,7 @@ describe('Live text styles help', () => {
     const info = await screen.findByRole('button', { name: 'Text styles' });
     expect(screen.queryByText('Provisional')).toBeNull();
     info.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
     fireEvent.focus(info);
     const tip = await screen.findByRole('tooltip');
     expect(tip.textContent).toContain('Provisional: text just heard');

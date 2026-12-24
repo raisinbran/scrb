@@ -30,7 +30,7 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
       <button
         key={screen.id}
         type="button"
-        className={collapsed ? `${styles.item} ${styles.itemCollapsed}` : styles.item}
+        className={styles.item}
         aria-current={screen.id === selected ? 'page' : undefined}
         aria-describedby={
           screen.id === 'recordings' && processing ? 'recordings-processing' : undefined
@@ -109,16 +109,15 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
   const pinned = SCREENS.filter((screen) => screen.pinnedToBottom);
 
   return (
-    <nav
-      className={collapsed ? `${styles.sidebar} ${styles.sidebarCollapsed}` : styles.sidebar}
-      aria-label="Main"
-    >
+    <nav className={styles.sidebar} aria-label="Main">
       <div className={styles.group}>{SCREENS.filter((s) => !s.pinnedToBottom).map(item)}</div>
-      <div className={collapsed ? `${styles.footer} ${styles.footerCollapsed}` : styles.footer}>
+      <div className={styles.group}>
+        {pinned.map(item)}
+        {/* Last and left-aligned in both states, so a second click in the same spot undoes the first. */}
         <Tooltip placement="right" label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
           <button
             type="button"
-            className={`${styles.iconButton} ${styles.toggle}`}
+            className={styles.toggle}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             disabled={!canToggle}
             onClick={onToggle}
@@ -128,21 +127,6 @@ export function Sidebar({ selected, onSelect, collapsed, canToggle, onToggle }: 
             </svg>
           </button>
         </Tooltip>
-        {pinned.map((screen) => (
-          <Tooltip placement="right" key={screen.id} label={screen.label}>
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label={screen.label}
-              aria-current={screen.id === selected ? 'page' : undefined}
-              onClick={() => onSelect(screen.id)}
-            >
-              <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden="true">
-                <path d={screen.icon} />
-              </svg>
-            </button>
-          </Tooltip>
-        ))}
       </div>
     </nav>
   );

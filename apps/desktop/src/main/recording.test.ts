@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Library } from '@scrb/storage';
 import { DEFAULT_JURISDICTIONS, needsPrivacyBanner } from '@scrb/app-core';
 import type { FinalPassQueue } from '@scrb/app-core';
-import { RecordingController, recoverInterrupted } from './recording.ts';
+import type { RecordingSnapshot } from '@scrb/contracts';
+import { RecordingController, recoverInterrupted, type RecordingWatch } from './recording.ts';
+import { anyAlive } from './recording-watch.ts';
 import type { LiveSetup } from './live-feed.ts';
 import { ImportCoordinator } from './imports.ts';
 
@@ -278,6 +280,161 @@ describe('A meeting track that hears nothing', () => {
 
     expect(emit).not.toHaveBeenCalledWith('recordingHealth', expect.anything());
     await controller.shutdown();
+  });
+});
+
+describe('Warnings during a recording', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function recording(
+    watch: RecordingWatch = {},
+    source: number[] | 'wholeComputer' = 'wholeComputer',
+    platform: NodeJS.Platform = 'darwin',
+  ) {
+    vi.useFakeTimers();
+    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+    fake.resolveSources.mockResolvedValue({ source, mic: 'default', micFellBack: false });
+    const controller = new RecordingController(
+      libraryStub() as unknown as Library,
+      'helper',
+      vi.fn(),
+      { read: () => ({ meetingAppId: 'app', micDeviceId: null }), save: vi.fn() },
+      null,
+      undefined,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      { freeBytes: async () => 50e9, ...watch },
+    );
+    await controller.handlers.startRecording!({});
+    const kinds = async () => {
+      const { health } = (await controller.handlers.getRecordingSnapshot!({})) as RecordingSnapshot;
+      return health!.warnings.map((w) => w.kind);
+    };
+    const event = (e: object) => fake.workerEvents.at(-1)!(e);
+    const micFor = async (seconds: number, micDb: number) => {
+      for (let i = 0; i < seconds; i++) {
+        event({ type: 'health', micDb, meetingDb: -30 });
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    };
+    return { controller, kinds, event, micFor };
+  }
+
+  it('warns after ten seconds of digital silence and clears when sound returns', async () => {
+    const { kinds, micFor } = await recording();
+    await micFor(10, -100);
+    expect(await kinds()).toEqual([]);
+    await micFor(1, -120);
+    expect(await kinds()).toEqual(['micSilent']);
+    await micFor(1, -60);
+    expect(await kinds()).toEqual([]);
+  });
+
+  it('never calls a quiet room or a brief sound between checks silence', async () => {
+    const { kinds, micFor, event } = await recording();
+    await micFor(60, -90);
+    await micFor(8, -100);
+    event({ type: 'meter', micDb: -70, meetingDb: -100 });
+    await micFor(8, -100);
+    expect(await kinds()).toEqual([]);
+  });
+
+  it('does not count a pause as silence', async () => {
+    const { kinds, micFor } = await recording();
+    await micFor(8, -100);
+    fake.sessions.at(-1)!.state('paused', 1);
+    await micFor(20, -100);
+    fake.sessions.at(-1)!.state('recording', 2);
+    await micFor(9, -100);
+    expect(await kinds()).toEqual([]);
+  });
+
+  it('stays quiet about silence when the setting is off, or the microphone has another fault', async () => {
+    const off = await recording({ micSilenceWarning: () => false });
+    await off.micFor(20, -100);
+    expect(await off.kinds()).toEqual([]);
+    const blocked = await recording();
+    blocked.event({ type: 'permissionLost', track: 'microphone' });
+    await blocked.micFor(20, -100);
+    expect(await blocked.kinds()).toEqual(['permissionLost']);
+  });
+
+  it('warns once when the disk runs low and clears only with room to spare', async () => {
+    let free = 1.9e9;
+    const { kinds, controller } = await recording({ freeBytes: async () => free });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await kinds()).toEqual(['lowDisk']);
+    free = 2.2e9;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await kinds()).toEqual(['lowDisk']);
+    free = 3e9;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(await kinds()).toEqual([]);
+    const { health } = (await controller.handlers.getRecordingSnapshot!({})) as RecordingSnapshot;
+    expect(health!.diskFreeBytes).toBe(3e9);
+  });
+
+  it('does not warn when free space cannot be read', async () => {
+    const { kinds } = await recording({ freeBytes: () => Promise.reject(new Error('gone')) });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await kinds()).toEqual([]);
+  });
+
+  it('says the meeting app closed when the Windows helper reports it, in place of a dead stream', async () => {
+    const { kinds, event } = await recording({}, [70], 'win32');
+    event({ type: 'streamDead', track: 'meeting' });
+    event({ type: 'sourceChanged' });
+    expect(await kinds()).toEqual(['audioMissing']);
+    event({ type: 'sourceChanged', alive: false });
+    event({ type: 'streamDead', track: 'meeting' });
+    fake.sessions.at(-1)!.trackMissing('meeting');
+    expect(await kinds()).toEqual(['meetingAppExited']);
+  });
+
+  it('notices on the Mac when every process of the app is gone, until another app is picked', async () => {
+    let alive = true;
+    const seen = vi.fn();
+    const { kinds, controller } = await recording(
+      {
+        anyAlive: (pids) => {
+          seen(pids);
+          return alive;
+        },
+      },
+      [7, 8],
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(seen).toHaveBeenLastCalledWith([7, 8]);
+    expect(await kinds()).toEqual([]);
+    alive = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await kinds()).toEqual(['meetingAppExited']);
+    alive = true;
+    fake.resolveSources.mockResolvedValue({ source: [9], mic: 'default', micFellBack: false });
+    fake.switchSource.mockResolvedValue({ ok: true });
+    await controller.handlers.selectSources!({ meetingAppId: 'other', micDeviceId: null });
+    expect(await kinds()).toEqual(['deviceChanged']);
+  });
+
+  it('never watches the stand-in for an app that was not running', async () => {
+    const seen = vi.fn(() => false);
+    const { kinds } = await recording({ anyAlive: seen }, [-1]);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(seen).not.toHaveBeenCalled();
+    expect(await kinds()).toEqual([]);
+  });
+
+  it('counts a process as gone only when the system says it does not exist', () => {
+    const failing = (code: string) => () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    expect(anyAlive([1], failing('ESRCH'))).toBe(false);
+    expect(anyAlive([1], failing('EPERM'))).toBe(true);
+    expect(anyAlive([process.pid])).toBe(true);
   });
 });
 

@@ -15,7 +15,7 @@ export function SkipButton({
 }) {
   const label = direction === 'back' ? 'Skip back 15 seconds' : 'Skip forward 15 seconds';
   return (
-    <Tooltip label={label}>
+    <Tooltip label={label} placement="above">
       <button
         type="button"
         aria-label={label}

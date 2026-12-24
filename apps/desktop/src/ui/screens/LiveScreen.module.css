@@ -115,7 +115,7 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* Nothing here changes size or place: widths are fixed and every hint has a reserved slot. */
+/* Nothing here changes size or place: widths are fixed and notes sit inside the boxes (SelectNote). */
 .sources {
   display: flex;
   flex-wrap: wrap;
@@ -155,11 +155,6 @@ button:disabled {
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
-}
-
-/* Room for two lines of helper text, so showing or hiding one moves nothing. */
-.hintSlot {
-  height: calc(var(--text-xs) * 2.6);
 }
 
 .hint {
@@ -457,6 +452,12 @@ button:disabled {
   flex-wrap: nowrap;
 }
 
+/* Two pickers at their full 260px plus the gap. Set here, so the width never follows the longest name. */
+:global([data-design='tonal']) .pickersRoom {
+  flex: 0 1 calc(260px * 2 + var(--space-4));
+  min-width: 0;
+}
+
 :global([data-design='tonal']) .pickers {
   flex: 1;
   flex-wrap: nowrap;
@@ -474,22 +475,10 @@ button:disabled {
   width: 88px;
 }
 
-/* Tonal: the hint under a picker floats over the card's bottom padding, so the card hugs its controls and
-   a hint appearing moves nothing. */
-:global([data-design='tonal']) .hintSlot {
-  position: relative;
-  height: 0;
-}
-
-:global([data-design='tonal']) .hintSlot .hint {
-  position: absolute;
-  inset-block-start: var(--space-1);
-  inset-inline: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .dismissSlot {
   composes: dismissSlot from '../components/Banner.module.css';
+}
+
+.srOnly {
+  composes: srOnly from './live/TranscriptView.module.css';
 }

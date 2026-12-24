@@ -1,5 +1,5 @@
 import { type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { Tooltip } from './Tooltip.tsx';
+import { Tooltip, type TooltipSide } from './Tooltip.tsx';
 import styles from './IconButton.module.css';
 
 /** SVG paths on a 24-unit grid, drawn as strokes. */
@@ -33,6 +33,7 @@ export const ICONS = {
   hideWords:
     'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 14.75a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5z',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  warning: 'M12 4 2.8 20h18.4zM12 10v4.5M12 17.2h.01',
   folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   audioFolder:
     'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 12v3M12 10v6M15 12v3',
@@ -108,6 +109,8 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   tip?: ReactNode;
   /** Lets the pointer move onto the tooltip, for tips that hold a link. */
   interactiveTip?: boolean;
+  /** The tooltip's one fixed side; below unless set. */
+  tipPlacement?: TooltipSide;
   danger?: boolean;
 }
 
@@ -117,6 +120,7 @@ export function IconButton({
   icon,
   tip,
   interactiveTip,
+  tipPlacement,
   danger,
   className,
   ...props
@@ -130,7 +134,11 @@ export function IconButton({
     .filter(Boolean)
     .join(' ');
   return (
-    <Tooltip label={tip ?? label} {...(interactiveTip ? { interactive: true } : {})}>
+    <Tooltip
+      label={tip ?? label}
+      {...(tipPlacement ? { placement: tipPlacement } : {})}
+      {...(interactiveTip ? { interactive: true } : {})}
+    >
       <button type="button" aria-label={label} {...props} className={classes}>
         <svg viewBox="0 0 24 24" aria-hidden="true" className={styles.icon}>
           <IconGlyph name={icon} />
