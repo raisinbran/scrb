@@ -53,7 +53,7 @@ stops and finalizes the recording.  A worker exits after `stop`.
 | `stop` | | Files closed and lock released before the ack |
 | `checkPermission` | | Always `granted`: Windows has no system-audio permission |
 | `selectMic` | `mic` | Forces a chunk boundary |
-| `selectSource` | `source` | Forces a boundary; also reattaches a restarted app |
+| `selectSource` | `source` | Forces a boundary; also reattaches a restarted app.  Changes nothing if the source is the same and its stream is open |
 | `listMics` | | Ack carries `mics`; `defaultConsole` and `defaultCommunications` are extra |
 | `listApps` | `include` | Ack carries `apps`.  `bundleId` is the exe file name, `pids` the roots of its process trees |
 | `quit` | | Stops if needed and exits |

@@ -741,6 +741,70 @@ describe('sealAudio', () => {
     ]);
   });
 
+  describe('a meeting app that closed', () => {
+    const CLOSED = { event: 'meetingAppClosed' };
+    const missing = (startNs: number, endNs: number) => ({
+      kind: 'audioMissing',
+      track: 'meeting',
+      startNs,
+      endNs,
+    });
+    const paused = (startNs: number, endNs: number) => ({
+      kind: 'paused',
+      track: 'both',
+      startNs,
+      endNs,
+    });
+    /** The app closed at 1 s; the microphone went on to `micSeconds`. */
+    const seal = async (micSeconds: number, log: object[], closeReason = 'sourceChanged') => {
+      put('microphone', '000000.opus', chunk(0, 0, micSeconds, 'start'));
+      put('meeting', '000000.opus', chunk(0, 0, 1, 'start'));
+      logLine('microphone', [{ file: '000000.opus', closeReason: 'stop' }]);
+      logLine('meeting', [{ file: '000000.opus', closeReason }]);
+      events(log);
+      const result = await sealAudio(audio, dead);
+      expect(result.outcome).toBe('ready');
+      expect(await sealAudio(audio, dead)).toEqual(result);
+      return result.gaps;
+    };
+
+    it.each([
+      ['one app', {}],
+      ['Teams, recorded from its output device', { followApp: 'ms-teams.exe' }],
+    ])('marks the time to Stop as missing for %s', async (_, open) => {
+      const log = [{ event: 'open', wholeComputer: false, ...open }, CLOSED, stopEvent(4 * SECOND)];
+      expect(await seal(4, log)).toEqual([missing(SECOND, 4 * SECOND)]);
+    });
+
+    it('marks only the time before a pause as missing', async () => {
+      const log = [CLOSED, { event: 'pause', atNs: 4 * SECOND }, stopEvent(9 * SECOND)];
+      expect(await seal(4, log)).toEqual([
+        missing(SECOND, 4 * SECOND),
+        paused(4 * SECOND, 9 * SECOND),
+      ]);
+    });
+
+    it('marks the time after Resume when the app closed during the pause', async () => {
+      const log = [
+        { event: 'pause', atNs: SECOND },
+        CLOSED,
+        { event: 'resume', atNs: 3 * SECOND },
+        stopEvent(6 * SECOND),
+      ];
+      expect(await seal(6, log, 'pause')).toEqual([
+        paused(SECOND, 3 * SECOND),
+        missing(3 * SECOND, 6 * SECOND),
+      ]);
+    });
+
+    it('marks nothing at the end once another app was opened, or when no app closed', async () => {
+      const reopened = [CLOSED, { event: 'meetingOpened' }, stopEvent(4 * SECOND)];
+      expect(await seal(4, reopened)).toEqual([]);
+      rmSync(audio, { recursive: true });
+      expect(await seal(4, [stopEvent(4 * SECOND)])).toEqual([]);
+    });
+  });
+
   it('rejects invalid terminal Stop records', async () => {
     const valid = JSON.stringify(stopEvent(2 * SECOND)) + '\n';
     const invalid = [

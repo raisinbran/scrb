@@ -10,6 +10,8 @@ import {
 
 /** Pause must be confirmed in this time. Above it, the privacy promise cannot be shown to hold. */
 export const COMMAND_TIMEOUT_MS = 200;
+/** The helper reads no pause while it switches a source, so a pause first waits this long for it. */
+export const SWITCH_WAIT_MS = 5000;
 export const MAX_WORKER_RESTARTS = 3;
 /** Waits before the second and third tries, so a brief fault can clear within the 5 s gap limit. */
 export const RESTART_WAITS_MS = [1000, 2500];
@@ -47,6 +49,7 @@ export class RecordingSession {
   private ending = false;
   private stopping: Promise<void> | null = null;
   private pending: 'pausing' | 'resuming' | null = null;
+  private switching: Promise<CaptureAck> | null = null;
   private openCommand: OpenCommand | null = null;
   private clockOriginNs: number | null = null;
   /** Rejects when the current worker exits. A dead worker never acks what it was sent. */
@@ -87,7 +90,17 @@ export class RecordingSession {
     }
     this.pending = 'pausing';
     try {
-      const ack = await this.confirmPause();
+      if (this.switching) {
+        await this.waitForSwitch(this.switching);
+        if (!this.running()) return;
+        // The worker stopped during the wait. A restart during a pending pause never opens the gate.
+        if (this.restarting || !this.adapter) {
+          this.pauseReason = reason;
+          this.setStatus('paused');
+          return;
+        }
+      }
+      const ack = await this.confirmPause(reason);
       if (this.ending) return;
       if (ack?.gate !== 'closed') return this.failPause();
       this.pauseReason = reason;
@@ -116,7 +129,11 @@ export class RecordingSession {
             source: change.source,
             ...(change.followApp === undefined ? {} : { followApp: change.followApp }),
           };
-    const ack = await this.untilExit(command);
+    const switching = this.untilExit(command);
+    this.switching = switching;
+    const ack = await switching.finally(() => {
+      if (this.switching === switching) this.switching = null;
+    });
     if (ack.ok && this.openCommand && !this.ending) {
       const open = { ...this.openCommand };
       if ('mic' in change) open.mic = change.mic;
@@ -130,12 +147,22 @@ export class RecordingSession {
     return ack;
   }
 
+  /** Ends when the switch is answered, its worker stops, or the wait runs out. */
+  private async waitForSwitch(switching: Promise<CaptureAck>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ranOut = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SWITCH_WAIT_MS);
+    });
+    await Promise.race([switching, ranOut]).catch(() => undefined);
+    clearTimeout(timer);
+  }
+
   /** One retry with the same ID: a lost reply is not a failed pause. */
-  private async confirmPause(): Promise<CaptureAck | null> {
+  private async confirmPause(cause: PauseReason): Promise<CaptureAck | null> {
     const id = this.options.newCommandId();
     return (
-      (await this.withTimeout(id, { name: 'pause' })) ??
-      (await this.withTimeout(id, { name: 'pause' }))
+      (await this.withTimeout(id, { name: 'pause', cause })) ??
+      (await this.withTimeout(id, { name: 'pause', cause }))
     );
   }
 

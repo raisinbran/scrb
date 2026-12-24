@@ -9,6 +9,7 @@ import { chunk } from './chunk-fixture.ts';
 import {
   MAX_WORKER_RESTARTS,
   RESTART_WAITS_MS,
+  SWITCH_WAIT_MS,
   RecordingSession,
   type SessionEnd,
 } from './recording.ts';
@@ -177,6 +178,99 @@ describe('RecordingSession', () => {
     const pauses = latest().sent.filter(({ name }) => name === 'pause');
     expect(pauses).toHaveLength(2);
     expect(pauses[0]?.id).toBe(pauses[1]?.id);
+  });
+
+  it('tells the helper why it pauses, also when it asks a second time', async () => {
+    await session.start(OPEN);
+    let calls = 0;
+    latest().reply = () => (++calls === 1 ? 'never' : {});
+    const paused = session.pause('meetingAppExited');
+    await vi.advanceTimersByTimeAsync(200);
+    await paused;
+    expect(latest().commands.slice(-2)).toEqual([
+      { name: 'pause', cause: 'meetingAppExited' },
+      { name: 'pause', cause: 'meetingAppExited' },
+    ]);
+    expect(session.state.pauseReason).toBe('meetingAppExited');
+    await session.resume();
+    await session.pause();
+    expect(latest().commands.at(-1)).toEqual({ name: 'pause', cause: 'user' });
+  });
+
+  describe('a pause pressed while a source is switching', () => {
+    /** Like both real helpers, reads nothing else until the switch has answered. */
+    const switchTaking = async (ms: number, change: Parameters<typeof session.switchSource>[0]) => {
+      await session.start(OPEN);
+      const adapter = latest();
+      let free: Promise<unknown> = Promise.resolve();
+      const send = adapter.send.bind(adapter);
+      adapter.send = (id, command) => {
+        const before = free;
+        if (command.name.startsWith('select')) free = new Promise((done) => setTimeout(done, ms));
+        const ready = command.name.startsWith('select') ? free : before;
+        return ready.then(() => send(id, command));
+      };
+      const switched = session.switchSource(change).catch(() => null);
+      await vi.advanceTimersByTimeAsync(0);
+      return { adapter, switched };
+    };
+
+    it.each([
+      ['meeting app', { source: [42] }],
+      ['microphone', { mic: 'usb-1' }],
+    ])('waits for the %s, then pauses', async (_, change) => {
+      const { adapter, switched } = await switchTaking(4900, change);
+      const paused = session.pause();
+      await vi.advanceTimersByTimeAsync(4899);
+      expect(session.state.status).toBe('recording');
+      expect(adapter.sent.map(({ name }) => name)).not.toContain('pause');
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all([paused, switched]);
+      expect(session.state).toEqual({ status: 'paused', pauseReason: 'user' });
+      expect(ended).toEqual([]);
+    });
+
+    it('ends the recording when the switch outlasts the wait and the pause is not confirmed', async () => {
+      await switchTaking(60_000, { source: [42] });
+      const paused = session.pause();
+      await vi.advanceTimersByTimeAsync(SWITCH_WAIT_MS + 399);
+      expect(ended).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await paused;
+      expect(ended).toEqual(['pauseFailed']);
+    });
+
+    it('refuses another switch and another pause during the wait', async () => {
+      await switchTaking(1000, { source: [42] });
+      const paused = session.pause();
+      await expect(session.switchSource({ mic: 'x' })).rejects.toThrow('busy');
+      await expect(session.pause()).rejects.toThrow('Not recording.');
+      await vi.advanceTimersByTimeAsync(1000);
+      await paused;
+    });
+
+    it('lets Stop win during the wait', async () => {
+      await switchTaking(1000, { source: [42] });
+      const paused = session.pause();
+      const stopped = session.stop();
+      await vi.advanceTimersByTimeAsync(1000);
+      await Promise.all([paused, stopped]);
+      expect(ended).toEqual(['stopped']);
+      expect(seen).not.toContain('paused');
+    });
+
+    it('is paused, with a closed gate, when the helper stops during the wait', async () => {
+      const { adapter, switched } = await switchTaking(1000, { source: [42] });
+      const paused = session.pause();
+      await vi.advanceTimersByTimeAsync(100);
+      adapter.crash();
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([paused, switched]);
+      expect(session.state.status).toBe('paused');
+      expect(adapters).toHaveLength(2);
+      expect(latest().sent.map(({ name }) => name)).not.toContain('start');
+      expect(latest().gate).toBe('closed');
+    });
   });
 
   describe('a pause that cannot be confirmed', () => {

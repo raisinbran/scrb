@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SourceSelection } from '@scrb/contracts';
 import type { Library } from '@scrb/storage';
 import { RecordingController, type SourceStore } from './recording.ts';
-import { listInputDevices, listMeetingApps, resolveSources } from './sources.ts';
+import { findMeetingApp, listInputDevices, listMeetingApps, resolveSources } from './sources.ts';
 
 const ZOOM = { bundleId: 'us.zoom.xos', name: 'Zoom', running: true, pids: [40, 41, 42] };
 const CHROME = { bundleId: 'com.google.Chrome', name: 'Chrome', running: true, pids: [50] };
@@ -31,8 +31,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   if (command.name === 'listApps') {
     const known = ${JSON.stringify(apps)};
     const extra = command.include
-      .filter((bundleId) => bundleId === 'installed.app')
-      .map((bundleId) => ({ bundleId, name: 'Installed', running: false, pids: [] }));
+      .map((bundleId) => ({
+        'installed.app': { bundleId, name: 'Installed', running: false, pids: [] },
+        'quiet.exe': { bundleId, name: 'Quiet', running: true, pids: [70] },
+        'quiet.mac.app': { bundleId, name: 'Quiet', running: true, pids: [] },
+      })[bundleId]).filter(Boolean);
     reply.apps = [...known, ...extra];
   }
   console.log(JSON.stringify(reply));
@@ -125,6 +128,27 @@ describe.skipIf(process.platform === 'win32')('source pickers', () => {
       micDeviceId: null,
     });
     expect(source).toEqual([-1]);
+  });
+
+  it('finds an open app that has made no sound yet by its saved ID', async () => {
+    const { path } = helper();
+    expect(await findMeetingApp(path, 'quiet.exe')).toEqual({ open: true, pids: [70] });
+    expect(await findMeetingApp(path, 'quiet.mac.app')).toEqual({ open: true, pids: [] });
+    expect(await findMeetingApp(path, 'us.zoom.xos')).toEqual({ open: true, pids: [40, 41, 42] });
+    const chosen = { micDeviceId: null };
+    const windows = await resolveSources(path, { ...chosen, meetingAppId: 'quiet.exe' });
+    expect(windows.source).toEqual([70]);
+    const mac = await resolveSources(path, { ...chosen, meetingAppId: 'quiet.mac.app' });
+    expect(mac.source).toEqual([-1]);
+  });
+
+  it('never takes another app for a closed one, and reports no answer as an error', async () => {
+    const { path } = helper();
+    expect(await findMeetingApp(path, 'installed.app')).toEqual({ open: false, pids: [] });
+    expect(await findMeetingApp(path, 'us.zoom')).toEqual({ open: false, pids: [] });
+    await expect(findMeetingApp(deadHelper(), 'us.zoom.xos')).rejects.toMatchObject({
+      code: 'internal',
+    });
   });
 
   it('falls back to the default mic only when the picked one is gone', async () => {

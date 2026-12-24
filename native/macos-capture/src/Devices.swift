@@ -45,11 +45,14 @@ func listMics() -> [[String: Any]] {
         }
 }
 
+private func programPath(_ pid: pid_t) -> String? {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
+}
+
 /// The outermost `.app` holding this process. Helpers nest inside their app's bundle.
 private func enclosingApp(_ pid: pid_t) -> String? {
-    var buffer = [CChar](repeating: 0, count: 4096)
-    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
-    let path = String(cString: buffer)
+    guard let path = programPath(pid) else { return nil }
     return path.range(of: ".app/").map { String(path[..<$0.lowerBound]) + ".app" }
 }
 
@@ -69,8 +72,23 @@ private func installedAppPath(_ bundleId: String) -> String? {
     return (urls as? [URL])?.first?.path
 }
 
+/// Bundle ID to path for every open app, with or without sound. Only a program in the app's own
+/// `Contents/MacOS` counts: a login item or updater nested deeper can outlive the app.
+private func openApps() -> [String: String] {
+    var pids = [pid_t](repeating: 0, count: max(0, Int(proc_listallpids(nil, 0))) + 64)
+    let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+    var found: [String: String] = [:]
+    for pid in pids.prefix(max(0, Int(count))) where pid > 0 {
+        guard let app = enclosingApp(pid), programPath(pid)?.hasPrefix(app + "/Contents/MacOS/") == true,
+              let bundleId = Bundle(path: app)?.bundleIdentifier else { continue }
+        found[bundleId] = app
+    }
+    return found
+}
+
 /// One row per app, holding every process with a Core Audio object, helpers included. `include`
-/// names saved apps that need a row even when they are not running.
+/// names saved apps that need a row even when they are not running. An open app with no sound process
+/// is `running` with no `pids`.
 func listApps(include: [String]) -> [[String: Any]] {
     let own = ownerApp(getppid())
     var found: [String: (name: String, pids: [pid_t])] = [:]
@@ -81,13 +99,15 @@ func listApps(include: [String]) -> [[String: Any]] {
               let bundleId = Bundle(path: path)?.bundleIdentifier else { continue }
         found[bundleId, default: (appName(path), [])].pids.append(pid)
     }
+    let openPaths = openApps()
     var rows: [[String: Any]] = found.map { bundleId, app in
         let alive = app.pids.filter { kill($0, 0) == 0 || errno == EPERM }
-        return ["bundleId": bundleId, "name": app.name, "running": !alive.isEmpty, "pids": alive]
+        return ["bundleId": bundleId, "name": app.name, "running": !alive.isEmpty || openPaths[bundleId] != nil, "pids": alive]
     }
     for bundleId in include where found[bundleId] == nil {
-        guard let path = installedAppPath(bundleId) else { continue }
-        rows.append(["bundleId": bundleId, "name": appName(path), "running": false, "pids": [pid_t]()])
+        guard let path = openPaths[bundleId] ?? installedAppPath(bundleId) else { continue }
+        rows.append(["bundleId": bundleId, "name": appName(path), "running": openPaths[bundleId] != nil,
+                     "pids": [pid_t]()])
     }
     return rows
 }

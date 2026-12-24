@@ -82,6 +82,19 @@ function toMeetingApp(app: HelperApp): MeetingApp {
   };
 }
 
+/**
+ * Looks for one app by its saved ID. An open app can have no processes to record yet: on a Mac it
+ * gets one only once it uses sound.
+ */
+export async function findMeetingApp(
+  helper: string,
+  appId: string,
+): Promise<{ open: boolean; pids: number[] }> {
+  const apps = await reading(() => readApps(helper, [appId]));
+  const app = apps.find(({ bundleId }) => bundleId === appId);
+  return { open: app?.running ?? false, pids: app?.pids ?? [] };
+}
+
 export interface ResolvedSources extends Pick<OpenCommand, 'source' | 'mic' | 'followApp'> {
   /** The picked mic is gone, so `mic` is the system default. */
   micFellBack: boolean;
@@ -95,10 +108,7 @@ export async function resolveSources(
   const pids =
     meetingAppId === WHOLE_COMPUTER_SOURCE_ID
       ? null
-      : await reading(async () => {
-          const apps = await readApps(helper);
-          return apps.find((app) => app.bundleId === meetingAppId)?.pids ?? [];
-        });
+      : (await findMeetingApp(helper, meetingAppId)).pids;
   const micFellBack =
     micDeviceId !== null &&
     !(await reading(() => readMics(helper))).some((device) => device.id === micDeviceId);

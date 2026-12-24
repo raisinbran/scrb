@@ -6,7 +6,7 @@ Depends on: `capture-contract-and-clock.md`, `crash-safe-chunks.md` and the two 
 
 ## The rules
 
-1. **Pause is a privacy promise.** Once Pause takes effect, no new audio reaches a chunk, the holding buffer, the transcriber or voice profiles, on either track. It takes effect at the gate, within 200 ms of the press. If that cannot be confirmed, the recording ends.
+1. **Pause is a privacy promise.** Once Pause takes effect, no new audio reaches a chunk, the holding buffer, the transcriber or voice profiles, on either track. It takes effect at the gate, within 200 ms of the press. If that cannot be confirmed, the recording ends. One exception, decided by the owner on 2026-12-24: a Pause pressed while the microphone or the meeting app is being switched first waits up to 5 seconds for that switch to answer, because the worker handles one command at a time.
 2. **Resume favours recording.** A track that works starts, even if the other fails, with a warning and a marked gap.
 3. **The screen tells the truth.** Paused means the gate is closed. Recording means it is open.
 4. **Paused spans are never guessed.** With no pause record, a span with no audio is marked missing.
@@ -23,7 +23,7 @@ Sound arriving during a pause is dropped there. Streams stay open during a pause
 
 Every command has an ID, so a retry repeats nothing and a late reply changes nothing. Commands in the wrong state return `conflict`. Stop always wins, and leaves the gate closed.
 
-**Pause:** the gate closes and the worker confirms. The app shows Paused. If there's no confirmation within 200 ms, it asks once more with the same ID, because a lost reply is not a failed pause. If it still can't confirm, it kills the worker.
+**Pause:** the gate closes and the worker confirms. The app shows Paused. If there's no confirmation within 200 ms, it asks once more with the same ID, because a lost reply is not a failed pause. If it still can't confirm, it kills the worker. While a source switch is running, both tries start only once the switch answers or 5 seconds have passed, and the app shows Recording until the pause is confirmed.
 
 **After that kill,** the reason `pauseFailed` is recorded first in the app core, and the crash-safe plan's automatic worker restart does not run. The meeting goes through normal recovery, with a persistent error. A new recording needs a new Start. Saved audio is kept, and about the last second may be lost, the same limit as a program crash.
 

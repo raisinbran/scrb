@@ -31,7 +31,9 @@ export interface OpenCommand {
 
 export type CaptureCommand =
   | OpenCommand
-  | { name: 'start' | 'pause' | 'resume' | 'stop' | 'checkPermission' }
+  | { name: 'start' | 'resume' | 'stop' | 'checkPermission' }
+  /** `cause` goes into `session.log`. Without it the helper writes `user`. */
+  | { name: 'pause'; cause?: 'user' | 'meetingAppExited' }
   | { name: 'selectMic'; mic: string }
   | { name: 'selectSource'; source: number[] | 'wholeComputer'; followApp?: string }
   /** Starts/stops a separate mic-only process; this helper mode cannot create recording files. */

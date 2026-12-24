@@ -1,6 +1,6 @@
 # Plan: reattach, then auto-pause, when the meeting app closes
 
-**Status:** draft for one independent review, then owner approval. Plan only: no code and no contract change in this PR. Base: `main` at `53f91975`. Line numbers below are from that commit.
+**Status:** approved by the owner on 2026-12-24, after one independent review. Step 1 of the [build order](#build-order-after-approval) is built; steps 2 and 3 are not. Base: `main` at `53f91975`. Line numbers below are from that commit.
 
 **Risk class:** audio capture and pause, so the Development Process requires an approved plan before code.
 
@@ -15,7 +15,7 @@ After this change:
 3. If the app is still closed after 2 minutes, Scribe pauses. The Live screen says "Paused. The meeting app closed. No new audio is being recorded." You choose **Resume** or **Stop**.
 4. Scribe never resumes by itself, and it never switches to recording the whole computer by itself.
 
-You approved this rule on 2026-10-30 (`docs/plans/capture-contract-and-clock.md`, C1(c)). It was never finished: PR #773 built only the warning. **The shared contract already has what the rule needs, so no contract approval is needed for it.** Five choices need your answer; they are listed under [Decisions for the owner](#decisions-for-the-owner).
+You approved this rule on 2026-10-30 (`docs/plans/capture-contract-and-clock.md`, C1(c)). It was never finished: PR #773 built only the warning. **The shared contract already has what the rule needs, so no contract approval is needed for it.** The answers to five choices are under [Owner decisions](#owner-decisions-2026-12-24).
 
 ## What happens today
 
@@ -171,13 +171,22 @@ Steps 1 and 2 merge only after the real-computer results are in. Step 2 is not s
 
 Two older documents are ahead of the code and get corrected in step 2: `docs/plans/teams-desktop-capture.md` says the recording auto-pauses when Teams exits, and `native/windows-capture/README.md` describes the 2-minute rule as belonging to the app.
 
-## Decisions for the owner
+## Owner decisions (2026-12-24)
 
-1. **Approve this plan.** The 2-minute rule is the one you approved on 2026-10-30. _Recommendation: approve after the independent review._
-2. **The app is open again but silent when the 2 minutes end. Pause anyway?** _Recommendation: no. The app is not closed, and pausing could lose the start of a call you are rejoining._ The cost: if you leave the app open and walk away, Scribe keeps recording the microphone, as it does today.
-3. **After you press Resume with the app still closed, may Scribe auto-pause again?** _Recommendation: no, not for the same closing. You chose to go on, for example to dictate notes._ The rule applies again once an app is attached and closes.
-4. **A Pause pressed while Scribe is reattaching: wait up to 5 seconds, or keep the strict 200 ms and end the recording?** _Recommendation: wait. Ending a meeting is worse._ The cost: in that rare moment, up to 5 more seconds may be recorded after you press Pause, and the screen says Recording until it stops. This changes a rule you approved in `docs/plans/pause-resume.md`.
-5. **Build the 4-hour stop next?** You also approved "stop and save after 4 hours paused" on 2026-10-30, and no code for it was found. An automatic pause makes a forgotten one more likely. _Recommendation: yes, as its own small plan and PR right after this one. It may need a contract change to show the notice._
+1. **The plan is approved.** The 2-minute rule is the one approved on 2026-10-30.
+2. **The app is open again but silent when the 2 minutes end:** do not pause. The app is not closed, and pausing could lose the start of a call you are rejoining. The cost: if you leave the app open and walk away, Scribe keeps recording the microphone, as it does today.
+3. **Resume with the app still closed:** no second auto-pause for the same closing. You chose to go on, for example to dictate notes. The rule applies again once an app is attached and closes.
+4. **Pause pressed while Scribe is reattaching:** wait up to 5 seconds for the switch to answer, instead of ending the recording. The cost: in that rare moment, up to 5 more seconds may be recorded after you press Pause, and the screen says Recording until it stops. `docs/plans/pause-resume.md` now says so.
+5. **Stop and save after 4 hours paused:** planned next, in its own plan and PR. It was approved on 2026-10-30, and no code for it was found. It may need a contract change to show the notice.
+
+## Step 1 as built
+
+Two details differ from the text above:
+
+- **The last stretch** is marked from a new `meetingAppClosed` line that the Windows helper writes to `session.log`, not from the chunk's close reason. A close reason of `sourceChanged` also follows a change of app by hand, and it is missing when the app closes during a pause.
+- **An open Mac app** is one with a program running from its own `Contents/MacOS` folder. Any process inside the bundle would also count login items and updaters, which can outlive the app.
+
+Finding an open app by name also applies when a recording starts. On Windows, a chosen app that is open but has made no sound yet is now recorded from the start. Before, its track was reported missing.
 
 ## Not in this plan
 
