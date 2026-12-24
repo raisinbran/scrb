@@ -1,0 +1,18 @@
+run: win32, planned 28800 s, ended: planned duration reached, started 2026-12-23T20:13:12.236Z
+recovery outcome ready, timeline 28800.163 s, helper events {"meter":189324,"health":27864,"trackHealth":55728,"chunkClosed":11523,"discontinuity":3}
+PASS  helper ran to a clean stop: planned duration reached; exit {"code":0,"signal":null,"atMs":28800322.1223}
+PASS  timeline covers the run: timeline 28800.163 s against 28800.0 s of wall time
+PASS  microphone chunk continuity: 5762 chunks, 0 numbering breaks, 0 .part/.tmp left, 0 damaged, 0 recovered after a crash
+PASS  microphone no lost audio: gaps total 0.000 s, longest 0.000 s; 0 marked by the helper, 0 matched (total 0.0 ms, limit 100; longest 0.0 ms, limit 10 each; 0 over), 0 unmarked, 0 overlaps of 2 ms or more (largest 0.0 ms), 3123 overlaps in all; under 2 ms: +23.4 / -33.5 ms, net -10.1 ms (limit 100), worst hour net 1.4 ms (limit 10); audio 28800.170 s of 28800.163 s (difference -0.007 s, limit 100 ms); marked list agrees with the chunk gaps; sample evidence: ok (5762 chunks, 0 without the expected frame count (240000 at 48000 Hz at rollover), 0 with a padded span, 0 with a missingCause not matched to a marked gap, 0 whose missingBeforeMs disagrees with the marked span, 0 marked gaps without a missingCause chunk); limits are provisional and not calibrated
+clock microphone: no clock evidence in 5762 chunks (older helper)
+PASS  meeting chunk continuity: 5761 chunks, 0 numbering breaks, 0 .part/.tmp left, 0 damaged, 0 recovered after a crash
+PASS  meeting no lost audio: gaps total 0.000 s, longest 0.000 s; 0 marked by the helper, 0 matched (total 0.0 ms, limit 100; longest 0.0 ms, limit 10 each; 0 over), 0 unmarked, 0 overlaps of 2 ms or more (largest 0.0 ms), 0 overlaps in all; under 2 ms: +0.0 / 0.0 ms, net 0.0 ms (limit 100), worst hour net 0.0 ms (limit 10); audio 28800.160 s of 28800.163 s (difference 0.003 s, limit 100 ms); marked list agrees with the chunk gaps; sample evidence: ok (5761 chunks, 0 without the expected frame count (240000 at 48000 Hz at rollover), 0 with a padded span, 0 with a missingCause not matched to a marked gap, 0 whose missingBeforeMs disagrees with the marked span, 0 marked gaps without a missingCause chunk); limits are provisional and not calibrated
+clock meeting: no clock evidence in 5761 chunks (older helper)
+clock helper health: 83592 health events stored, 0 framesDropped events, 0 frames dropped
+PASS  marked gaps total, whole run: 0.0 ms of marked gaps over all tracks (limit 100 ms per run, provisional)
+PASS  drift between tracks under 50 ms in any 4 h: worst 5.13 ms in a 4 h window, -10.14 ms over the whole run (-1.27 ms per hour), 5758 rollover steps. Track timelines, not a shared sound
+PASS  no stalled minute: 0 samples where a track's chunk count did not grow
+PASS  memory bounded (helper): peak 17.6 MB (limit 1024), 15.7 MB at 0.80 h, 16.1 MB at the end, growth 0.4 MB (limit 50.0). The 6 GB whole-app budget is measured by the app run, not here
+PASS  CPU average under 10% (helper, recording only): 8.97% of one core, highest sample 12.43%
+final pass: not applicable (recorder only, no transcription)
+RESULT: PASS

@@ -139,3 +139,41 @@ Limits:
 - The meeting track was digital silence, so this does not show that meeting sound was captured correctly.
 - Recorder only: no transcription, installed app or whole-app memory budget. No Windows run.
 - Conditions were controlled. Section 8 still applies: a model load by another app on a memory-short Mac can cost audio.
+
+## 10. 8-hour Windows run, 2026-12-23: PASS
+
+Same recorder-only method as sections 7 and 9, on Regiurn (the owner's Windows PC). Helper built from main `19185ca9`, 12:13 to 20:13 PT. The PC was in the owner's light to moderate use. `overnight.mjs` was called directly, with nothing shown on screen. A 300 s smoke passed first. Evidence: `C:\Users\brand\scrb-long-run\gate8-win-20261223`, outside git.
+
+The meeting track recorded a hidden, very quiet looped sound (about -80 dBFS), because the Windows helper marks silent-flagged audio as padded and true silence would have failed the check.
+
+| Check                                                                                                     | Result                                                                                    |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Clean stop (exit 0), timeline 28800.163 s vs 28800 s                                                      | PASS                                                                                      |
+| Chunk continuity (microphone 5762, meeting 5761, none partial, damaged or recovered), no stalled minute   | PASS                                                                                      |
+| Lost audio, each track: 0.000 s of gaps, 0 marked, 0 unmarked, 0 overlaps of 2 ms or more, 0 padded spans | PASS                                                                                      |
+| Steps under 2 ms between chunks (limit 100 ms net, 10 ms in any hour)                                     | PASS: microphone net -10.1 ms, worst hour 1.4 ms; meeting 0.0 ms                          |
+| Marked gaps, whole run (limit 100 ms)                                                                     | PASS: 0.0 ms                                                                              |
+| Drift between tracks (limit 50 ms in any 4 h)                                                             | PASS: worst 5.13 ms, -10.14 ms over the whole run                                         |
+| Helper memory and CPU (CPU limit 10% of one core)                                                         | PASS: peak 17.6 MB, growth 0.4 MB, average 8.97% of one core, which is close to the limit |
+| **Overall RESULT**                                                                                        | **PASS**                                                                                  |
+
+The helper raised 3 discontinuity flags, all on the microphone (15:28:29, 16:36:29 and 17:12:47 PT), of 0.006 ms or less. None became a marked gap. 0 frames were dropped.
+
+A once-a-minute log (468 samples) shows whole-PC CPU of 7.6% on average and 57% at most, and free memory of 1.8 to 11.1 GB. The Windows System log showed no sleep, resume, restart or shutdown among the providers checked. Another app's local AI model server was running at the start and after the end. The owner reported Scribe's final transcript processing loading the PC during the run. It was not observed running, so this run does not measure its effect on recording.
+
+**Evidence that can be checked here:** the checker's full report is committed unedited as [win-8h-recorder-20261223-REPORT.txt](gate-8/win-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report, of the raw files that stay on the PC and of the helper that ran:
+
+| File                    | SHA-256                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| `REPORT.txt`            | `8cd7c85fca616247c6c530c7f9938923bc54edfb880d03d418eb15b098ae165f` |
+| `sealed.json`           | `20fb60b74e260b397aa3b2c8bcdedd706d6a96d181c061181f8e916d4e6220f7` |
+| `microphone.chunks.log` | `5acf3095d77ea99761a72a153f441abc78e2adc0c48ec231d31d01aeaf260ba9` |
+| `meeting.chunks.log`    | `5bbed76e4ba1c560a3b9267192e5353301c69fe79f4cd3f6b028edf1095e44bb` |
+| `scrb-capture.exe`      | `68713767558c8fac69c9054f0aaa4e0c4b06e88b5121008ca8dfb580904b0740` |
+
+Limits:
+
+- Recorder only: no transcription, installed app or whole-app memory budget.
+- The recorded sound was not listened to or compared with its source, so this does not show that meeting sound was captured correctly.
+- Drift compares the two track timelines, not a sound shared by both. The Windows helper reports no device-clock evidence, so the clock report has nothing to check here.
+- One PC, one build, mostly light load.
