@@ -324,7 +324,7 @@ function SettingsForm({
           <span>
             Hide filler words
             <span className={styles.help}>
-              Hides words such as um and uh in saved transcripts, search and exports. Nothing is
+              Hides words such as “um” and “uh” in saved transcripts, search and exports. Nothing is
               deleted, and you can turn it off at any time.
             </span>
           </span>

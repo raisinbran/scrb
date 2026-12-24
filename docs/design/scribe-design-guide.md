@@ -313,6 +313,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 - Sentence case for buttons, titles, labels, tooltips. Short: one idea per line.
 - A button names the action: "Start", "Re-process", "Export", "Delete recording". Cancel and the confirm button are different words.
 - File types appear as `.docx`, `.pdf`, `.vtt` (owner feedback).
+- Put quotation marks around example words (owner rule, 2026-12-23): words such as “um” and “uh”, never bare.
 - Wording must match what happens. Example from feedback: the auto-delete option that deletes everything is "Whole meeting", and the sentence under it lists what goes: the audio, the transcript, the summary and the exports. Test every option's sentence.
 - Say what is true now. A setting that is only saved and applies nothing is **not implemented**: do not describe it as adjusting anything.
 - Errors: what happened, what is safe, what to do next. No error codes, stack text or blame.
