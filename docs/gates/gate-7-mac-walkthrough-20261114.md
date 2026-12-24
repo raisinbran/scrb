@@ -41,7 +41,7 @@ Test 2 (real app startup sweep on a seeded library; two meetings 200 days old, o
 
 ## What Gate 7 still needs
 
-- **Windows run** of the same spec (needs a Windows PDF text check: the PDFKit step is macOS-only) on BCHEN-WIN10 or Regiurn.
+- **Windows run** of the same spec (needs a Windows PDF text check: the PDFKit step is macOS-only) on BCH-W10 or Regiurn.
 - **Manual:** open both exports in Word and a PDF viewer and judge layout; confirm the Delete confirmation wording and the auto-delete setting in the Settings screen (this spec seeds the setting through storage, not the Settings UI).
 - **"Exactly the chosen data" gaps:** a meeting that is recording, importing or summarising during a sweep or delete; delete interrupted by a crash; permission-denied or locked files; the summary and vocabulary/voice-profile links of a deleted meeting; symlinks; index-upgrade backups (D3 to D10 in `docs/plans/delete-and-auto-delete.md` are covered by storage tests, not by this walkthrough). The audio-only sweep is checked with seeded placeholder audio, not real chunks.
 - Retention of a real imported file by library-entry date (not recording date) is storage-tested, not walked here.

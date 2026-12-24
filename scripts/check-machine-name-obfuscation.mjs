@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
 
-const forbidden = ['BCH', 'EN-W10'].join('').toLowerCase();
+// Joined here so this file does not match itself. The name was recorded with both endings.
+const forbidden = ['EN-W10', 'EN-WIN10'].map((rest) => ['BCH', rest].join('').toLowerCase());
 
 const trackedPaths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
   .split('\0')
-  .filter((file) => file.toLowerCase().includes(forbidden));
+  .filter((file) => forbidden.some((name) => file.toLowerCase().includes(name)));
 
 let contentMatches = '';
 try {
-  contentMatches = execFileSync('git', ['grep', '-n', '-I', '-i', '-F', forbidden, '--', '.'], {
+  const patterns = forbidden.flatMap((name) => ['-e', name]);
+  contentMatches = execFileSync('git', ['grep', '-n', '-I', '-i', '-F', ...patterns, '--', '.'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
   });
