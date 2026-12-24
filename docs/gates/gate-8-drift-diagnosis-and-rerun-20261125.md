@@ -177,3 +177,46 @@ Limits:
 - The recorded sound was not listened to or compared with its source, so this does not show that meeting sound was captured correctly.
 - Drift compares the two track timelines, not a sound shared by both. The Windows helper reports no device-clock evidence, so the clock report has nothing to check here.
 - One PC, one build, mostly light load.
+
+## 11. 8-hour runs in the Scribe 0.5.0 app, 2026-12-24: recording PASS on both PCs, one live-transcription finding
+
+Owner approval (chat, 2026-12-24): 8 hours in the installed app, with version 0.5.0. The app itself recorded, transcribed live and finished the transcript, driven by `scripts/long-run/app-run.mjs` on a throwaway profile and library. The source was the whole computer, playing public AMI meeting speech with the speakers muted. The quieter default (PR #787) was left out of both builds because its own test had not passed at that time; main has since gained it, so neither run covers it.
+
+|                                                      | Mac (MacBook Air)                  | Windows (Regiurn)                                  |
+| ---------------------------------------------------- | ---------------------------------- | -------------------------------------------------- |
+| Copy of the app                                      | **Installed** in `/Applications`   | Packaged build, **not installed**                  |
+| Source commit                                        | `8cb2c073` (local, see below)      | `dea9a801`                                         |
+| Recording, PT                                        | 00:11 to 08:11                     | 00:34 to 08:34                                     |
+| Chunk continuity, no stalled minute                  | PASS (5757 per track)              | PASS (microphone 5762, meeting 5767)               |
+| Microphone lost audio                                | PASS: 0                            | PASS: 0, with the checker's jitter warning         |
+| Meeting lost audio (limits 10 ms each, 100 ms a run) | PASS: 0                            | PASS: 5 marked gaps, 26.5 ms total, longest 6.0 ms |
+| Drift in any 4 h (limit 50 ms)                       | PASS: 0.00 ms                      | PASS: 1.00 ms                                      |
+| Recorder CPU, average (limit 10% of one core)        | PASS: 3.95%                        | PASS: 4.84%                                        |
+| Whole-app memory while recording (limit 6144 MB)     | PASS: 1104 MB                      | PASS: 1639 MB                                      |
+| Final transcript                                     | Ready after 63.1 min, peak 3587 MB | Ready after 264.4 min, peak **6909 MB**            |
+| **RESULT**                                           | **PASS**                           | **PASS**                                           |
+
+The Mac commit exists only on that Mac. It is `3cc4104e` with the merge of PR #787 reverted: main `e7f5dc93` plus the version number and the runner. The Windows installer built from `dea9a801` has SHA-256 `b81160f88c6cea9714db102271906a0ed530667fa89d26601bb57880c0927440`; an automatic permission check blocked its installation, so 0.4.0 stayed installed there.
+
+**Finding: live transcription on the Mac missed about 12% of the audio.** The live worker received about 25,280 s of each track and missed about 3,430 s, counted from the app's own logs. The misses fall in two stretches: 00:20 to 00:46 and 06:45 to 08:08 PT. About 70% arrived in the first half hour, and 36 to 66% in each of the last three. The saved recording and the final transcript are complete. The cause is not known. The checker's PASS does not cover live transcription. The same count was not taken on Windows, where live updates kept arriving, 2.8 s behind on average and 7.2 s at most.
+
+**Finding: the final transcript used more than 6 GB on Windows.** The peak was 6909 MB over all Scribe processes, and free memory fell to 1.2 GB on a 32 GB PC with other programs open. The 6 GB budget is written for recording, so this is not a failed check.
+
+The five Windows gaps are at 5759, 5759, 12020, 12020 and 15594 s into the recording, 5.0 to 6.0 ms each, cause "unknown" in the helper's log. The microphone warning means that its small timing steps (+195.0 and -205.1 ms in total) cancel out, so the timestamps alone do not prove continuity; the frame counts of all 5762 chunks were as expected.
+
+**Evidence that can be checked here:** both checker reports are committed unedited: [Mac](gate-8/mac-8h-app-20261224-REPORT.txt) and [Windows](gate-8/win-8h-app-20261224-REPORT.txt). The raw files stay on the owner's PCs, in `~/scrb-long-run/g8-app-8h-20261224-001137` and `C:\Users\brand\scrb-long-run\gate8-app-win-20261224\run8h`. SHA-256:
+
+| File                         | Mac                                                                | Windows                                                            |
+| ---------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `REPORT.txt`                 | `cad74e991ff9cf26ad56d546837653cd6c335d6486156d5ac4b09715d875fe1a` | `9b227c64068289a4232638d93bc4e02e737725212b249d9cbd0bd9e5e5d0f05f` |
+| `logs/sealed.json`           | `38b84ab2db285742478aa7337fed026a49cb027c982f1fe20407e11050b7d26d` | `fe3f62ac8616f72addd7578cf03b6de565350dec36b7d15321f7254fad639a8c` |
+| `logs/microphone.chunks.log` | `bd55fcb65dd8e2303288e644e8dabed5cd5d9f3b38f3e9e6a487fbda99b9911d` | `71289e0d3897616d300c49b4fe3d3c349f34652863f15cc81ac36d69b0c77c24` |
+| `logs/meeting.chunks.log`    | `1211d6951e75981df4e2e6d2157546b97f7faf2e8be765fb3942346190e209d5` | `9be5ec41d1f8ae55c7bd46916ac452e3940794ef2d980c7b1ddd23e565b12436` |
+
+Limits:
+
+- Windows ran the packaged build, not an installed copy, so an installed 8-hour run is still missing there.
+- The recorded sound was not compared with its source.
+- On the Mac the played speech was too quiet for much of the run (90th percentile level about -50 dBFS in the first and last hours), so live transcription was tested weakly there. Its delay was not measured.
+- On the Mac the app was started directly by the test program, not from the Finder, so Scribe's own macOS permission prompts were not tested.
+- Neither run used pause and resume, a device change or a forced crash.

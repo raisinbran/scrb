@@ -1,0 +1,22 @@
+app: Scribe 0.5.0, whole app, live transcription on
+run: win32, planned 28800 s, ended: planned duration reached, started 2026-12-24T08:34:27.147Z
+recovery outcome ready, timeline 28800.053 s, helper events {}
+PASS  helper ran to a clean stop: planned duration reached; exit null
+PASS  timeline covers the run: timeline 28800.053 s against 28800.0 s of wall time
+PASS  microphone chunk continuity: 5762 chunks, 0 numbering breaks, 0 .part/.tmp left, 0 damaged, 0 recovered after a crash
+PASS  microphone no lost audio: gaps total 0.000 s, longest 0.000 s; 0 marked by the helper, 0 matched (total 0.0 ms, limit 100; longest 0.0 ms, limit 10 each; 0 over), 0 unmarked, 0 overlaps of 2 ms or more (largest 0.0 ms), 3132 overlaps in all; under 2 ms: +195.0 / -205.1 ms, net -10.2 ms (limit 100), worst hour net 1.5 ms (limit 10); audio 28800.040 s of 28800.053 s (difference 0.013 s, limit 100 ms); marked list agrees with the chunk gaps; sample evidence: ok (5762 chunks, 0 without the expected frame count (240000 at 48000 Hz at rollover), 0 with a padded span, 0 with a missingCause not matched to a marked gap, 0 whose missingBeforeMs disagrees with the marked span, 0 marked gaps without a missingCause chunk); limits are provisional and not calibrated
+WARN  microphone: large cancelling jitter, continuity not independently shown
+clock microphone: no clock evidence in 5762 chunks (older helper)
+PASS  meeting chunk continuity: 5767 chunks, 0 numbering breaks, 0 .part/.tmp left, 0 damaged, 0 recovered after a crash
+PASS  meeting no lost audio: gaps total 0.027 s, longest 0.006 s; 5 marked by the helper, 5 matched (total 26.5 ms, limit 100; longest 6.0 ms, limit 10 each; 0 over), 0 unmarked, 0 overlaps of 2 ms or more (largest 0.0 ms), 3140 overlaps in all; under 2 ms: +21.3 / -30.7 ms, net -9.5 ms (limit 100), worst hour net 1.4 ms (limit 10); audio 28800.020 s of 28800.053 s (difference 0.033 s, limit 100 ms); marked list agrees with the chunk gaps; sample evidence: ok (5767 chunks, 0 without the expected frame count (240000 at 48000 Hz at rollover), 0 with a padded span, 0 with a missingCause not matched to a marked gap, 0 whose missingBeforeMs disagrees with the marked span, 0 marked gaps without a missingCause chunk); limits are provisional and not calibrated
+clock meeting: no clock evidence in 5767 chunks (older helper)
+clock helper health: not stored (run made before helper-health.jsonl)
+PASS  marked gaps total, whole run: 26.5 ms of marked gaps over all tracks (limit 100 ms per run, provisional)
+PASS  drift between tracks under 50 ms in any 4 h: worst 1.00 ms in a 4 h window, 0.27 ms over the whole run (0.03 ms per hour), 5757 rollover steps. Track timelines, not a shared sound
+PASS  no stalled minute: 0 samples where a track's chunk count did not grow
+PASS  memory bounded (helper): peak 16.8 MB (limit 1024), 16.1 MB at 0.80 h, 16.8 MB at the end, growth 0.6 MB (limit 50.0). The 6 GB whole-app budget is measured by the app run, not here
+PASS  CPU average under 10% (helper, recording only): 4.84% of one core, highest sample 9.92%
+PASS  whole-app memory while recording under 6144 MB: peak 1639 MB over all Scribe processes (shared memory counted more than once)
+PASS  final transcript finished: status ready after 264.4 min; peak 6909 MB, reported only: the 6 GB budget is written for recording
+recording checks alone, RESULT: PASS
+RESULT: PASS
