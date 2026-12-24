@@ -38,7 +38,7 @@ import {
   shouldGuardLastMainWindowClose,
   type QuitActivity,
 } from './quit.ts';
-import { createQuitQuestion } from './quit-question.ts';
+import { createQuitQuestion, systemBoxText } from './quit-question.ts';
 import {
   APP_ORIGIN,
   denyAllPermissions,
@@ -91,19 +91,11 @@ const quitQuestion = createQuitQuestion({
     return true;
   },
   askNatively: async (activity) => {
-    const work = [
-      activity.recording ? 'a recording' : null,
-      activity.finalPass ? 'final transcription' : null,
-      activity.importing ? 'an import' : null,
-      activity.recovering ? 'recovery work' : null,
-    ].filter((item): item is string => item !== null);
     const window = BrowserWindow.getFocusedWindow();
     const options: MessageBoxOptions = {
       type: 'warning',
       title: 'Scribe is still working',
-      message: `Scribe has ${work.join(' and ')} in progress.`,
-      detail:
-        'If you quit now, a recording ends here and its audio is saved, a transcript repeats its unfinished step the next time you open Scribe, and an import has to be started again.',
+      ...systemBoxText(activity),
       buttons: ['Keep Scribe open', 'Quit'],
       defaultId: 0,
       cancelId: 0,

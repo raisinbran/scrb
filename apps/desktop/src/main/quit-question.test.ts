@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QuitQuestion } from '@scrb/contracts';
-import { createQuitQuestion } from './quit-question.ts';
+import { createQuitQuestion, systemBoxText } from './quit-question.ts';
 
 const activity = { recording: false, finalPass: true, importing: false, recovering: false };
 
@@ -72,5 +72,28 @@ describe('createQuitQuestion', () => {
     expect(() => question.answer({ id: firstId, answer: 'quit' })).toThrow('closed');
     question.answer({ id: lastId(), answer: 'stay' });
     expect(await second).toBe(false);
+  });
+});
+
+describe('systemBoxText', () => {
+  const idle = { recording: false, finalPass: false, importing: false, recovering: false };
+
+  it.each([
+    ['recording', 'a recording', 'its audio is saved'],
+    ['finalPass', 'a final transcript', 'repeats its unfinished step'],
+    ['importing', 'an import', 'import the file again'],
+    ['recovering', 'a library check', 'check starts over'],
+  ])('says what quitting does to %s, and nothing else', (work, name, effect) => {
+    const { message, detail } = systemBoxText({ ...idle, [work]: true });
+    expect(message).toBe(`Scribe has ${name} in progress.`);
+    expect(detail).toContain(effect);
+    expect(detail.split('\n')).toHaveLength(2);
+  });
+
+  it('covers everything that is running', () => {
+    const { message, detail } = systemBoxText({ ...idle, recording: true, recovering: true });
+    expect(message).toBe('Scribe has a recording and a library check in progress.');
+    expect(detail).toContain('its audio is saved');
+    expect(detail).toContain('check starts over');
   });
 });

@@ -5,6 +5,36 @@ import type { QuitActivity } from './quit.ts';
 /** A healthy window answers in milliseconds; one that has not by now is loading or hung. */
 const SHOWN_WITHIN_MS = 2_000;
 
+/** For the system box: what is running, and what quitting does to it. */
+const WORK_TEXT: Record<keyof QuitActivity, { name: string; onQuit: string }> = {
+  recording: {
+    name: 'a recording',
+    onQuit: 'The recording ends here and its audio is saved.',
+  },
+  finalPass: {
+    name: 'a final transcript',
+    onQuit: 'The final transcript repeats its unfinished step the next time you open Scribe.',
+  },
+  importing: {
+    name: 'an import',
+    onQuit: 'The import is cancelled and you will need to import the file again.',
+  },
+  recovering: {
+    name: 'a library check',
+    onQuit: 'The library check starts over the next time you open Scribe.',
+  },
+};
+
+export function systemBoxText(activity: QuitActivity): { message: string; detail: string } {
+  const running = (Object.keys(WORK_TEXT) as (keyof QuitActivity)[])
+    .filter((work) => activity[work])
+    .map((work) => WORK_TEXT[work]);
+  return {
+    message: `Scribe has ${running.map(({ name }) => name).join(' and ')} in progress.`,
+    detail: ['If you quit now:', ...running.map(({ onQuit }) => onQuit)].join('\n'),
+  };
+}
+
 export interface QuitQuestionOptions {
   /** Sends the question to the main window; false when there is none to show it. */
   send(question: QuitQuestion): boolean;
