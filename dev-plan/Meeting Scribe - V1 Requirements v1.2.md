@@ -30,6 +30,8 @@ Meeting Scribe is a personal, solo-developed desktop tool for Windows 11 and App
 
 **Amendment, Dec 19, 2026 (owner approved):** the Noise suppression, Input sensitivity and Advanced voice activity settings are removed from V1. Measured on public AMI audio (PR #752), none helped recognition: noise suppression was worse than Off, input sensitivity did not hold up on 9 separate meetings, and advanced voice activity was worse in babble. Speech detection keeps its default. The Audio settings table below no longer lists them. Gate 8 rows G8-IN-02, 06 and 07 are N/A.
 
+**Amendment, Dec 22, 2026 (owner approved):** using learned words in later meetings is removed from V1. Vocabulary hints to the speech engine made recognition worse, and the repeat-typo fix, though it passed its safety bars, made no automatic fixes on public AMI data. Corrections are still saved, kept through restarts and final passes, and listed in Vocabulary.
+
 ## V1 requirements and non-goals
 
 **V1 must:**
@@ -37,7 +39,7 @@ Meeting Scribe is a personal, solo-developed desktop tool for Windows 11 and App
 1. Capture the microphone and a selected meeting app's audio at the same time, as separate synchronized tracks.
 2. Show a live transcript grouped by speaker, using true live multi-speaker diarization. Live labels are provisional and may change in the final pass.
 3. Let the user select and correct words or phrases during recording without interrupting capture.
-4. Remember approved corrections for future meetings.
+4. Save approved corrections to the Vocabulary list. Applying them in later meetings is not in V1 (amendment, Dec 22, 2026).
 5. Recognize returning speakers across meetings using silently built voice profiles.
 6. Run a higher-accuracy final pass that never overwrites user-confirmed edits.
 7. Support pause and resume.
@@ -167,7 +169,7 @@ Corrections are saved as reversible vocabulary entries, not as model retraining.
 1. Selecting a word or phrase opens a small editor. Recording continues and new text keeps arriving without moving the selection.
 2. The original text, timing and audio link are kept beside the correction.
 3. With **Remember correction** on, the term goes to the Vocabulary list with its correct spelling, the misheard versions and surrounding context.
-4. Later meetings use the list to bias recognition and to make cautious, context-aware fixes. An entry is never a blind find-and-replace.
+4. Not in V1 (amendment, Dec 22, 2026): later meetings use the list to bias recognition and to make cautious, context-aware fixes. An entry is never a blind find-and-replace.
 5. Every entry can be edited, disabled or deleted. Undo and redo work on all edits.
 
 Whisper-family models accept only a short vocabulary hint, especially during live transcription. Phase 0 measures how much this helps before Phase 5 relies on it.
@@ -303,7 +305,7 @@ V1 is done when each item below works on the installed app, on both a Windows 11
 - [ ] Records 8 hours with pause/resume, without losing audio, and recovers after a forced crash.
 - [ ] Shows a live multi-speaker transcript that can be corrected without stopping the recording.
 - [ ] Imports a supported audio file into a meeting with a final transcript, speakers, corrections, summary and export; a cancelled or failed import leaves nothing behind.
-- [ ] Reuses learned vocabulary and recognizes returning speakers from silently built profiles; profiles can be deleted.
+- [ ] Saves corrected terms to the Vocabulary list and recognizes returning speakers from silently built profiles; profiles can be deleted.
 - [ ] Shows the privacy banner at each new recording where the location rule applies.
 - [ ] Produces a final transcript that keeps every user correction.
 - [ ] Plays audio from any point in the transcript.
