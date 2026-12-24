@@ -188,6 +188,16 @@ async function main() {
   };
   cleanup.call = call;
 
+  // Proof of live transcription: count the app's events; no transcript text leaves the page.
+  await page.evaluate(() => {
+    const live = (globalThis.scrbLive = { transcriptChanged: 0, lagEvents: 0, lag: null });
+    globalThis.scribeBridge.subscribe('transcriptChanged', () => (live.transcriptChanged += 1));
+    globalThis.scribeBridge.subscribe('transcriptionLag', ({ status, lagMs }) => {
+      live.lagEvents += 1;
+      live.lag = { status, lagMs };
+    });
+  });
+
   const settings = await call('getSettings');
   if (realpathSync(settings.storageLocation) !== library)
     throw new Error('the app is not on the test library; nothing was recorded');
@@ -300,6 +310,8 @@ async function main() {
       next += sampleSeconds * 1000;
       const snapshot = await call('getRecordingSnapshot');
       await sample('recording', snapshot.state.status, snapshot.transcription?.lagMs ?? -1);
+      const live = await page.evaluate(() => globalThis.scrbLive);
+      say(`live ${Math.round(clock() / 1000)} s ${JSON.stringify(live)}`);
       const note = JSON.stringify({
         status: snapshot.state.status,
         health: snapshot.health?.level,
