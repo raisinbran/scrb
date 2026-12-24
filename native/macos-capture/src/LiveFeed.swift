@@ -6,14 +6,17 @@ import Darwin
 final class LiveFeed {
     let rings: [OpaquePointer]
     private let fd: Int32
+    private let wait: () -> Void
 
-    init?(fd: Int32) {
+    /// `wait` asks for 2 ms, but macOS may stretch it to tens of milliseconds for a background app.
+    init?(fd: Int32, wait: @escaping () -> Void = { Thread.sleep(forTimeInterval: 0.002) }) {
         guard fd >= 3,
               fcntl(fd, F_SETNOSIGPIPE, 1) == 0,
               fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0,
               let mic = live_ring_create() else { return nil }
         guard let meeting = live_ring_create() else { live_ring_destroy(mic); return nil }
         self.fd = fd
+        self.wait = wait
         rings = [mic, meeting]
     }
 
@@ -34,13 +37,20 @@ final class LiveFeed {
         var offset = 0
         while !live_is_stopped(rings[0]) {
             if pending.isEmpty {
+                var took = false
                 for index in rings.indices {
                     guard let slot = live_peek(rings[index]) else { continue }
+                    took = true
                     guard let frames = tracks[index].encode(slot) else { return }
                     pending += frames
                     live_advance(rings[index])
                 }
-                if pending.isEmpty { Thread.sleep(forTimeInterval: 0.002); continue }
+                if pending.isEmpty {
+                    // One slot rarely fills a frame. Waiting after each one would let a stretched wait
+                    // drain the ring slower than audio fills it, so wait only once both are empty.
+                    if !took { wait() }
+                    continue
+                }
             }
             let sent = pending[0].withUnsafeBytes { bytes in
                 Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
@@ -52,7 +62,7 @@ final class LiveFeed {
                 continue
             } else if sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
                 // Keep the in-progress frame intact; producer overflow drops only queued live input.
-                Thread.sleep(forTimeInterval: 0.002)
+                wait()
             } else {
                 return
             }
