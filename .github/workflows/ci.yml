@@ -8,7 +8,44 @@ on:
 permissions:
   contents: read
 
+# A newer run for the same PR, or for main, cancels the older one. A manual re-run counts as newer,
+# so re-run an old main commit only after the latest main run has finished.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    # Mac runners are scarce, so a PR that only changes documents skips the Mac jobs. Main always runs
+    # them: a documents-only merge can cancel the Mac jobs of the code merged just before it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.scope.outputs.mac }}
+      check-os: ${{ steps.scope.outputs.check-os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Decide whether the Mac jobs are needed
+        id: scope
+        shell: bash
+        run: |
+          mac=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # HEAD is the PR merged into its target, so its first parent is the target branch.
+            files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            printf '%s\n' "$files"
+            # docs/user-manual/ is built into the app's Help page, so it counts as code.
+            other="$(printf '%s\n' "$files" | grep -vE '^(docs/|agents/|dev-plan/|[^/]+\.md$)' || true)"
+            manual="$(printf '%s\n' "$files" | grep -E '^docs/user-manual/' || true)"
+            if [ -n "$files" ] && [ -z "$other$manual" ]; then mac=false; fi
+          fi
+          if [ "$mac" = true ]; then os='["macos-latest","windows-latest"]'; else os='["windows-latest"]'; fi
+          echo "Mac jobs needed: $mac"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          echo "check-os=$os" >> "$GITHUB_OUTPUT"
+
   windows-capture-source-build:
     runs-on: windows-2022
     timeout-minutes: 15
@@ -43,6 +80,8 @@ jobs:
   macos-apm-filter-build:
     # The audio filter behind automatic gain control: proves it builds on macOS and runs gain
     # control on a short invented tone (no recordings involved).
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -85,10 +124,11 @@ jobs:
         run: python3 -I -W error::ResourceWarning -m unittest discover -s tools -p 'test_strip_attribution.py' -v
 
   check:
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.changes.outputs.check-os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
