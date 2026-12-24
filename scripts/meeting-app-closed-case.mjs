@@ -2,6 +2,7 @@
 // Uses the real capture helper and the real RecordingSession, and plays only a quiet generated tone.
 // The microphone track records the room, so run it with nobody talking. Evidence is never removed.
 // Usage: node --experimental-transform-types scripts/meeting-app-closed-case.mjs <helper> <new work dir>
+import { Buffer } from 'node:buffer';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
