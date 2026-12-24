@@ -64,6 +64,7 @@ struct LiveFeedTests {
         testOverflow()
         testPipeWrites()
         testPipeFailure()
+        testStretchedWait()
     }
 
     static func testImpulseTiming() {
@@ -157,6 +158,52 @@ struct LiveFeedTests {
         require(Date().timeIntervalSince(before) < 0.05, "stalled reader cannot delay stop")
         close(descriptors[0])
         print("PASS stalled consumer bounds stop")
+    }
+
+    /// macOS can stretch the exporter's short waits for a background app. Real-time 512-frame input on both
+    /// tracks must still arrive whole when every wait takes 50 ms.
+    static func testStretchedWait() {
+        var descriptors = [Int32](repeating: -1, count: 2)
+        require(pipe(&descriptors) == 0, "create stretched-wait pipe")
+        let feed = LiveFeed(fd: descriptors[1], wait: { Thread.sleep(forTimeInterval: 0.05) })!
+        let reader = descriptors[0]
+        var received = Data()
+        let finished = DispatchSemaphore(value: 0)
+        Thread {
+            var chunk = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let count = read(reader, &chunk, chunk.count)
+                if count <= 0 { break }
+                received.append(contentsOf: chunk.prefix(count))
+            }
+            finished.signal()
+        }.start()
+        feed.start()
+        let samples = [Int16](repeating: 321, count: 512)
+        let begin = Date()
+        var dropped = 0
+        for i in 0..<282 {
+            let due = begin.addingTimeInterval(Double(i) * 512 / 48000)
+            Thread.sleep(until: due)
+            for ring in feed.rings where !submit(ring, samples: samples, at: Int64(Double(i) * 512 / 48000 * 1e9), rate: 48000) {
+                dropped += 1
+            }
+        }
+        for ring in feed.rings { _ = submit(ring, samples: [], at: 0, rate: 48000, boundary: true) }
+        Thread.sleep(forTimeInterval: 0.3)
+        feed.stop()
+        finished.wait()
+        close(reader)
+        require(dropped == 0, "stretched waits drop no live input (dropped \(dropped))")
+        var total = 0
+        var at = 0
+        while at < received.count {
+            let count = Int(number(received, at + 28, 4))
+            total += count
+            at += 32 + count * 2
+        }
+        require(total == 2 * 282 * 512 / 3, "both tracks arrive whole (\(total) samples)")
+        print("PASS stretched waits lose no live audio")
     }
 
     static func emitFixture() {

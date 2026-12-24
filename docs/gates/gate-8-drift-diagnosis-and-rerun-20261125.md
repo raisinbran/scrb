@@ -198,7 +198,7 @@ Owner approval (chat, 2026-12-24): 8 hours in the installed app, with version 0.
 
 The Mac commit exists only on that Mac. It is `3cc4104e` with the merge of PR #787 reverted: main `e7f5dc93` plus the version number and the runner. The Windows installer built from `dea9a801` has SHA-256 `b81160f88c6cea9714db102271906a0ed530667fa89d26601bb57880c0927440`; an automatic permission check blocked its installation, so 0.4.0 stayed installed there.
 
-**Finding: live transcription on the Mac missed about 12% of the audio.** The live worker received about 25,280 s of each track and missed about 3,430 s, counted from the app's own logs. The misses fall in two stretches: 00:20 to 00:46 and 06:45 to 08:08 PT. About 70% arrived in the first half hour, and 36 to 66% in each of the last three. The saved recording and the final transcript are complete. The cause is not known. The checker's PASS does not cover live transcription. The same count was not taken on Windows, where live updates kept arriving, 2.8 s behind on average and 7.2 s at most.
+**Finding: live transcription on the Mac missed about 12% of the audio.** The live worker received about 25,280 s of each track and missed about 3,430 s, counted from the app's own logs. The misses fall in two stretches: 00:20 to 00:46 and 06:45 to 08:08 PT. About 70% arrived in the first half hour, and 36 to 66% in each of the last three. The saved recording and the final transcript are complete. Section 12 has the likely cause and a fix. The checker's PASS does not cover live transcription. The same count was not taken on Windows, where live updates kept arriving, 2.8 s behind on average and 7.2 s at most.
 
 **Finding: the final transcript used more than 6 GB on Windows.** The peak was 6909 MB over all Scribe processes, and free memory fell to 1.2 GB on a 32 GB PC with other programs open. The 6 GB budget is written for recording, so this is not a failed check.
 
@@ -220,3 +220,27 @@ Limits:
 - On the Mac the played speech was too quiet for much of the run (90th percentile level about -50 dBFS in the first and last hours), so live transcription was tested weakly there. Its delay was not measured.
 - On the Mac the app was started directly by the test program, not from the Finder, so Scribe's own macOS permission prompts were not tested.
 - Neither run used pause and resume, a device change or a forced crash.
+
+## 12. Why live transcription missed audio on the Mac, 2026-12-24
+
+**Likely cause:** a short wait in the macOS live exporter (`native/macos-capture/src/LiveFeed.swift`). It took one 10.7 ms piece of audio per track, then nearly always asked to wait 2 ms. macOS can stretch that wait. When it lasts longer than 10.7 ms, audio arrives faster than it is taken, the queue of 64 pieces fills, and live audio is dropped. The saved recording uses a separate queue and thread, so it was not affected.
+
+**Fix:** the exporter now empties the queue before it waits.
+
+Test on the same Mac: the exporter alone, fed two 48 kHz tracks in real time for 60 s per case, with no app and no sound.
+
+| How macOS ran the test                    | Typical length of the "2 ms" wait | Old code: delivered of 60 s | Fixed code: delivered of 60 s |
+| ----------------------------------------- | --------------------------------- | --------------------------- | ----------------------------- |
+| Normally                                  | 15 to 16 ms                       | 20.3 s                      | 60 s, nothing lost            |
+| `taskpolicy -t 5 -l 5`                    | 15 ms                             | 33.7 s                      | 60 s, nothing lost            |
+| `taskpolicy -c utility`                   | 14 to 15 ms                       | 34.3 s                      | 60 s, nothing lost            |
+| Background, three `taskpolicy` variations | 107 to 112 ms                     | 0.7 s                       | 60 s, nothing lost            |
+
+In the background cases macOS also delayed the test's own feeding thread, so those are less exact. The new unit test `testStretchedWait` makes every wait 50 ms long: the old wait drops 396 pieces and the fix drops none.
+
+The 8-hour run's logs fit this cause: no delay in the app that reads the live audio, and about 50 ms lost per drop. A closer look puts the first losses at 00:25, not 00:20.
+
+Not shown:
+
+- The 8-hour run did not record how long the waits were, so the cause of its losses is inferred. Why the waits were short enough for hours and then too long is unknown.
+- The fix has not been run in the whole app or for 8 hours.
