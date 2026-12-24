@@ -241,6 +241,8 @@ Not converted yet (left as rows by design): the import list's per-file voice-pro
 
 Use for confirmations and short forms. Title is a noun phrase or verb phrase, sentence case. One confirm button (primary, or `danger` for destructive) plus Cancel. `ActionDialog` keeps the dialog open and shows the error if the action rejects.
 
+When the safe choice is to stay (`QuitDialog`), staying is the primary button on the right and carries `data-autofocus`, so Enter never interrupts work. The other button names what it does.
+
 ### Menu (`components/Menu.tsx`)
 
 `MenuButton` with `role="menu"`; arrows, Home, End move; Escape or Tab closes and returns focus.

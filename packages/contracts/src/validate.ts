@@ -412,6 +412,7 @@ const REQUEST_CHECKS: { [K in CallName]: Check<CallRequest<K>> } = {
   resolveLibraryRecovery: shape({
     action: oneOf('switchToEarlier', 'tryAgain', 'openEarlierFolder'),
   }),
+  answerQuit: shape({ id, answer: oneOf('shown', 'stay', 'quit') }),
   getSetupStatus: nothing,
   startModelDownload: nothing,
   cancelModelDownload: nothing,

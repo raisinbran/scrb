@@ -62,6 +62,8 @@ import type {
   SettingsPatch,
   LibraryRecovery,
   LibraryRecoveryAction,
+  QuitAnswer,
+  QuitQuestion,
   SetupStatus,
   SourceSelection,
   SpeakerId,
@@ -327,6 +329,8 @@ export interface BackendCalls {
   getLibraryRecovery: { request: void; response: LibraryRecovery | null };
   /** @addition `switchToEarlier` verifies the earlier library, points the app at it and restarts; `tryAgain` restarts; `openEarlierFolder` shows it in the file manager. Nothing is deleted. Refused with `conflict` when there is no recovery or the earlier library does not verify. */
   resolveLibraryRecovery: { request: { action: LibraryRecoveryAction }; response: void };
+  /** @addition Answers `quitAsked`. Refused with `conflict` when that question is no longer open. */
+  answerQuit: { request: { id: string; answer: QuitAnswer }; response: void };
   /** @addition */
   getSetupStatus: { request: void; response: SetupStatus };
   /** @addition */
@@ -394,6 +398,10 @@ export interface BackendEvents {
   // Mini window
   /** @addition The user hid the mini window (true) or it is back (false). */
   miniWindowHiddenChanged: { hidden: boolean };
+
+  // Quitting
+  /** @addition Sent to the main window only. Without a `shown` answer within 2 seconds the system asks instead. */
+  quitAsked: QuitQuestion;
 }
 
 export type CallName = keyof BackendCalls;
@@ -535,6 +543,7 @@ const CALL_TABLE: Record<CallName, true> = {
   revertModel: true,
   getLibraryRecovery: true,
   resolveLibraryRecovery: true,
+  answerQuit: true,
   getSetupStatus: true,
   startModelDownload: true,
   cancelModelDownload: true,
@@ -568,6 +577,7 @@ const EVENT_TABLE: Record<EventName, true> = {
   meetingChanged: true,
   modelDownloadProgress: true,
   miniWindowHiddenChanged: true,
+  quitAsked: true,
 };
 
 export const CALL_NAMES = Object.keys(CALL_TABLE) as CallName[];

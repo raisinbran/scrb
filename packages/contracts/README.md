@@ -28,6 +28,7 @@ These were not in the UI Specification's contract table. Each is tagged `@additi
 | `installModelUpdate`                                        | `checkModelUpdates` finds updates but nothing could install one                                                                                                                          |
 | `getSetupStatus`, `startModelDownload`, `requestPermission` | The First launch screen                                                                                                                                                                  |
 | `getSharedLibraryNotice`, `dismissSharedLibraryNotice`      | Display a nonblocking, library-specific shared-folder notice and persist explicit dismissal; **contract addition approved by the owner on 2026-11-23 (see `APPROVALS.md`; issue #349)**. |
+| `quitAsked`, `answerQuit`                                   | The quit warning is drawn by the app, and the main process must know that it is showing and what the person chose.                                                                       |
 
 ## Decisions
 

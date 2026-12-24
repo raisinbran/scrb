@@ -342,6 +342,27 @@ export const DEV_TRIGGERS: DevTrigger[] = [
     label: 'Clear location (then reload)',
     run: (b) => void b.call('updateSettings', { location: { country: null, usState: null } }),
   },
+  ...(
+    [
+      ['recording', 'Quit while recording'],
+      ['importing', 'Quit while importing'],
+      ['finalPass', 'Quit while transcribing'],
+      ['recovering', 'Quit while starting'],
+    ] as const
+  ).map(([work, label]) => ({
+    id: `quit-${work}`,
+    group: 'Quit',
+    label,
+    run: (b: MockBackend) =>
+      b.emit('quitAsked', {
+        id: 'dev',
+        recording: false,
+        importing: false,
+        finalPass: false,
+        recovering: false,
+        [work]: true,
+      }),
+  })),
   {
     id: 'models-missing',
     group: 'Setup',

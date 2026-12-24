@@ -21,6 +21,7 @@ const REAL_CALLS: ReadonlySet<CallName> = new Set([
   // The real picker copies, verifies and repoints the library; the mock would only rename a path.
   'pickStorageLocation',
   'resolveLibraryRecovery',
+  'answerQuit',
   // The packaged app downloads its models for real; the mock would only pretend.
   'startModelDownload',
   'cancelModelDownload',
@@ -107,6 +108,7 @@ const MEETING_CALLS: ReadonlySet<CallName> = new Set([
 const REAL_EVENTS: ReadonlySet<EventName> = new Set([
   'recordingStateChanged',
   'miniWindowHiddenChanged',
+  'quitAsked',
   'pauseSpansChanged',
   'recordingHealth',
   'levelMeter',
