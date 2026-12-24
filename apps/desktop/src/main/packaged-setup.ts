@@ -326,7 +326,8 @@ export async function resolvePackagedSetup(options: {
       },
       models: {
         speechFinal: large,
-        speechLive: large,
+        // Only the computer check reads this one: it must time the model live text really uses.
+        speechLive: paths['ggml-small.en-q5_1.bin'],
         vad,
         segmentation: paths['segmentation-model.int8.onnx'],
         embedding: paths['3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx'],

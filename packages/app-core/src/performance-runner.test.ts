@@ -55,10 +55,16 @@ describe('runPerformanceCheck', () => {
     expect(m.stage1TimedOut).toBe(false);
     expect(m.final.some((r) => r.useGpu)).toBe(true);
     expect(new Set(m.final.filter((r) => !r.useGpu).map((r) => r.threads))).toEqual(
-      new Set([4, 8]),
+      new Set([2, 4, 8]),
     );
     expect(calls.filter((c) => c.purpose === 'live').every((c) => c.streams === 2)).toBe(true);
     expect(m.live.length).toBe(2);
+    const quiet = calls.filter((c) => c.audioContext !== undefined);
+    expect(quiet.map((c) => [c.purpose, c.threads, c.audioContext])).toEqual([
+      ['live', 2, 768],
+      ['live', 2, 768],
+    ]);
+    expect(m.quietLive.length).toBe(2);
     expect(sherpaCalls.length).toBe(2);
     expect(decideChoice(m)).toMatchObject({ live: true, finalGpu: true });
   });
@@ -74,7 +80,13 @@ describe('runPerformanceCheck', () => {
   it('a failed probe is a broken tool, not a slow PC: no measurements, fixed rule stays', async () => {
     const { deps } = fake(() => ({ failed: true }));
     const { measurements } = await runPerformanceCheck(deps);
-    expect(measurements).toEqual({ live: [], final: [], sherpa: [], stage1TimedOut: false });
+    expect(measurements).toEqual({
+      live: [],
+      quietLive: [],
+      final: [],
+      sherpa: [],
+      stage1TimedOut: false,
+    });
   });
 
   it('a failing GPU run only means no GPU path', async () => {

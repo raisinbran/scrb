@@ -115,6 +115,7 @@ export function createTimers(setup: TimerSetup) {
                 outBase,
                 '-np',
                 '-nt',
+                ...(spec.audioContext ? ['-ac', String(spec.audioContext)] : []),
                 ...(spec.useGpu ? [] : ['-ng']),
               ];
         return runTool(setup.tools.whisperCli, args, spec.timeoutMs, spec.signal);

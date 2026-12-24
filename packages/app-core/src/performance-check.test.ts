@@ -14,7 +14,13 @@ import {
 } from './performance-check.ts';
 import { resolvePerformance } from './performance.ts';
 
-const empty: Measurements = { live: [], final: [], sherpa: [], stage1TimedOut: false };
+const empty: Measurements = {
+  live: [],
+  quietLive: [],
+  final: [],
+  sherpa: [],
+  stage1TimedOut: false,
+};
 const hw = { cores: 20, memoryBytes: 32 * 1024 ** 3 };
 const fp: FingerprintInput = {
   toolVersions: 't1',
@@ -94,6 +100,54 @@ describe('decideChoice', () => {
     expect(decideChoice(empty)).toEqual({});
   });
 
+  it('picks the fewest final threads under the quiet limit, next to the fastest', () => {
+    const run = (threads: number, rtf: number) => ({ useGpu: false, threads, rtf });
+    const pick = (...final: ReturnType<typeof run>[]) => decideChoice({ ...empty, final });
+    expect(pick(run(2, 0.38), run(4, 0.21), run(8, 0.15))).toMatchObject({
+      finalThreads: 8,
+      quietFinalThreads: 2,
+    });
+    expect(pick(run(2, 0.76), run(4, 0.3), run(8, 0.2)).quietFinalThreads).toBe(4);
+    // Nothing is under the limit: the fastest keeps the wait bearable.
+    expect(pick(run(2, 3), run(4, 2), run(8, 1.5)).quietFinalThreads).toBe(8);
+  });
+
+  it('keeps the quiet final threads on the same processor as the chosen one', () => {
+    const c = decideChoice({
+      ...empty,
+      final: [
+        { useGpu: false, threads: 2, rtf: 0.4 },
+        { useGpu: true, threads: 4, rtf: 0.05 },
+      ],
+    });
+    expect(c).toMatchObject({ finalGpu: true, finalThreads: 4, quietFinalThreads: 4 });
+  });
+
+  it('uses quiet live threads only under the quiet live limit', () => {
+    const live = [{ model: 'baseline' as const, useGpu: false, threads: 4, rtf: 0.3 }];
+    const pick = (rtf: number, useGpu = false) =>
+      decideChoice({ ...empty, live, quietLive: [{ useGpu, threads: 2, rtf }] });
+    expect(pick(0.09).quietLiveThreads).toBe(2);
+    expect(pick(0.1).quietLiveThreads).toBeUndefined();
+    expect(pick(0.05, true).quietLiveThreads).toBeUndefined();
+    expect(pick(0.1)).toMatchObject({ live: true, liveThreads: 4 });
+  });
+
+  it('picks the pair that measured best on the 14700K: 2 final threads and 4 live threads', () => {
+    const cpu = (threads: number, rtf: number) => ({ useGpu: false, threads, rtf });
+    const c = decideChoice({
+      ...empty,
+      final: [cpu(2, 0.613), cpu(4, 0.323), cpu(8, 0.18)],
+      live: [{ ...cpu(4, 0.2), model: 'baseline' }],
+      quietLive: [cpu(2, 0.121)],
+    });
+    expect(resolvePerformance('balanced', hw, c)).toMatchObject({
+      finalThreads: 2,
+      liveThreads: 4,
+      liveAudioContext: 768,
+    });
+  });
+
   it('ignores non-finite and non-positive timings', () => {
     const c = decideChoice({
       ...empty,
@@ -113,8 +167,27 @@ describe('resolvePerformance with a check', () => {
     expect(resolvePerformance('balanced', hw, {})).toEqual(resolvePerformance('balanced', hw));
   });
 
-  it('lifts the fixed 4-thread final pass on a big PC and keeps whole numbers in 2 to 8', () => {
-    const p = resolvePerformance('balanced', hw, {
+  it('gives Balanced the quiet settings and Best quality the fastest ones', () => {
+    const check = {
+      finalThreads: 8,
+      quietFinalThreads: 3,
+      sherpaThreads: 8,
+      liveThreads: 4,
+      quietLiveThreads: 2,
+    };
+    expect(resolvePerformance('balanced', hw, check)).toMatchObject({
+      finalThreads: 3,
+      sherpaThreads: 3,
+      liveThreads: 2,
+      liveAudioContext: 768,
+    });
+    const full = resolvePerformance('accurate', hw, check);
+    expect(full).toMatchObject({ finalThreads: 8, sherpaThreads: 8, liveThreads: 4 });
+    expect(full.liveAudioContext).toBeUndefined();
+  });
+
+  it('keeps whole numbers in 2 to 8 at Best quality', () => {
+    const p = resolvePerformance('accurate', hw, {
       finalThreads: 20,
       sherpaThreads: 1,
       liveThreads: 6,
@@ -124,15 +197,16 @@ describe('resolvePerformance with a check', () => {
     expect(p.liveThreads).toBe(6);
   });
 
-  it('Fast keeps live off, halves the measured threads and ignores GPU and model choices', () => {
+  it('Fast keeps live off, takes the quiet threads and ignores GPU and model choices', () => {
     const p = resolvePerformance('fast', hw, {
       finalThreads: 8,
+      quietFinalThreads: 2,
       finalGpu: true,
       live: true,
       liveGpu: true,
       accurate: { threads: 8, gpu: true },
     });
-    expect(p).toEqual({ live: false, liveThreads: 2, finalThreads: 4 });
+    expect(p).toEqual({ live: false, liveThreads: 2, finalThreads: 2, sherpaThreads: 2 });
   });
 
   it('does not apply the accurate live model settings until the model swap exists', () => {
@@ -165,7 +239,7 @@ describe('result file', () => {
     await writeCheckResult(file, buildResult(id, m, new Date('2026-12-01T00:00:00Z')));
     const r = await readCheckResult(file, id);
     expect(r).toMatchObject({ version: CHECK_VERSION, checkedAt: '2026-12-01T00:00:00.000Z' });
-    expect(r?.choice).toEqual({ finalThreads: 4, finalGpu: true });
+    expect(r?.choice).toEqual({ finalThreads: 4, quietFinalThreads: 4, finalGpu: true });
   });
 
   it('ignores the file when hardware, driver, tools or models change', async () => {
