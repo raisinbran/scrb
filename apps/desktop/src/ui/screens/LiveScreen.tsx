@@ -220,7 +220,13 @@ export function LiveScreen() {
         </div>
         <div className={styles.sources}>
           {/* Until the lists arrive the pickers take their final room but stay invisible, so nothing moves. */}
-          <div className={selection && sourcesReady ? undefined : styles.pickersPending}>
+          <div
+            className={
+              selection && sourcesReady
+                ? styles.pickersRoom
+                : `${styles.pickersRoom} ${styles.pickersPending}`
+            }
+          >
             <SourcePickers
               devices={sources.devices}
               apps={sources.apps}

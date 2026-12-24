@@ -325,9 +325,18 @@ test('scroll bars show only under the pointer or while a key scrolls, and move n
     // Page Down right after choosing a chapter reads on, and shows the bar for a moment.
     const chapter = page.getByRole('button', { name: '1. Before you start' });
     await focusByTab(page, chapter);
+    await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
+    // The mark lasts one second, which a slow machine can miss, so the page itself watches for it.
+    const bar = await panel.evaluateHandle((element) => {
+      const seen = { shown: false };
+      new MutationObserver(() => {
+        if (element.hasAttribute('data-scroll-bar')) seen.shown = true;
+      }).observe(element, { attributeFilter: ['data-scroll-bar'] });
+      return seen;
+    });
     await page.keyboard.press('PageDown');
     await expect.poll(top).toBeGreaterThan(0);
-    await expect(panel).toHaveAttribute('data-scroll-bar', '');
+    await expect.poll(() => bar.evaluate((seen) => seen.shown)).toBe(true);
     await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
     await expect.poll(thumb).toBe(hidden);
 
@@ -455,7 +464,11 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
       const infoStyle = await info.evaluate((element) => {
         const style = getComputedStyle(element);
         const rect = element.getBoundingClientRect();
-        const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+        // Whole pixels, as the browser paints and hit-tests them.
+        const corner = document.elementFromPoint(
+          Math.round(rect.left) + 0.5,
+          Math.round(rect.top) + 0.5,
+        );
         return {
           width: rect.width,
           height: rect.height,
@@ -578,7 +591,11 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
     const textStyleShape = await textStyles.evaluate((element) => {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
-      const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+      // The button can sit at a fraction of a pixel; the browser paints and hit-tests it on whole ones.
+      const corner = document.elementFromPoint(
+        Math.round(rect.left) + 0.5,
+        Math.round(rect.top) + 0.5,
+      );
       return {
         width: rect.width,
         height: rect.height,

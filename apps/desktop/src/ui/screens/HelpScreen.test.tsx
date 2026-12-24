@@ -35,6 +35,23 @@ describe('HelpScreen', () => {
     backend.dispose();
   });
 
+  it('opens the logs folder from About, and says so when it cannot', async () => {
+    const backend = new MockBackend();
+    show(backend);
+    const about = screen.getByRole('region', { name: 'About' });
+    const call = vi.spyOn(backend, 'call');
+    const button = within(about).getByRole('button', { name: 'Open logs folder' });
+    fireEvent.click(button);
+    expect(call).toHaveBeenCalledWith('openLogsFolder');
+    expect(within(about).queryByRole('alert')).toBeNull();
+    call.mockRejectedValueOnce(new Error('unavailable'));
+    fireEvent.click(button);
+    expect((await within(about).findByRole('alert')).textContent).toBe(
+      'The logs folder could not be opened.',
+    );
+    backend.dispose();
+  });
+
   it('searches section titles and text regardless of case, then handles no results', () => {
     const backend = new MockBackend();
     show(backend);
