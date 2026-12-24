@@ -452,20 +452,14 @@ describe('screens', () => {
   });
 
   describe('Settings', () => {
-    it('positions Test mic above Input Profile and groups controls beneath it', async () => {
+    it('puts Test mic first, then the switches, then the source pickers', async () => {
       renderScreen(backend, <SettingsScreen />);
       const section = await screen.findByRole('region', { name: 'Audio' });
-      const profile = within(section).getByRole('group', { name: /^Input Profile/ });
-      expect(within(profile).getByRole('radio', { name: /^Voice Isolation/ })).toBeTruthy();
-      expect(within(profile).getByRole('radio', { name: /^Studio/ })).toBeTruthy();
-      expect(within(profile).getByRole('radio', { name: /^Custom/ })).toBeTruthy();
-      expect(within(profile).getByRole('button', { name: 'About presets' })).toBeTruthy();
+      // Voice Isolation, Studio and Custom are not in V1.
+      expect(within(section).queryByRole('radio')).toBeNull();
 
       const testMic = within(section).getByRole('button', { name: 'Test mic' });
       const micMeter = within(section).getByRole('meter', { name: 'Mic level' });
-      expect(
-        testMic.compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
       expect(
         testMic.compareDocumentPosition(micMeter) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
@@ -473,7 +467,6 @@ describe('screens', () => {
 
       const ordered = [
         testMic,
-        profile,
         within(section).getByRole('checkbox', { name: /Echo cancellation/ }),
         within(section).getByRole('checkbox', { name: /Automatic gain control/ }),
         within(section).getByRole('checkbox', { name: /Bypass system audio/ }),
@@ -555,83 +548,55 @@ describe('screens', () => {
       expect(buttons[0]?.getAttribute('aria-current')).toBe('true');
     });
 
-    it('shows stored presets as unavailable without creating unsaved changes', async () => {
-      const original = (await backend.call('getSettings')).audio;
-      renderScreen(backend, <SettingsScreen />);
-      expect(
-        await screen.findByText(
-          /coming in a later version\. They do not change your recordings yet\. Echo cancellation and Bypass only affect experimental echo paths \(Windows transcript echo removal, macOS capture\) that are off by default/,
-        ),
-      ).toBeTruthy();
-      for (const name of ['Voice Isolation', 'Studio', 'Custom']) {
-        const profile = screen.getByRole('radio', {
-          name: new RegExp(`^${name}`),
-        }) as HTMLInputElement;
-        expect(profile.disabled).toBe(true);
-        expect(profile.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
-      }
-      expect(
-        (screen.getByRole('radio', { name: /^Voice Isolation/ }) as HTMLInputElement).checked,
-      ).toBe(true);
-      expect(
-        screen.getByText(
-          /Separately enabled experimental echo paths can still use echo cancellation/,
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText('You have unsaved changes.')).toBeNull();
-      expect((await backend.call('getSettings')).audio).toEqual(original);
-    });
-
-    it('disables inert processing settings but keeps their saved values', async () => {
-      const original = (await backend.call('getSettings')).audio;
-      await backend.call('updateSettings', {
-        audio: {
-          preset: 'custom',
-          echoCancellation: true,
-        },
-      });
+    it('greys out the audio switches that do nothing yet, says why, and keeps their saved values', async () => {
       const saved = (await backend.call('getSettings')).audio;
       renderScreen(backend, <SettingsScreen />);
-      const warning = await screen.findByRole('checkbox', { name: /No audio detected warning/ });
+      const greyed = [
+        [
+          /Echo cancellation/,
+          "Placeholder: this switch doesn't remove echo yet.",
+          'echoCancellation',
+        ],
+        [
+          /Bypass system audio/,
+          "Placeholder: microphone effects can't be skipped yet.",
+          'bypassSystemInputProcessing',
+        ],
+        [
+          /Audio device suggestions/,
+          "Placeholder: device-change prompts aren't built yet.",
+          'deviceSuggestions',
+        ],
+      ] as const;
+      for (const [name, tip, key] of greyed) {
+        const control = (await screen.findByRole('checkbox', { name })) as HTMLInputElement;
+        expect(control.disabled).toBe(true);
+        expect(control.checked).toBe(saved[key]);
+        const row = control.closest('label') as HTMLElement;
+        fireEvent.keyDown(window, { key: 'Tab' });
+        fireEvent.focus(row);
+        expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(tip);
+        fireEvent.blur(row);
+      }
       expect(screen.queryByRole('combobox', { name: 'Noise suppression' })).toBeNull();
       expect(screen.queryByLabelText('Input sensitivity')).toBeNull();
       expect(screen.queryByRole('checkbox', { name: /Advanced voice activity/ })).toBeNull();
-      const controls = [
-        warning,
-        screen.getByRole('checkbox', { name: /Audio device suggestions/ }),
-      ];
-      for (const control of controls) {
-        expect((control as HTMLInputElement).disabled).toBe(true);
-        expect(control.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
-      }
-      // Each greyed-out row says why in a tooltip that starts with one word.
-      const warningRow = warning.closest('label') as HTMLElement;
-      fireEvent.keyDown(window, { key: 'Tab' });
-      fireEvent.focus(warningRow);
-      expect(document.querySelector('[role="tooltip"][data-open="true"]')?.textContent).toBe(
-        "Placeholder: silence warnings aren't built yet.",
-      );
-      const echo = screen.getByRole('checkbox', {
-        name: /Echo cancellation/,
-      }) as HTMLInputElement;
-      const bypass = screen.getByRole('checkbox', {
-        name: /Bypass system audio/,
-      }) as HTMLInputElement;
-      for (const experimental of [echo, bypass]) {
-        expect(experimental.disabled).toBe(false);
-        expect(experimental.getAttribute('aria-describedby')).toBe('audio-processing-unavailable');
-      }
-      expect(echo.checked).toBe(true);
-      expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(
-        true,
-      );
-      expect((await backend.call('getSettings')).audio).toEqual(saved);
-      expect(saved.preset).not.toBe(original.preset);
       expect(screen.queryByText('You have unsaved changes.')).toBeNull();
+      expect((await backend.call('getSettings')).audio).toEqual(saved);
+    });
+
+    it('lets you switch the no-audio warning off', async () => {
+      renderScreen(backend, <SettingsScreen />);
+      const warning = await screen.findByRole('checkbox', { name: /No audio detected warning/ });
+      fireEvent.click(warning);
+      expect(await saveBar()).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await vi.waitFor(() => expect(screen.queryByText('You have unsaved changes.')).toBeNull());
+      expect((await backend.call('getSettings')).audio.noAudioWarning).toBe(false);
     });
 
     it.each(['win32', 'darwin'])(
-      'lets you switch automatic gain control on %s and saves it as Custom',
+      'lets you switch automatic gain control on %s',
       async (platform) => {
         document.documentElement.dataset['platform'] = platform;
         try {
@@ -654,39 +619,12 @@ describe('screens', () => {
           );
           const updated = (await backend.call('getSettings')).audio;
           expect(updated.automaticGainControl).toBe(!original.automaticGainControl);
-          expect(updated.preset).toBe('custom');
           expect(updated.echoCancellation).toBe(original.echoCancellation);
         } finally {
           delete document.documentElement.dataset['platform'];
         }
       },
     );
-
-    it('preserves experimental macOS AEC opt-out controls without enabling normal DSP', async () => {
-      const original = (await backend.call('getSettings')).audio;
-      renderScreen(backend, <SettingsScreen />);
-      const echo = (await screen.findByRole('checkbox', {
-        name: /Echo cancellation/,
-      })) as HTMLInputElement;
-      const bypass = screen.getByRole('checkbox', {
-        name: /Bypass system audio/,
-      }) as HTMLInputElement;
-      expect(echo.disabled).toBe(false);
-      expect(bypass.disabled).toBe(false);
-      fireEvent.click(echo);
-      fireEvent.click(bypass);
-      expect(await saveBar()).toBeTruthy();
-      expect((screen.getByRole('radio', { name: /^Custom/ }) as HTMLInputElement).checked).toBe(
-        true,
-      );
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await vi.waitFor(() => expect(screen.queryByText('You have unsaved changes.')).toBeNull());
-      const updated = (await backend.call('getSettings')).audio;
-      expect(updated.echoCancellation).toBe(!original.echoCancellation);
-      expect(updated.bypassSystemInputProcessing).toBe(!original.bypassSystemInputProcessing);
-      expect(updated.preset).toBe('custom');
-      expect(updated.automaticGainControl).toBe(original.automaticGainControl);
-    });
 
     it('keeps working microphone and meeting-source selectors editable', async () => {
       renderScreen(backend, <SettingsScreen />);
@@ -705,7 +643,6 @@ describe('screens', () => {
       await vi.waitFor(() => expect(screen.queryByText('You have unsaved changes.')).toBeNull());
       const updated = (await backend.call('getSettings')).audio;
       expect(updated.meetingAppId).toBe(alternate!.value);
-      expect(updated.preset).toBe(original.preset);
     });
 
     it('saves a draft and clears the unsaved state', async () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const evidenceDir = '/private/tmp/scrb-settings-audio-20261116';
 
-test('places Test mic above Input Profile and preserves downstream audio order', async () => {
+test('keeps Test mic, the switches and the source pickers in order, with no input profiles', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'scrb-settings-audio-'));
   writeFileSync(
     join(userData, 'library-location.json'),
@@ -37,35 +37,25 @@ test('places Test mic above Input Profile and preserves downstream audio order',
     await expect(page.getByRole('heading', { level: 1, name: 'Live' })).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
 
-    const profile = page.getByRole('group', { name: /^Input Profile/ });
-    await expect(profile).toBeVisible();
-    await expect(profile.getByRole('radio', { name: /^Voice Isolation/ })).toBeVisible();
-    await expect(profile.getByRole('radio', { name: /^Studio/ })).toBeVisible();
-    await expect(profile.getByRole('radio', { name: /^Custom/ })).toBeVisible();
-    await expect(profile.getByRole('button', { name: 'About presets' })).toBeVisible();
+    const audio = page.getByRole('region', { name: 'Audio' });
+    await expect(audio.getByRole('checkbox', { name: /Echo cancellation/ })).toBeDisabled();
+    await expect(audio.getByRole('radio')).toHaveCount(0);
 
     const boxes = await page.evaluate(() => {
       const named = (name: string) => {
         const all = [...document.querySelectorAll<HTMLElement>('label,fieldset,button')];
         return all.find((element) => element.innerText.includes(name))?.getBoundingClientRect();
       };
-      // Theme is the first group on the screen, so pick the Input Profile fieldset by its legend.
-      const profile = [...document.querySelectorAll('fieldset')]
-        .find((fieldset) =>
-          fieldset.querySelector('legend')?.textContent?.startsWith('Input Profile'),
-        )
-        ?.getBoundingClientRect();
-      const presetControlNames = [
+      const switchNames = [
         'Echo cancellation',
         'Automatic gain control',
         'Bypass system audio input processing',
+        'No audio detected warning',
+        'Audio device suggestions',
       ];
-      const otherNames = ['No audio detected warning', 'Audio device suggestions'];
       const rects = (names: string[]) => names.map((name) => named(name)).filter(Boolean);
       return {
-        profile,
-        presetControls: rects(presetControlNames),
-        otherControls: rects(otherNames),
+        switches: rects(switchNames),
         mic: named('Microphone'),
         meeting: named('Meeting app'),
         testMic: named('Test mic'),
@@ -73,18 +63,10 @@ test('places Test mic above Input Profile and preserves downstream audio order',
         horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
       };
     });
-    expect(boxes.profile).not.toBeNull();
-    expect(boxes.presetControls).toHaveLength(3);
-    expect(boxes.otherControls).toHaveLength(2);
-    expect(Math.min(...boxes.presetControls.map((box) => box!.top))).toBeGreaterThan(
-      boxes.profile!.bottom,
-    );
-    expect(Math.min(...boxes.otherControls.map((box) => box!.top))).toBeGreaterThan(
-      Math.max(...boxes.presetControls.map((box) => box!.bottom)),
-    );
-    const otherBottom = Math.max(...boxes.otherControls.map((box) => box!.bottom));
-    expect(Math.min(boxes.mic!.top, boxes.meeting!.top)).toBeGreaterThan(otherBottom);
-    expect(boxes.testMic!.bottom).toBeLessThan(boxes.profile!.top + 1);
+    expect(boxes.switches).toHaveLength(5);
+    expect(boxes.testMic!.bottom).toBeLessThan(boxes.switches[0]!.top + 1);
+    const lastSwitch = Math.max(...boxes.switches.map((box) => box!.bottom));
+    expect(Math.min(boxes.mic!.top, boxes.meeting!.top)).toBeGreaterThan(lastSwitch);
     expect(boxes.horizontalOverflow).toBe(false);
     await page.screenshot({
       path: join(evidenceDir, 'settings-audio-normal-1280x720.png'),
@@ -96,7 +78,7 @@ test('places Test mic above Input Profile and preserves downstream audio order',
       window.webContents.setZoomFactor(1.25);
     });
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(1280);
-    await expect(profile).toBeVisible();
+    await expect(audio).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
     );
