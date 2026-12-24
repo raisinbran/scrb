@@ -462,7 +462,11 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
       const infoStyle = await info.evaluate((element) => {
         const style = getComputedStyle(element);
         const rect = element.getBoundingClientRect();
-        const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+        // Whole pixels, as the browser paints and hit-tests them.
+        const corner = document.elementFromPoint(
+          Math.round(rect.left) + 0.5,
+          Math.round(rect.top) + 0.5,
+        );
         return {
           width: rect.width,
           height: rect.height,
@@ -585,7 +589,11 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
     const textStyleShape = await textStyles.evaluate((element) => {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
-      const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+      // The button can sit at a fraction of a pixel; the browser paints and hit-tests it on whole ones.
+      const corner = document.elementFromPoint(
+        Math.round(rect.left) + 0.5,
+        Math.round(rect.top) + 0.5,
+      );
       return {
         width: rect.width,
         height: rect.height,
