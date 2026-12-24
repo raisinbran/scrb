@@ -91,6 +91,29 @@ describe('library storage move helpers', () => {
     expect(await readdir(destination)).not.toContain('.scribe-storage-move-owner.json');
   });
 
+  it('takes pasted meeting notes along', async () => {
+    const { source, destination, library } = await fixture();
+    const { id } = await library.createMeeting({
+      title: 'Invented notes',
+      source: 'recorded',
+      status: 'ready',
+      durationMs: 1,
+    });
+    await library.updateChatNotes(id, () => ({
+      layout: { format: 'minutes', agenda: '1. Invented item' },
+      notes: null,
+    }));
+    const { chatNotes } = library.meetingPaths(id);
+    const copy = await copyLibraryToStaging({
+      sourceRoot: source,
+      destinationRoot: destination,
+      backupIndex: (file) => library.backupIndexTo(file),
+    });
+    expect((await stat(path.join(copy.stagingRoot, path.relative(source, chatNotes)))).size).toBe(
+      (await stat(chatNotes)).size,
+    );
+  });
+
   it('refuses a destination nested inside or containing the current library', async () => {
     const { source } = await fixture();
     await expect(

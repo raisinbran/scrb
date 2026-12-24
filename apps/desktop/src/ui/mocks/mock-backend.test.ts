@@ -580,6 +580,51 @@ describe('MockBackend', () => {
     });
   });
 
+  it('takes notes from an AI chat, refuses bad ones, and removes and deletes them', async () => {
+    const meetingId = LONG_MEETING_ID;
+    expect(await backend.call('getNotesPrompt', { meetingId })).toMatchObject({
+      layout: null,
+      parts: [],
+    });
+    const layout = { format: 'minutes', agenda: '1. Launch' } as const;
+    const { revision, parts } = await backend.call('setNotesLayout', { meetingId, layout });
+    expect(parts).toHaveLength(1);
+    expect(await backend.call('saveNotesFile', { meetingId, revision, part: 1 })).toEqual({
+      ok: true,
+      fileName: 'transcript-for-AI-chat.txt',
+    });
+    expect(await backend.call('addChatNotes', { meetingId, revision, replies: ['Sure!'] })).toEqual(
+      { ok: false, reason: 'unreadable', part: 1 },
+    );
+    expect(await backend.call('getChatNotes', { meetingId })).toBeNull();
+
+    const reply =
+      '```\n1. Launch [A1]\n   • Timing\n      o The launch month is open. [L1-L2]\n```';
+    const added = await backend.call('addChatNotes', { meetingId, revision, replies: [reply] });
+    expect(added).toMatchObject({
+      ok: true,
+      notes: {
+        outdated: false,
+        skipped: 0,
+        format: 'minutes',
+        lines: [
+          { kind: 'agenda', level: 0, text: 'Launch', sourceMs: null },
+          { kind: 'topic', level: 1, text: 'Timing', sourceMs: null },
+          { kind: 'note', level: 2, text: 'The launch month is open.' },
+        ],
+      },
+    });
+    const left = await backend.call('removeChatNote', { meetingId, noteId: 'line-2' });
+    expect(left.lines.map(({ level }) => level)).toEqual([0, 1]);
+    const details = { ...left.details, location: 'Room 2' };
+    expect(await backend.call('updateNotesDetails', { meetingId, details })).toMatchObject({
+      details: { location: 'Room 2' },
+    });
+    await backend.call('deleteChatNotes', { meetingId });
+    expect(await backend.call('getChatNotes', { meetingId })).toBeNull();
+    expect(await backend.call('getNotesPrompt', { meetingId })).toMatchObject({ layout });
+  });
+
   it('reports playback moving, keeps the position on pause and then stays still', async () => {
     const positions: number[] = [];
     backend.on('playbackPosition', ({ positionMs }) => positions.push(positionMs));

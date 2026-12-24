@@ -99,19 +99,54 @@ async function sweepStale(folder: string): Promise<void> {
   }
 }
 
-export interface ExportDeps {
+export interface SaveDialogDeps {
   library: Library;
+  /** Opens the system save dialog; null when the user cancels. Rejects when there is no window. */
+  chooseSavePath(options: { defaultPath: string; format: ExportFormat }): Promise<string | null>;
+  /** The file in the user data folder that remembers the last export folder. */
+  locationFile: string;
+}
+
+export interface ExportDeps extends SaveDialogDeps {
   emit: Emit;
   print: PrintJobRunner;
   renderDocx: DocxRenderer;
-  /** Opens the system save dialog; null when the user cancels. Rejects when there is no window. */
-  chooseSavePath(options: { defaultPath: string; format: ExportFormat }): Promise<string | null>;
   /** Shows a file in the system file manager. */
   revealPath(file: string): void;
-  /** The file in the user data folder that remembers the last export folder. */
-  locationFile: string;
   /** The Settings switches; an export request can override each one. */
   hideWords?: () => DisfluencyOptions;
+}
+
+/** Asks where to save, renders and writes the file, and remembers the folder. Null when the user cancels. */
+export async function saveWithDialog(
+  { library, chooseSavePath, locationFile }: SaveDialogDeps,
+  meeting: Pick<MeetingMeta, 'id' | 'title' | 'date'>,
+  format: ExportFormat,
+  exportId: string,
+  /** Gets the meeting's own exports folder, for files it needs on the way. */
+  render: (folder: string) => Promise<Uint8Array>,
+  suffix = '',
+): Promise<string | null> {
+  const folder = library.meetingPaths(meeting.id).exports;
+  await mkdir(folder, { recursive: true });
+  const [root, actual] = await Promise.all([realpath(library.paths.root), realpath(folder)]);
+  if (!actual.startsWith(root + path.sep)) throw new Error('exports folder outside library');
+  await sweepStale(actual);
+  const startDir = (await readExportFolder(locationFile)) ?? actual;
+  const stem = exportFileStem(meeting.title, meeting.date);
+  // Dialog first, render second, so a cancel wastes no work.
+  const chosen = await chooseSavePath({
+    defaultPath: path.join(startDir, `${stem}${suffix}.${format}`),
+    format,
+  });
+  if (chosen === null) return null;
+  const target = chosenTarget(chosen, format);
+  if ((await lstat(target).catch(() => null))?.isDirectory()) {
+    throw new ExportRefused("Couldn't save there.");
+  }
+  await writeReplacing(target, await render(actual), exportId);
+  await saveExportFolder(locationFile, path.dirname(target));
+  return target;
 }
 
 /** Real transcript export: DOCX from a worker thread, PDF through the hidden print window, WebVTT as text. */
@@ -180,50 +215,33 @@ export function createExportHandlers(deps: ExportDeps): CallHandlers & { isBusy(
     data: ExportMeeting,
     request: ContractExportRequest,
   ): Promise<string> => {
-    const folder = library.meetingPaths(meeting.id).exports;
-    await mkdir(folder, { recursive: true });
-    const [root, actual] = await Promise.all([realpath(library.paths.root), realpath(folder)]);
-    if (!actual.startsWith(root + path.sep)) throw new Error('exports folder outside library');
-    await sweepStale(actual);
-    const startDir = (await readExportFolder(deps.locationFile)) ?? actual;
-    const stem = exportFileStem(meeting.title, meeting.date);
-    // Dialog first, render second, so a cancel wastes no work.
-    const chosen = await deps.chooseSavePath({
-      defaultPath: path.join(startDir, `${stem}.${request.format}`),
-      format: request.format,
-    });
-    if (chosen === null) throw new SaveCancelled();
-    const target = chosenTarget(chosen, request.format);
-    if ((await lstat(target).catch(() => null))?.isDirectory()) {
-      throw new ExportRefused("Couldn't save there.");
-    }
     const options = {
       scope: request.content,
       transcript: request.transcript,
       summary: request.summary,
     };
-    let bytes: Uint8Array;
-    if (request.format === 'docx') {
-      bytes = await deps.renderDocx({ meeting: data, request: options, pageSize: 'Letter' });
-    } else if (request.format === 'vtt') {
-      bytes = new TextEncoder().encode(
-        renderVtt(data, { speakerNames: request.transcript.speakerNames }),
-      );
-    } else {
-      try {
-        bytes = await renderPdf(
-          buildExportDocument(data, options),
-          (html, printOptions) =>
-            deps.print({ html, options: printOptions, folder: actual, exportId }),
-          { pageSize: 'Letter' },
+    const render = async (folder: string): Promise<Uint8Array> => {
+      if (request.format === 'docx') {
+        return deps.renderDocx({ meeting: data, request: options, pageSize: 'Letter' });
+      } else if (request.format === 'vtt') {
+        return new TextEncoder().encode(
+          renderVtt(data, { speakerNames: request.transcript.speakerNames }),
         );
-      } catch (error) {
-        library.logger.log('error', 'export-pdf-failed', errorFields(error));
-        throw new PdfFailure();
+      } else {
+        try {
+          return await renderPdf(
+            buildExportDocument(data, options),
+            (html, printOptions) => deps.print({ html, options: printOptions, folder, exportId }),
+            { pageSize: 'Letter' },
+          );
+        } catch (error) {
+          library.logger.log('error', 'export-pdf-failed', errorFields(error));
+          throw new PdfFailure();
+        }
       }
-    }
-    await writeReplacing(target, bytes, exportId);
-    await saveExportFolder(deps.locationFile, path.dirname(target));
+    };
+    const target = await saveWithDialog(deps, meeting, request.format, exportId, render);
+    if (target === null) throw new SaveCancelled();
     remember(exportId, target);
     return path.basename(target);
   };

@@ -1,0 +1,31 @@
+{
+  "name": "@scrb/documents",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reads the text of Word, PDF, email, web page and text files, with numbering and indentation.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./extensions": "./src/extensions.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "fflate": "0.8.3",
+    "parse5": "8.1.1",
+    "pdfjs-dist": "5.6.205",
+    "postal-mime": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "docx": "9.16.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

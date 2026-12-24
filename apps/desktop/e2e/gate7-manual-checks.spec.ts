@@ -231,7 +231,7 @@ test.describe('Gate 7 former manual checks', () => {
       const del = page.getByRole('dialog', { name: 'Delete meeting' });
       await expect(del).toContainText('Harbour lantern budget review');
       await expect(del).toContainText(
-        'This permanently removes its audio, transcript, summary and exports from this computer.',
+        'This permanently removes its audio, transcript, summary, meeting notes and exports from this computer.',
       );
       await expect(del).toContainText('Also remove voice profiles and vocabulary learned only');
       await page.screenshot({ path: join(userData, 'delete-dialog.png') });
@@ -268,7 +268,7 @@ test.describe('Gate 7 former manual checks', () => {
       await scope.selectOption({ label: 'Whole meeting' });
       await expect(
         page.getByText(
-          'Meetings older than 90 days will be permanently deleted: the audio, the transcript, the summary and the exports.',
+          'Meetings older than 90 days will be permanently deleted: the audio, the transcript, the summary, the meeting notes and the exports.',
         ),
       ).toBeVisible();
       await page.screenshot({ path: join(userData, 'settings-auto-delete.png') });

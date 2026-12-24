@@ -315,6 +315,41 @@ describe('readNotesReplies', () => {
     ]);
   });
 
+  it('reads several labels on one note, and plays from the first', () => {
+    const { lines, skipped } = linesOf(
+      minutes,
+      '1. Sign-up page [A1]',
+      '  o PN: Ship without the video, and send the timeline on Friday. [L1-L2] [L3]',
+      '  o SO: Ship it now, with one missing line. [L2] [L9]',
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        text: 'PN: Ship without the video, and send the timeline on Friday.',
+        firstLine: 1,
+        lastLine: 2,
+        missing: [],
+      }),
+    );
+    expect(skipped).toBe(1);
+  });
+
+  it('keeps one heading when a reply repeats the last headings with other numbers', () => {
+    const { lines } = linesOf(
+      minutes,
+      '1. Sign-up page [A1]',
+      '  • Video [A2]',
+      '     o PN: Send the timeline on Friday. [L3]',
+      '5. Beta size [A3]',
+      '     o SO: Keep the beta at 25 users. [L4]',
+      '6. Beta size [A3]',
+      '7. Action Items [A4]',
+    );
+    expect(lines.filter(({ text }) => text === 'Beta size')).toHaveLength(1);
+    expect(lines).toContainEqual(
+      expect.objectContaining({ level: 1, text: 'SO: Keep the beta at 25 users.' }),
+    );
+  });
+
   it('merges the same point from two parts and names the part that failed', () => {
     const whole = buildNotesParts(meeting, topics)[0]!;
     const parts: NotesPart[] = [

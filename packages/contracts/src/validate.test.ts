@@ -341,4 +341,34 @@ describe('isValidRequest', () => {
     for (const rate of [0.25, 1, 2]) expect(request(rate)).toBe(true);
     for (const rate of [0.24, 2.01, Number.NaN, Infinity]) expect(request(rate)).toBe(false);
   });
+
+  it('checks the notes format, agenda and details', () => {
+    const layout = (value: unknown) =>
+      isValidRequest('setNotesLayout', { meetingId: 'one', layout: value });
+    expect(layout({ format: 'minutes', agenda: '1. Budget' })).toBe(true);
+    expect(layout({ format: 'poem', agenda: '' })).toBe(false);
+    expect(layout({ format: 'topics', agenda: 'x'.repeat(20_001) })).toBe(false);
+    const person = { name: 'Ana', initials: 'AN', representing: '', email: '', present: true };
+    const details = (attendees: unknown[]) =>
+      isValidRequest('updateNotesDetails', {
+        meetingId: 'one',
+        details: { location: '', facilitator: '', noteTaker: '', attendees },
+      });
+    expect(details([person])).toBe(true);
+    expect(details([{ ...person, present: 'yes' }])).toBe(false);
+  });
+
+  it('checks what a picked document is for', () => {
+    expect(isValidRequest('pickNotesDocument', { purpose: 'agenda' })).toBe(true);
+    expect(isValidRequest('pickNotesDocument', { purpose: 'notes' })).toBe(false);
+  });
+
+  it('caps the size and number of replies', () => {
+    const request = (replies: unknown) =>
+      isValidRequest('addChatNotes', { meetingId: 'one', revision: 3, replies });
+    expect(request(['{"claims":[]}', ''])).toBe(true);
+    expect(request(['x'.repeat(100_001)])).toBe(false);
+    expect(request(Array(101).fill(''))).toBe(false);
+    expect(request('text')).toBe(false);
+  });
 });

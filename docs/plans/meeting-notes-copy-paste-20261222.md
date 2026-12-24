@@ -2,6 +2,21 @@
 
 Status: draft for owner approval, independent review pending. Plan and mock-ups only; no app code. It narrows the manual copy-paste route in `agenda-notes-hybrid-plan-20261206.md` and `agenda-routes-plan-20261208.md`. Owner decision 2026-12-22: build the copy-paste route to the user's own ChatGPT, with the reply shown as an unchecked draft.
 
+## Changes approved on 2026-12-23
+
+These replace the parts of the plan below that they touch.
+
+- **Files instead of pasting (owner, 2026-12-23).** The user chooses the agenda and the AI's reply as files, since pasting raw text loses its formatting. Word, PDF, saved email, web page, Markdown and text files are read on this computer, in a separate worker with size and time limits. Pasting stays as a fallback. The finished notes can be saved as a Word file.
+- **ChatGPT is recommended, not required (owner, 2026-12-23).** The screen recommends ChatGPT Business and warns that personal accounts, of any AI, do not have its privacy protection by default.
+- **One file instead of copies.** Scribe saves one transcript file to attach, plus a short message to paste. The tests behind this are in #769.
+- **The notes format is picked, with no default.** The first time nothing is picked; after that the last pick is. The three formats:
+  - **Agenda minutes:** the user pastes the agenda sent before the meeting. The notes keep its items in its own words and put short points under each, in spoken order, starting with the speaker's initials. Action Items and Open Discussion come last. A header, an attendee table and a distribution line follow the owner's sample.
+  - **By topic:** ChatGPT picks the topics and marks decisions, actions and open points.
+  - **Decisions and actions:** the original three lists.
+- **The reply is an indented outline, not JSON.** Every note still cites transcript lines, and Scribe still checks that they exist and contain the note's names and numbers.
+- **Scribe does not guess the header.** Location, facilitator, note takers, organisations and emails say "Add" until the user types them. They stay when the notes are replaced.
+- **Copy notes** gives nested lists, so a word processor should keep the numbering and indentation. Not yet tried in Word.
+
 ## What the user does
 
 1. Opens a finished meeting, Summary tab, **Prepare for ChatGPT**.

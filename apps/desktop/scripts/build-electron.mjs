@@ -40,3 +40,15 @@ await build({
   target: 'node22',
   logLevel: 'warning',
 });
+
+// Documents the user picks are read in a worker thread, with their parsers bundled into it.
+await build({
+  entryPoints: { documentWorkerEntry: 'src/main/documentWorkerEntry.ts' },
+  outdir: 'dist-electron',
+  outExtension: { '.js': '.mjs' },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  logLevel: 'warning',
+});

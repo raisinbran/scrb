@@ -767,7 +767,7 @@ describe('screens', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
       const dialog = await screen.findByRole('dialog');
       expect(dialog.textContent).toContain(
-        'Meetings older than 90 days will be permanently deleted: the audio, the transcript, the summary and the exports.',
+        'Meetings older than 90 days will be permanently deleted: the audio, the transcript, the summary, the meeting notes and the exports.',
       );
       expect((await backend.call('getSettings')).autoDelete.period).toBe('never');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save and turn on' }));
@@ -789,7 +789,7 @@ describe('screens', () => {
       );
       fireEvent.change(scope, { target: { value: 'wholeMeeting' } });
       expect(screen.getByText(/older than 30 days/).textContent).toBe(
-        'Meetings older than 30 days will be permanently deleted: the audio, the transcript, the summary and the exports.',
+        'Meetings older than 30 days will be permanently deleted: the audio, the transcript, the summary, the meeting notes and the exports.',
       );
     });
 
