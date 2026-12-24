@@ -17,11 +17,11 @@ Outcomes: **GO**, **STOP**, or **INCONCLUSIVE** (section 7). One meeting never g
 
 | Machine   | CPU            | RAM                                                   | GPU memory      |
 | --------- | -------------- | ----------------------------------------------------- | --------------- |
-| BCHEN-W10 | Xeon W-11855M  | 64 GB                                                 | RTX A3000, 6 GB |
+| BCH-W10 | Xeon W-11855M  | 64 GB                                                 | RTX A3000, 6 GB |
 | Regiurn   | i7-14700K      | 32 GB                                                 | RTX 3080, 12 GB |
 | Mac       | M5 MacBook Air | unified memory (size recorded by the runner at start) | shared          |
 
-Owner decision: the **minimum spec is the weakest of the three machines**. Tier 1 = a model that runs acceptably there (about 7-8B parameters at 4-bit). Tier 2 = a larger model on Regiurn (about 14B at 4-bit) and, slower, on BCHEN-W10 with CPU offload. The app may later choose a stronger model on stronger hardware after a first-run benchmark. Each model must be approved by the owner before use; names and versions are chosen at the start of the campaign from what is installable then, and frozen (section 7).
+Owner decision: the **minimum spec is the weakest of the three machines**. Tier 1 = a model that runs acceptably there (about 7-8B parameters at 4-bit). Tier 2 = a larger model on Regiurn (about 14B at 4-bit) and, slower, on BCH-W10 with CPU offload. The app may later choose a stronger model on stronger hardware after a first-run benchmark. Each model must be approved by the owner before use; names and versions are chosen at the start of the campaign from what is installable then, and frozen (section 7).
 
 ## 3. Scoring (frozen before any private meeting is scored)
 

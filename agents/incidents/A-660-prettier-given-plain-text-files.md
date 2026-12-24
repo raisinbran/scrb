@@ -1,4 +1,4 @@
-### A-660 — 2026-11-16 — Codex / BCHEN-W10 — Prettier given plain text license files
+### A-660 — 2026-11-16 — Codex / BCH-W10 — Prettier given plain text license files
 
 - **Observed effect:** The focused Prettier check exited 2 because it could not infer a parser for six `.txt` license files; it also reported formatting changes in the supported TypeScript, JavaScript and Markdown files.
 - **Evidence:** `build/focused-checks-final.log` shows the parser errors and formatting warnings.

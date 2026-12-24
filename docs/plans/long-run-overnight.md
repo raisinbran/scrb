@@ -6,7 +6,7 @@
 
 ## 1. Before you start
 
-| Item   | Mac                                                                                         | Windows (BCHEN-W10, then Regiurn)                                     |
+| Item   | Mac                                                                                         | Windows (BCH-W10, then Regiurn)                                     |
 | ------ | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | App    | The Claude app's **Terminal panel** (not a plain shell: it has the audio permission, see 8) | PowerShell window, normal user                                        |
 | Folder | `/Users/brandonchen/Documents/GitHub/scrb` (repo root, on a branch that has this script)    | the repo root                                                         |
@@ -17,7 +17,7 @@
 
 Close other apps and leave the machine alone overnight: a busy Mac stalls capture and the report shows it as marked gaps (see section 10). Do not log out, close the lid, or start another recording app. Run one machine per night, one at a time (the two Windows PCs may run the same night, each on its own).
 
-Windows prerequisites (unverified here): `node` on PATH; `native\windows-capture\build\bin\scrb-capture.exe` built with `build.cmd`; `TonePlayer.exe` and `Mute.exe` present under `native\windows-capture\tools\`. The README notes Windows keeps per-app volume-mixer mute by path, so confirm in the smoke that the meeting track has sound. On BCHEN-W10 the random screen and speaker shutoff may show up as marked gaps; a failure there counts as a finding, not a script bug, so write down the time you notice it.
+Windows prerequisites (unverified here): `node` on PATH; `native\windows-capture\build\bin\scrb-capture.exe` built with `build.cmd`; `TonePlayer.exe` and `Mute.exe` present under `native\windows-capture\tools\`. The README notes Windows keeps per-app volume-mixer mute by path, so confirm in the smoke that the meeting track has sound. On BCH-W10 the random screen and speaker shutoff may show up as marked gaps; a failure there counts as a finding, not a script bug, so write down the time you notice it.
 
 ## 2. Disk space
 
@@ -84,7 +84,7 @@ Send back only: `REPORT.txt`, `logs/samples.csv`, `logs/run.json`, `run.log`, pl
 
 ## 7. Approval request (say this, filling the blanks, before the real run)
 
-> I approve one unattended Gate 8 long run of **8 hours** on **[Mac / BCHEN-W10 / Regiurn]**, recording an invented tone and the default mic through the real capture helper, using about **[DISK, about 0.3 + 0.5 temporary] GB** of disk in a folder outside git, starting about **[start time]** and finishing about **[start + 8 h]** (plus a few minutes to seal and report). I know it does not run transcription. No other test over 20 minutes is approved.
+> I approve one unattended Gate 8 long run of **8 hours** on **[Mac / BCH-W10 / Regiurn]**, recording an invented tone and the default mic through the real capture helper, using about **[DISK, about 0.3 + 0.5 temporary] GB** of disk in a folder outside git, starting about **[start time]** and finishing about **[start + 8 h]** (plus a few minutes to seal and report). I know it does not run transcription. No other test over 20 minutes is approved.
 
 ## 8. Mac permission prerequisite
 

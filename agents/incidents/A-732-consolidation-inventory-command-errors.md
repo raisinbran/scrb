@@ -1,4 +1,4 @@
-### A-732 — 2026-11-17 — Codex / BCHEN-W10 — consolidation inventory command errors
+### A-732 — 2026-11-17 — Codex / BCH-W10 — consolidation inventory command errors
 
 - **What failed:** Four PowerShell inventory wrappers failed before completing their intended checks: two malformed compound status expressions, one worktree registration comparison that mishandled slash direction, and one malformed final summary expression.
 - **Impact:** The first attempts yielded noisy or incomplete read-only diagnostics and avoidable retries. They made no filesystem, Git-reference, or application changes.

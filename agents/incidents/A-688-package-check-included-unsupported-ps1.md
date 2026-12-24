@@ -1,4 +1,4 @@
-### A-688 — 2026-11-16 — Codex / BCHEN-W10 — Prettier check included unsupported PowerShell file
+### A-688 — 2026-11-16 — Codex / BCH-W10 — Prettier check included unsupported PowerShell file
 
 - **Status / attribution:** Confirmed agent check-command error; the source files were not changed by the failed check.
 - **What failed:** A focused formatting check included `scripts/package-win.ps1`; Prettier exited with “No parser could be inferred” for that PowerShell file. It also identified formatting in the modified JavaScript files.

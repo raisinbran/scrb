@@ -1,4 +1,4 @@
-### A-757 — 2026-11-17 — Codex Desktop / BCHEN-W10 — pull-request review query used the wrong repository field
+### A-757 — 2026-11-17 — Codex Desktop / BCH-W10 — pull-request review query used the wrong repository field
 
 - **What failed:** The first GitHub review-list query was rejected because it used `repository_full_name` where that connector requires `repo_full_name`.
 - **Agent-controlled cause:** I relied on the tool description instead of its schema's required field name.

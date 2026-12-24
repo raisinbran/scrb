@@ -709,7 +709,7 @@ Confirmed agent errors: initial Git command used evidence-parent cwd; fetch requ
 
 ### A-269 — 2026-11-11 — Claude Code (planner) — Windows Wave 1 prompt referenced a plan file that exists only on the Mac
 
-- **Status / attribution:** Confirmed planner error. The BCHEN-W10 prompt told Codex to follow "the Wave 1 plan in this clone's evidence folder"; the plan (`wave1-plan.txt`) was only in the Mac `option-a-evidence-20261111` folder, and I did not check that W10 had it or paste its content.
+- **Status / attribution:** Confirmed planner error. The BCH-W10 prompt told Codex to follow "the Wave 1 plan in this clone's evidence folder"; the plan (`wave1-plan.txt`) was only in the Mac `option-a-evidence-20261111` folder, and I did not check that W10 had it or paste its content.
 - **Effect:** W10 Codex correctly stopped (tests 2-5 BLOCKED, nothing run, about 2 minutes, weekly usage about 1%). Same class as A-266 (fixture/method mismatch in the Mac re-measure brief) and the earlier slice-2 plan-path mistake.
 - **Evidence:** W10 Codex report 2026-11-11 6:45-6:47 PM PT; Mac `wave1-plan.txt`.
 - **Correction / prevention:** Plan pasted into a corrected prompt. Rule going forward: a prompt for another machine must be self-contained (inline any plan, criteria or fixture) or name a file verified to exist on that machine; check fixture and method agree before sending.
@@ -722,9 +722,9 @@ Confirmed agent errors: initial Git command used evidence-parent cwd; fetch requ
 - **Correction / prevention:** State "stop this item only; continue with the others" in multi-item prompts. Check that a proposed failure recipe can reach the stage the criterion names.
 - **Remaining risk:** Test 2 cannot be satisfied as written with a WAV; owner decision pending. Number A-270 may collide with a W10-clone entry of the same number; renumber when registers are merged.
 
-### A-271 — 2026-11-12 — Claude Code (planner) — asked whether Claude was installed on BCHEN-W10 when project history already answered it
+### A-271 — 2026-11-12 — Claude Code (planner) — asked whether Claude was installed on BCH-W10 when project history already answered it
 
-- **Status / attribution:** Confirmed planner error. `agents/agent_task_allocation.md` (rows dated 2026-11-08 and 2026-11-09) records many Claude Code / Windows desktop (Code tab) runs on BCHEN-W10 (PR 74 build, scripts, play-sources.ps1, analysis). I asked the owner to confirm an installation the repo already documents, and earlier implied Claude's Windows use was unknown.
+- **Status / attribution:** Confirmed planner error. `agents/agent_task_allocation.md` (rows dated 2026-11-08 and 2026-11-09) records many Claude Code / Windows desktop (Code tab) runs on BCH-W10 (PR 74 build, scripts, play-sources.ps1, analysis). I asked the owner to confirm an installation the repo already documents, and earlier implied Claude's Windows use was unknown.
 - **Effect:** One wasted owner round trip and a weaker recommendation. No data lost.
 - **Correction / prevention:** Check the allocation tracker and register before asking the owner what tooling exists on a machine; search project history first.
 - **Remaining risk:** Those runs were report/script/build work; the agent did not launch the app or drive the screen, so Claude computer-use on W10 remains unverified.
@@ -777,47 +777,47 @@ Effect: in the scratch specs the `tl()` helper appended the two characters backs
 
 ### A-282 — Wave 1 test manifest update error
 
-Formerly A-266 in the BCHEN-W10 clone's local register
+Formerly A-266 in the BCH-W10 clone's local register
 During the Test 1 evidence update, the agent assigned `completedAt` and `cleanup` to a deserialized JSON object before adding those properties; PowerShell raised `SetValueInvocationException`. The manifest outcome field was written, but those two fields were absent until corrected with `Add-Member`. Evidence: `C:\Users\bchen\Documents\ChatGPT\srcb\gate3-wave1-clone-20261111-evidence\test1-cancel-manifest.json` and `wave1-results.md`. Attribution: agent evidence-editing mistake. Correction: added the missing properties and verified serialization. Remaining risk: none identified; no test data or app files affected.
 
 ### A-283 — Continued after restricted process inspection
 
-Formerly A-267 in the BCHEN-W10 clone's local register
+Formerly A-267 in the BCH-W10 clone's local register
 A read-only `Get-CimInstance Win32_Process -Filter "ProcessId=40456"` returned `Access denied`; the agent continued with a UI restart attempt rather than stopping immediately under the Wave 1 sandbox-stop instruction. The restart then showed Windows Electron breakpoint `0x80000003`. Evidence: current tool output and Wave 1 results in the external evidence folder. Attribution: agent procedural error after a permission restriction. Correction: stopped Wave 1 without starting tests 2–5 and recorded the exact owner launch command. Remaining risk: clean restart remains unverified; owner must diagnose/run it manually before resuming.
 
 ### A-284 — Unqualified decoder-probe command unavailable
 
-Formerly A-268 in the BCHEN-W10 clone's local register
+Formerly A-268 in the BCH-W10 clone's local register
 The agent attempted `ffprobe` by unqualified command name while checking the unchanged AMI source; PowerShell reported command not recognized. This did not affect the source or any test; source SHA matched, and previously verified duration was carried forward. Evidence: current test-repeat tool output and external `test1-repeat-manifest.json`. Attribution: agent command/setup error. Correction: stopped relying on this unavailable command; no retry. Remaining risk: no new duration measurement in this repeat.
 
 ### A-285 — Repeat-manifest update used missing JSON properties
 
-Formerly A-269 in the BCHEN-W10 clone's local register
+Formerly A-269 in the BCH-W10 clone's local register
 The agent repeated the prior mistake of assigning new fields directly to a deserialized JSON object; PowerShell rejected `completedAt`, `launchError`, and `importAttempted`. The outcome field was written, but these fields were missing until corrected with `Add-Member`. Evidence: external `test1-repeat-manifest.json` and current tool output. Attribution: agent evidence-editing mistake. Correction: added all three properties and verified the manifest. No application/test state was affected; remaining risk none identified.
 
 ### A-286 — Native file-picker handoff delayed
 
-Formerly A-270 in the BCHEN-W10 clone's local register
+Formerly A-270 in the BCH-W10 clone's local register
 Effect: the owner-only native file-picker dependency was not clearly identified at the outset; after the picker opened, selection waited about 16 minutes and delayed the run. The agent did issue a picker handoff and interim updates, but only after opening it; the dependency should have been flagged before starting the workflow. Evidence: conversation/tool chronology for the 2026-11-11 repeat and the external `wave1-repeat-results.md`. Attribution: agent planning and handoff timing. Correction: document the step as owner-only up front and pause at the handoff; results now mark the owner relaunch audit pending. Remaining risk: Test 1 remains incomplete until owner confirms close/relaunch and library state.
 
 ### A-287 — Misleading usage statement
 
-Formerly A-271 in the BCHEN-W10 clone's local register
+Formerly A-271 in the BCH-W10 clone's local register
 Effect: the agent's “unchanged” usage display could imply the test used zero credits. Evidence: conversation and Codex usage snapshots around 1:04 and 1:24 PM PT both showed 30% five-hour and 34% weekly remaining. Attribution: agent overstatement of what rounded shared-account percentages establish. Correction: clarify that exact per-task cost is unknown; the results file now says the readings cannot establish task cost. Remaining risk: no per-task meter or attribution; account readings are shared and rounded.
 
 ### A-288 — Incident-register append targeted the wrong worktree
 
-Formerly A-273 in the BCHEN-W10 clone's local register
+Formerly A-273 in the BCH-W10 clone's local register
 Effect: while recording A-289 (formerly A-272), the append command omitted an explicit working directory and wrote to `C:\Users\bchen\Documents\GitHub\scrb\agents\agent_self_induced_failures.md` on `rosmont/windows-gate3-observer-validation-20261109` instead of this detached test clone. The existing register was already modified; no prior content was replaced, but one new uncommitted entry (the former local A-272, now A-289) was added to the wrong worktree. Evidence: `C:\Users\bchen\Documents\GitHub\scrb` status showed that branch and `M agents/agent_self_induced_failures.md`; the file tail contained the former A-272. Attribution: agent working-directory error. Correction: stopped writing to that worktree; this A-288 note (formerly A-273) is in the intended test clone. Remaining risk: the extra uncommitted former-A-272 entry remained in the GitHub worktree at the time; no rollback was attempted because the owner explicitly prohibited touching files on that branch and prohibited deleting evidence.
 
 ### A-289 — Wave 1 test 5 capture started before fixture playback was available
 
-Formerly A-272 in the BCHEN-W10 clone's local register
+Formerly A-272 in the BCH-W10 clone's local register
 Effect: after the owner-launched app accepted Start, the sandbox denied opening the public AMI WAV in its default player (`Start-Process ... meeting.wav ... Access is denied`). The native app capture remained active for 66.417 seconds with the built-in microphone selected and no confirmed AMI playback; two track folders were saved. No worker kill or test-5 acceptance check occurred. Evidence: external `gate3-wave1-clone-20261111-evidence\wave1-tests2-5-20261112\wave1-tests2-5-followup-results.md`, `owner-app-library\logs\scrb-2026-11-12.log`, and `owner-app-library\meetings\2026-11-12 Meeting\`. Attribution: agent sequencing error (capture began before confirming the fixture player could start), compounded by sandbox process-launch denial. Correction: stopped the recording, preserved the files, did not inspect their audio/transcript contents, and stopped Wave 1. Future attempt requires owner-side fixture playback before recording begins; exact Command Prompt command is in the results file. Remaining risk: the retained 66.417-second tracks may include ambient microphone audio; no cleanup or audio review was performed.
 
 ### A-290 — Correction — A-289 (formerly A-272) register entry moved with owner authorization
 
-Formerly A-273 correction in the BCHEN-W10 clone's local register
+Formerly A-273 correction in the BCH-W10 clone's local register
 The owner subsequently authorized moving the former local A-272 (now A-289) into this clone. I removed only that block from `C:\Users\bchen\Documents\GitHub\scrb\agents\agent_self_induced_failures.md` using its explicit path; that wrong worktree then had no diff for it, and its pre-existing content was preserved. It is recorded above in this clone as A-289. No commit was made.
 
 ### A-291 — 2026-11-12 — Claude Code (Opus 5.5) / Mac desktop — stale-PR claim in the project review
@@ -985,7 +985,7 @@ The owner subsequently authorized moving the former local A-272 (now A-289) into
 - **Status / attribution:** Confirmed agent error, self-reported; not an application defect.
 - **What failed:** The PR #122 Windows prompt told Codex to run `node native\windows-capture\scripts\crash_case.mjs` with no arguments. The script requires a work-directory argument and exited with a `TypeError` at line 18.
 - **Agent-controlled cause:** I wrote the command without reading the script's argument handling.
-- **Impact:** One failed run and one rerun on BCHEN-W10 (about a minute); no results affected.
+- **Impact:** One failed run and one rerun on BCH-W10 (about a minute); no results affected.
 - **Correction / remaining risk:** Codex reran with a fresh temporary directory and the case passed. Rule: read a script's argument handling before putting its command in a prompt. Low.
 
 ### A-313 — 2026-11-12 — Claude Code (Opus 5.5) / Mac desktop — told the owner to merge PR #112 after it had already merged

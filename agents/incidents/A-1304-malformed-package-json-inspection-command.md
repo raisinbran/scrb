@@ -1,6 +1,6 @@
-### A-1304 — 2026-11-16 — Codex / BCHEN-W10 — malformed package metadata inspection command
+### A-1304 — 2026-11-16 — Codex / BCH-W10 — malformed package metadata inspection command
 
-- **Agent:** Codex (BCHEN-W10)
+- **Agent:** Codex (BCH-W10)
 - **What failed:** A follow-up PowerShell expression placed -Raw inside the Join-Path call, so ConvertFrom-Json received a path string and returned a parse error.
 - **Impact:** No repository command ran and no files changed in that attempt.
 - **Agent-controlled cause:** Incorrect PowerShell expression grouping.

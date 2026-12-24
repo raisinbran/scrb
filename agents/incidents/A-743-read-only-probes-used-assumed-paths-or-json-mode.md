@@ -1,4 +1,4 @@
-### A-743 — 2026-11-17 — Codex / BCHEN-W10 — read-only probes used assumed paths and JSON mode
+### A-743 — 2026-11-17 — Codex / BCH-W10 — read-only probes used assumed paths and JSON mode
 
 - **What failed:** Several read-only probes referenced non-existent source paths, and the first `ConvertFrom-Json` package-lock inspection did not account for an empty-name property that PowerShell requires `-AsHashtable` to parse.
 - **Impact:** The probes returned path/parse errors before answering their intended checks; no files or Git state changed.

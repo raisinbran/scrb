@@ -1,4 +1,4 @@
-### A-639 — 2026-11-16 — Codex / BCHEN-W10 — malformed MSVC object-output argument
+### A-639 — 2026-11-16 — Codex / BCH-W10 — malformed MSVC object-output argument
 
 - **Effect:** The first local `scrb-sherpa.exe` build attempt failed; no executable was produced and no source was changed.
 - **Evidence:** The command output reported `fatal error C1083` and showed the `/Fo` object path absorbing the following `/Fe` option.

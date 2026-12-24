@@ -1,4 +1,4 @@
-### A-756 — 2026-11-17 — Codex Desktop / BCHEN-W10 — usage-log restage omitted escalation
+### A-756 — 2026-11-17 — Codex Desktop / BCH-W10 — usage-log restage omitted escalation
 
 - **What failed:** A plain `git add` for the updated task usage row was denied while writing `.git/index.lock`.
 - **Agent-controlled cause:** I retried a Git index write in the sandbox instead of using the already-approved elevated repository operation.

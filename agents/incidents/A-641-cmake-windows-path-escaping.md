@@ -1,4 +1,4 @@
-### A-641 — 2026-11-16 — Codex / BCHEN-W10 — Windows paths escaped in temporary CMake project
+### A-641 — 2026-11-16 — Codex / BCH-W10 — Windows paths escaped in temporary CMake project
 
 - **Effect:** The first minimal CMake configure for `scrb-sherpa.exe` failed before compiling; no executable was produced and tracked source remained unchanged.
 - **Evidence:** CMake reported a missing source and leading/trailing whitespace in the link item after interpreting backslashes in quoted Windows paths.

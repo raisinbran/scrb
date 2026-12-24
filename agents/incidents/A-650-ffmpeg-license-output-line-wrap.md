@@ -1,4 +1,4 @@
-### A-650 — 2026-11-16 — Codex / BCHEN-W10 — FFmpeg license probe rejected wrapped valid text
+### A-650 — 2026-11-16 — Codex / BCH-W10 — FFmpeg license probe rejected wrapped valid text
 
 - **Effect:** The staged smoke reported the FFmpeg license check as failed after both staged executables and the FFmpeg build configuration had passed.
 - **Evidence:** `ffmpeg.exe -L` returned exit code 0 and the LGPL text; line wrapping split `GNU Lesser General Public` and `License` across adjacent lines.

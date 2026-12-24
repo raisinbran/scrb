@@ -1,6 +1,6 @@
-### A-1302 — 2026-11-16 — Codex / BCHEN-W10 — delayed stop after user microphone phrase
+### A-1302 — 2026-11-16 — Codex / BCH-W10 — delayed stop after user microphone phrase
 
-- **Agent:** Codex (BCHEN-W10)
+- **Agent:** Codex (BCH-W10)
 - **What failed:** After the user supplied the authorized invented microphone phrase and replied “done,” I attempted to stop Scribe with an invalid computer-control argument shape. That call failed without clicking Stop; the recording continued until I reselected the Scribe window and used the supported click operation.
 - **Impact:** The retained pilot is approximately six minutes. The Scribe accessibility view exposed additional microphone transcription after the requested phrase. I did not copy it to logs or use it for diagnosis; the audio remains private in the isolated test library. Final transcription was still processing when I stopped verification.
 - **Agent-controlled cause:** I relied on a stale computer-control API assumption and did not end the microphone capture immediately after the user's “done” response.

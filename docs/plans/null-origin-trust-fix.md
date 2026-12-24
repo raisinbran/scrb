@@ -79,7 +79,7 @@ Run after the PR's automated checks pass and the installed app is built from the
 2. Click **Show mini window** / start a short test recording of an invented clip (under 20 minutes), confirm the small window shows status, stop it, then reopen the small window once. **Expect:** works every time.
 3. Quit and reopen. **Expect:** same as step 1.
 4. Agent-run on the same installed build (owner starts it, no recordings needed): `SCRB_PACKAGED_APP=<path to the installed Scribe executable>` then `npm run test:smoke -- packaged.spec.ts`. Mac path: `…/Scribe.app/Contents/MacOS/Scribe`. Windows path: `…\win-unpacked\Scribe.exe` (or the installed `Scribe.exe`). **Expect:** the test passes, including the new "a `file:` navigation does not change the address" check.
-5. Record the Mac and Windows results (OS version, pass/fail) in the PR; Windows is Regiurn or BCHEN-W10, named. Do not rerun a failure automatically; report it.
+5. Record the Mac and Windows results (OS version, pass/fail) in the PR; Windows is Regiurn or BCH-W10, named. Do not rerun a failure automatically; report it.
 
 ## 7. Process
 

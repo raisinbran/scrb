@@ -1,4 +1,4 @@
-### A-754 — 2026-11-17 — Codex Desktop / BCHEN-W10 — first focused Electron smoke build was sandbox-blocked
+### A-754 — 2026-11-17 — Codex Desktop / BCH-W10 — first focused Electron smoke build was sandbox-blocked
 
 - **What failed:** The first focused startup smoke command reached the renderer build, then esbuild was denied access to a parent directory and could not resolve the Electron entry points; Playwright did not launch.
 - **Agent-controlled cause:** I started the build inside the managed sandbox instead of requesting the required elevated execution for the repository's parent traversal.

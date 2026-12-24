@@ -1,4 +1,4 @@
-### A-649 — 2026-11-16 — Codex / BCHEN-W10 — sherpa smoke assumed the wrong usage exit code
+### A-649 — 2026-11-16 — Codex / BCH-W10 — sherpa smoke assumed the wrong usage exit code
 
 - **Effect:** A staged smoke stopped at `scrb-sherpa.exe` even though the executable loaded its DLLs and printed its expected usage text.
 - **Evidence:** The new build returned exit code 2 for the no-argument usage check; the probe expected 1.

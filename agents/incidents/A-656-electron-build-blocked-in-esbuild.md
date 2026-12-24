@@ -1,4 +1,4 @@
-### A-656 — 2026-11-16 — Codex / BCHEN-W10 — Packaged build blocked while esbuild resolves Electron entrypoints
+### A-656 — 2026-11-16 — Codex / BCH-W10 — Packaged build blocked while esbuild resolves Electron entrypoints
 
 - **Observed effect:** `scripts/package-win.cmd` reached `npm run build`; Vite completed, but `scripts/build-electron.mjs` failed to resolve the existing main and preload entrypoints. esbuild reported `Cannot read directory "../../../../../../../..": Access is denied`.
 - **Evidence:** `apps/desktop/build/package-win-slice2.log`; the `esbuild.exe` platform binary exists and reports version 0.28.2, and PowerShell confirms both source entry files exist. A focused one-entry diagnostic with an absolute path produced the same access-denied error.

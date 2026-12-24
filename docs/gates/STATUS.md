@@ -3,6 +3,8 @@
 **Who updates this page:** whoever changes any other file under `docs/gates/` must update this page in the same PR (`npm run check` and CI enforce that the page changes; they cannot tell whether the change is accurate, so a reviewer still checks it). The owner can trust only the "last verified" date on each row.
 **Last full check:** 2026-11-28 (Gate 4 and Gate 7 rows 2026-11-30, Gate 4 updated again after the undo, banner and import measurements, and on 2026-12-17 for the owner's Undo placement decision), against `main` 96a91f7e and `gh pr list --state all`; Gate 5 and Gate 6 rows updated 2026-12-19 from the fresh-set notes and the Gate 5 re-score; Gate 8 row updated 2026-12-20 for the input-control removal in PR #753, 2026-12-21 for the gain control confirmation in PR #756, 2026-12-22 for the passing 72-minute Mac repeat and the removal of the input profiles from V1, and 2026-12-23 for the failed 8-hour Mac run, its passing repeat and the passing 8-hour Windows run. Gate 4 and Gate 5 rows updated 2026-12-22 for the owner decisions of 2026-12-18 and 2026-12-22.
 
+Repository references to the Windows device are normalized to `BCH-W10`, including historical records.
+
 Words used: **CLOSED** = the owner approved it. **PASS-with-evidence** = tests passed but the owner has not approved it. **OPEN** = tests failed, were not run, or only partly run. **UNKNOWN** = nothing in the repo proves either way.
 
 ## The nine gates

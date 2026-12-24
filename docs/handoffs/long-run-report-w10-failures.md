@@ -1,4 +1,4 @@
-# long-run-report test failures on BCHEN-W10: diagnosis (2026-11-15)
+# long-run-report test failures on BCH-W10: diagnosis (2026-11-15)
 
 **Status:** cause not confirmed. No clear portability bug in the test or script, so no code change. The confirm commands below settle it. Windows Gate 8 depends on `overnight.mjs --report`, so run them before the overnight test.
 
@@ -18,7 +18,7 @@
 
 ## Commands to confirm
 
-PASTE INTO: a Codex or Claude Code session, or Windows PowerShell (not admin), on PC BCHEN-W10, folder = the scrb repo clone on W10. Admin: no. Do not run the long-run scripts themselves.
+PASTE INTO: a Codex or Claude Code session, or Windows PowerShell (not admin), on PC BCH-W10, folder = the scrb repo clone on W10. Admin: no. Do not run the long-run scripts themselves.
 
 1. `node -v`
 2. `(Get-Command node -All).Source`

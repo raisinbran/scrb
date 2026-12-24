@@ -1,4 +1,4 @@
-### A-547 — 2026-11-16 — Codex / BCHEN-W10 — redundant draft conversion call rejected
+### A-547 — 2026-11-16 — Codex / BCH-W10 — redundant draft conversion call rejected
 
 - **Status / attribution:** Confirmed tool-use error; no application defect.
 - **What failed:** After a PR body update had already left #324 in draft state, I redundantly called the convert-to-draft action. The connector rejected the no-op call with a TypeError.

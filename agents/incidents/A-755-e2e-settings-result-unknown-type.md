@@ -1,4 +1,4 @@
-### A-755 — 2026-11-17 — Codex Desktop / BCHEN-W10 — startup test did not narrow the settings result type
+### A-755 — 2026-11-17 — Codex Desktop / BCH-W10 — startup test did not narrow the settings result type
 
 - **What failed:** The first `npm run check` stopped at desktop typecheck because the startup E2E test read `value.location` from an invocation result typed as `unknown`.
 - **Agent-controlled cause:** I relied on the preceding runtime assertion to narrow a TypeScript type it cannot narrow.

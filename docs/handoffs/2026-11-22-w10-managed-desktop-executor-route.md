@@ -1,4 +1,4 @@
-# BCHEN-W10 managed-desktop execution route — November 22, 2026
+# BCH-W10 managed-desktop execution route — November 22, 2026
 
 **Scope:** determine a policy-compliant future user-visible test route only. No Scribe install or launch, recording, media acquisition, account/security change, workflow dispatch, or M1 acceptance run occurred. Existing evidence and PRs #426/#429 remain unchanged.
 
@@ -7,7 +7,7 @@
 | Route/check | Status | Evidence and limit |
 | --- | --- | --- |
 | Existing `bchen` desktop, owner-assisted GUI | **AVAILABLE, provisionally** | The active console is session 2 for `bchen`; the desktop automation surface can see its existing app windows. The user presumes workplace policy permits a future non-elevated test profile and library in that desktop, excluding creation of a new Windows standard account. No Scribe process was launched, so app allowlisting and execution were not tested. |
-| Codex command executor in `bchen` session | **BLOCKED** | The current executor reports `BCHEN-W10\CodexSandboxOffline`, interactive, session ID 2. It is a separate identity from `bchen`; sharing a session ID and desktop visibility do not grant its token or profile. No impersonation, `runas`, sandbox escape, or privilege change was attempted. |
+| Codex command executor in `bchen` session | **BLOCKED** | The current executor reports `BCH-W10\CodexSandboxOffline`, interactive, session ID 2. It is a separate identity from `bchen`; sharing a session ID and desktop visibility do not grant its token or profile. No impersonation, `runas`, sandbox escape, or privilege change was attempted. |
 | Microphone / meeting-audio access | **UNKNOWN** | A read-only audio-endpoint metadata query returned “Access to a CIM resource was not available to the client.” The inspected machine AppPrivacy policy path had no microphone/audio values. Neither observation establishes owner-profile permission, actual device visibility, or workplace approval. No capture was attempted. |
 | New local standard account | **NOT PERMITTED by the current instruction** | The owner says not to create one and presumes existing-desktop testing is allowed. This does not satisfy a distinct acceptance requirement that specifically requires installation smoke under a standard-account token. |
 

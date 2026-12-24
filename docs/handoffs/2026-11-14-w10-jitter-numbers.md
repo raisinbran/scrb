@@ -1,4 +1,4 @@
-# BCHEN-W10 Gate 8 run: chunk boundary numbers (2026-11-14)
+# BCH-W10 Gate 8 run: chunk boundary numbers (2026-11-14)
 
 Numbers only, from the chunk logs (`logs/microphone.chunks.log`, `logs/meeting.chunks.log`) of the rescore copy `20261114-014000-rescore-copy` of the 8-hour recorder-only run (planned 28800 s, started 2026-11-14 01:40 PST). Read-only; no audio opened. Not independently reviewed.
 

@@ -23,11 +23,11 @@ Everything the Mac gets from `scripts/dev-assets.sh build` or a Swift build has 
 
 Not blockers but expect them:
 
-- **Windows version.** Regiurn is Windows 11 Home (build 26300, owner report); BCHEN-W10 is Windows 10. Record `winver` rather than assuming. Dev M1 does not require Windows 11. Per-app (process-tree) loopback needs a recent Windows 10 build (the exact minimum is unverified); `winver` is step 0. The first test uses **Whole computer audio**, which does not need it.
+- **Windows version.** Regiurn is Windows 11 Home (build 26300, owner report); BCH-W10 is Windows 10. Record `winver` rather than assuming. Dev M1 does not require Windows 11. Per-app (process-tree) loopback needs a recent Windows 10 build (the exact minimum is unverified); `winver` is step 0. The first test uses **Whole computer audio**, which does not need it.
 - **Live speed on a CPU-only PC.** Live text uses `small.en` with `audioContext` 768 (`packages/transcription/src/config.ts` comment). Gate 3 Windows is still open, so late or missing live text is a finding, not a setup error.
 - **Final pass is slow without a GPU.** large-v3-turbo on CPU may take several times the clip length. The test clip is 2 minutes; the whole test, final pass included, must stay within 20 minutes (section 2), so stop and ask if it is not done by then. Do not quit the app meanwhile.
 - **Start-up gap warning.** Windows keeps the original 100 ms late-start limit (`lateStartNsFor('win32')`); the Mac got 2 s. A warning about a gap at the very start is a known finding to report, not a failure.
-- **BCHEN-W10's random screen/speaker shutoff (about 2 minutes).** It would cut the played speech mid-test. Prefer **Regiurn for the recording test** if it can have the build outputs; on BCHEN-W10 a shutoff during the test means "note it, rerun on the other PC", not a fail.
+- **BCH-W10's random screen/speaker shutoff (about 2 minutes).** It would cut the played speech mid-test. Prefer **Regiurn for the recording test** if it can have the build outputs; on BCH-W10 a shutoff during the test means "note it, rerun on the other PC", not a fail.
 
 ## 1. Where everything comes from
 

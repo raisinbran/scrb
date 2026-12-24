@@ -1,4 +1,4 @@
-### A-731 — 2026-11-17 — Codex / BCHEN-W10 — computer-use initialization mismatch
+### A-731 — 2026-11-17 — Codex / BCH-W10 — computer-use initialization mismatch
 
 - **What failed:** The first computer-use call sent the Node REPL initialization snippet to the separate CUA surface, which returned no app state.
 - **Impact:** One ineffective setup call; no Windows UI input occurred and no app state changed.
