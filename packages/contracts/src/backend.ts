@@ -8,6 +8,13 @@
  */
 
 import type {
+  AddChatNotesResult,
+  ChatNotes,
+  NotesDetails,
+  NotesLayout,
+  NotesPrompt,
+  PickNotesDocumentResult,
+  SaveNotesFileResult,
   ActiveImport,
   AppInfo,
   PauseSpansChanged,
@@ -224,6 +231,49 @@ export interface BackendCalls {
     request: { meetingId: MeetingId; update: SummaryItemUpdate };
     response: MeetingSummaryDoc;
   };
+
+  // Meeting notes from the user's own AI chat
+  /** @addition The text to paste into the AI chat. `conflict` while the final transcript is not ready or has no text. */
+  getNotesPrompt: { request: { meetingId: MeetingId }; response: NotesPrompt };
+  /** @addition Keeps the format and agenda with the meeting, and the format as the one picked last. */
+  setNotesLayout: {
+    request: { meetingId: MeetingId; layout: NotesLayout };
+    response: NotesPrompt;
+  };
+  /**
+   * @addition Saves one part's transcript file in the meeting's exports folder, replacing an earlier one, and
+   * shows it in the system file manager. A part that does not exist gives `notFound`.
+   */
+  saveNotesFile: {
+    request: { meetingId: MeetingId; revision: number; part: number };
+    response: SaveNotesFileResult;
+  };
+  /**
+   * @addition Asks for one document (Word, PDF, saved email, web page or text) and returns its text, with its
+   * numbering and indentation. Nothing is saved. Null when the user cancels.
+   */
+  pickNotesDocument: {
+    request: { purpose: 'agenda' | 'reply' };
+    response: PickNotesDocumentResult | null;
+  };
+  /** @addition Reads one reply per part, in order, and replaces the meeting's notes. Their details are kept. */
+  addChatNotes: {
+    request: { meetingId: MeetingId; revision: number; replies: string[] };
+    response: AddChatNotesResult;
+  };
+  /** @addition */
+  getChatNotes: { request: { meetingId: MeetingId }; response: ChatNotes | null };
+  /** @addition */
+  updateNotesDetails: {
+    request: { meetingId: MeetingId; details: NotesDetails };
+    response: ChatNotes;
+  };
+  /** @addition Lines below the removed one stay and move up a level. Agenda lines cannot be removed. */
+  removeChatNote: { request: { meetingId: MeetingId; noteId: string }; response: ChatNotes };
+  /** @addition Asks where to save the notes as a Word file. Null when the user cancels, `notFound` without notes. */
+  saveNotesDocument: { request: { meetingId: MeetingId }; response: { fileName: string } | null };
+  /** @addition Deletes the notes and their details; the agenda stays. Does nothing when there are none. */
+  deleteChatNotes: { request: { meetingId: MeetingId }; response: void };
 
   // Library
   listMeetings: { request: { filter?: MeetingFilter }; response: MeetingListItem[] };
@@ -457,6 +507,16 @@ const CALL_TABLE: Record<CallName, true> = {
   generateSummary: true,
   cancelSummary: true,
   updateSummaryItem: true,
+  getNotesPrompt: true,
+  setNotesLayout: true,
+  saveNotesFile: true,
+  pickNotesDocument: true,
+  addChatNotes: true,
+  getChatNotes: true,
+  updateNotesDetails: true,
+  removeChatNote: true,
+  saveNotesDocument: true,
+  deleteChatNotes: true,
   listMeetings: true,
   getMeeting: true,
   retryFinalPass: true,

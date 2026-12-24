@@ -49,6 +49,9 @@ function readmeLicenseSection(dir) {
     : '';
 }
 
+/** pdf.js only draws pages with this native package. The app reads text, and the build leaves it out. */
+const NOT_SHIPPED = new Set(['@napi-rs/canvas']);
+
 /** Every installed npm package the app ships, as problems-or-entries. Pure over `root`. */
 export function collectNpmLicenses(root, { startDirs, extraRoots = EXTRA_ROOTS } = {}) {
   const entries = new Map();
@@ -73,7 +76,9 @@ export function collectNpmLicenses(root, { startDirs, extraRoots = EXTRA_ROOTS }
     }
     if (shallow) return;
     for (const dep of Object.keys(pkg.dependencies ?? {})) visit(dep, dir, false);
-    for (const dep of Object.keys(pkg.optionalDependencies ?? {})) visit(dep, dir, true);
+    for (const dep of Object.keys(pkg.optionalDependencies ?? {})) {
+      if (!NOT_SHIPPED.has(dep)) visit(dep, dir, true);
+    }
   };
   for (const start of startDirs ?? [path.join(root, 'apps/desktop')]) {
     const pkg = readJson(path.join(start, 'package.json'));

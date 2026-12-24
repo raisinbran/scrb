@@ -641,7 +641,7 @@ function DeleteDialog({
       {state.step === 'confirming' && (
         <p>
           Delete <strong>{meeting.title}</strong>? This permanently removes its audio, transcript,
-          summary and exports from this computer.
+          summary, meeting notes and exports from this computer.
         </p>
       )}
       {state.step === 'confirming' && (
