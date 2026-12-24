@@ -11,12 +11,23 @@ export interface PerformancePlan {
   live: boolean;
   liveThreads: number;
   finalThreads: number;
+  /** Threads for the speaker step; without it that step uses `finalThreads`. */
+  sherpaThreads?: number;
+  /** Shorter window for the live model, in encoder positions (1500 is the full 30 s). */
+  liveAudioContext?: number;
   /** The fields below appear only when a saved benchmark result supplied them. */
   liveGpu?: boolean;
   liveModel?: 'baseline' | 'accurate';
   finalGpu?: boolean;
-  sherpaThreads?: number;
 }
+
+/** Final-pass threads at the quiet levels: about 40% less CPU power than 4 threads on a desktop i7. */
+export const QUIET_FINAL_THREADS = 2;
+/**
+ * 15 s of audio. Live pieces are at most 4 s, but the model always processes its whole window, so
+ * the full 30 s one mostly heats the PC (docs/plans/throttling-20261208.md).
+ */
+export const QUIET_LIVE_AUDIO_CONTEXT = 768;
 
 const GIB = 1024 ** 3;
 
@@ -46,15 +57,20 @@ function applyCheck(
 ): PerformancePlan {
   const plan: PerformancePlan = { ...base };
   const fast = quality === 'fast';
-  // Fast keeps live off and uses half the measured final threads, so the PC stays usable.
-  if (c.finalThreads !== undefined)
-    plan.finalThreads = whole(fast ? Math.floor(c.finalThreads / 2) : c.finalThreads);
+  if (quality === 'accurate') {
+    if (c.finalThreads !== undefined) plan.finalThreads = whole(c.finalThreads);
+    if (c.sherpaThreads !== undefined) plan.sherpaThreads = whole(c.sherpaThreads);
+  } else if (c.quietFinalThreads !== undefined) {
+    plan.finalThreads = whole(c.quietFinalThreads);
+    plan.sherpaThreads = plan.finalThreads;
+  }
   if (c.finalGpu !== undefined && !fast) plan.finalGpu = c.finalGpu;
-  if (c.sherpaThreads !== undefined) plan.sherpaThreads = whole(c.sherpaThreads);
   if (!fast) {
     if (c.live === false) plan.live = false;
     if (plan.live) {
-      if (c.liveThreads !== undefined) plan.liveThreads = whole(c.liveThreads);
+      const threads =
+        quality === 'balanced' ? (c.quietLiveThreads ?? c.liveThreads) : c.liveThreads;
+      if (threads !== undefined) plan.liveThreads = whole(threads);
       if (c.liveGpu !== undefined) plan.liveGpu = c.liveGpu;
       // The accurate live model's measured settings (`c.accurate`) are deliberately not applied
       // yet: nothing swaps the live model file, so they would land on the baseline model, a
@@ -70,9 +86,14 @@ function resolveFixed(quality: TranscriptionQuality, hw: Hardware): PerformanceP
   const cores = Number.isFinite(hw.cores) && hw.cores >= 1 ? Math.floor(hw.cores) : 1;
   switch (quality) {
     case 'fast':
-      return { live: false, liveThreads: 2, finalThreads: clamp(Math.floor(cores / 4), 2, 8) };
+      return { live: false, liveThreads: 2, finalThreads: QUIET_FINAL_THREADS };
     case 'balanced':
-      return { live: true, liveThreads: clamp(Math.floor(cores / 2), 2, 4), finalThreads: 4 };
+      return {
+        live: true,
+        liveThreads: clamp(Math.floor(cores / 2), 2, 4),
+        liveAudioContext: QUIET_LIVE_AUDIO_CONTEXT,
+        finalThreads: QUIET_FINAL_THREADS,
+      };
     case 'accurate':
       return {
         live: true,

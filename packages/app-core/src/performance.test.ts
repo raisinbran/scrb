@@ -28,7 +28,8 @@ describe('resolvePerformance', () => {
     expect(resolvePerformance('balanced', hw)).toEqual({
       live: true,
       liveThreads: 4,
-      finalThreads: 4,
+      liveAudioContext: 768,
+      finalThreads: 2,
     });
     expect(resolvePerformance('accurate', hw)).toEqual({
       live: true,

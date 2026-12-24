@@ -165,3 +165,50 @@ Cooler is a Noctua NH-D15S with an NF-A15 PWM 140 mm fan: already high-end air.
 ## Where the raw data is
 
 Raw sensor logs and the four Regiurn reports are not in the repo. They sit on Regiurn at `C:\Users\brand\AppData\Local\Temp\scrb-throttle-measure\` (`REPORT-2026-12-08.md`, `-followup.md`, `-window.md`, `-thermal.md`), with 19 LibreHardwareMonitor CSV logs in its `sensor-logs\` subfolder. The temporary monitor tool and its PawnIO driver were removed and verified gone on 2026-12-08. A cooler fault is unproven: the earlier "likeliest cause" wording was an overclaim (incident A-1563).
+
+## Slice 2 as built (2026-12-23)
+
+Measured on Regiurn on 2026-12-23 (below). One target was missed, and the owner accepted the 95 C peaks on 2026-12-24. No model picker in V1: the Performance setting and the computer check cover it.
+
+| Level                         | Live text                                    | Final transcript and speaker step                                 |
+| ----------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Light (was Fast)              | Off                                          | 2 threads, or the check's quiet count                             |
+| Balanced (default)            | 15 s model window; the check's quiet threads | 2 threads, or the check's quiet count                             |
+| Full power (was Best quality) | Full 30 s window, as before                  | Fastest measured threads, or cores minus 2 (at most 8), as before |
+
+- **Computer check.** It also times 2 threads. For the quiet levels it picks the fewest threads that finish an hour of audio in about half an hour. For live text it picks 2 threads only if that keeps the delay under the target; otherwise it keeps the thread count it already used. Both limits were set from the Regiurn run; the first guesses would have picked 4 final and 2 live threads there, the wrong way round.
+- **Fix found on the way.** In the installed app the check timed live text with the large final-pass model, not the small one live text uses, so it could wrongly report that live text cannot keep up.
+- **Repeat checks.** Not on a timer. The check runs again by itself only when the saved result no longer fits (other speech tools or models, processor, core count or memory, or a new check version). It waits for five idle minutes on mains power with nothing recording or processing, and stops when the user returns. Graphics drivers are not detected yet. It never changes the chosen level.
+- **Rollback.** The quiet values are the two `QUIET_` constants in `packages/app-core/src/performance.ts`.
+
+### Accuracy of the shorter live window (cloud, 2026-12-23)
+
+Pinned whisper.cpp, the live model (small.en-q5_1), CPU, the first 3 minutes of speech in three public AMI meetings (mixed headset audio), cut at gaps into pieces of at most 4 s. The same 131 pieces went through both settings.
+
+| Meeting | Words | Full window, word error | 15 s window, word error |
+| ------- | ----- | ----------------------- | ----------------------- |
+| ES2004a | 307   | 23.1%                   | 24.4%                   |
+| IS1009a | 363   | 25.3%                   | 25.9%                   |
+| TS3003a | 362   | 32.9%                   | 34.5%                   |
+| All     | 1,032 | 27.3%                   | 28.5%                   |
+
+The shorter window is 1.2 points worse, inside the 2-point limit but worse in all three meetings. The final transcript does not use it. Timing on the bundled check clip through the check's own code: 0.31 of real time against 0.72 for the full window, on a shared cloud machine, so only the ratio means anything. Heat, power, delay and dropped audio are not measured here.
+
+### Regiurn measurement (2026-12-23, 11:00 PM to 12:10 AM PT)
+
+The installed engines and models, run from a separate harness, not from Scribe. Public AMI audio, Chrome open, no sound, random order, each run started within 5 C of idle. Mean of 3 runs.
+
+| Setting                                       | CPU avg / peak | Package power | Time at full fan | Text delay, median / 95th | Dropped | Word error |
+| --------------------------------------------- | -------------- | ------------- | ---------------- | ------------------------- | ------- | ---------- |
+| Live, before: 4 threads, 30 s window          | 81 / 98 C      | 121 W         | 64%              | 4.8 / 10.3 s              | 1.6 s   | 27.5%      |
+| Live, Balanced: 4 threads, 15 s window        | 56 / 95 C      | 68 W          | 0%               | 1.2 / 2.0 s               | 0       | 27.4%      |
+| Live, 2 threads, 15 s window                  | 62 / 84 C      | 68 W          | 0%               | 3.2 / 7.6 s               | 0       | 27.1%      |
+| Final, before: 4 threads (0.205 of real time) | 86 / 98 C      | 134 W         | 79%              | n/a                       | n/a     | n/a        |
+| Final, Balanced: 2 threads (0.39)             | 67 / 79 C      | 77 W          | 0%               | n/a                       | n/a     | n/a        |
+
+- **Targets.** The final transcript at 2 threads meets every target measured. Live text at Balanced meets all but one: its peak is 95 C (93 to 98) against a limit of 90 C, for 4 to 7% of the time. Live text at 2 threads misses the 3 s delay target. By the rule above, a missed target means the setting is rejected unless the owner accepts it. The owner accepted it on 2026-12-24.
+- **Speaker step**, 15 minutes of audio, one run each: 58 s and 105 W at 4 threads, 90 s and 67 W at 2.
+- **Check clip**, one timing each: large model 0.613 (2 threads), 0.323 (4), 0.180 (8); live model, 2 threads, 15 s window, two copies 0.121.
+- **Not measured.** Scribe itself, which also runs speech detection during a recording, so it will be somewhat heavier; recording integrity; the final transcript's quality bars; 3 live threads; any Mac.
+- Lowest free RAM was 7.5 GB. Do not compare these numbers with the December 8 runs: the harness was rebuilt.
+- Logs: `%LOCALAPPDATA%\Temp\scrb-throttle-measure\2026-12-23\` on Regiurn. LibreHardwareMonitor is deleted. PawnIO's uninstaller left a stopped service entry and its driver package (A-1600).
