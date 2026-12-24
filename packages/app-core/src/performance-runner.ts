@@ -7,7 +7,6 @@ import {
   type SherpaRun,
   type WhisperRun,
 } from './performance-check.ts';
-import { QUIET_FINAL_THREADS, QUIET_LIVE_AUDIO_CONTEXT } from './performance.ts';
 
 /**
  * The staged benchmark runner (slice A2b). It decides which runs to try and in what order inside
@@ -24,8 +23,6 @@ export interface WhisperSpec {
   threads: number;
   /** Live runs time two simultaneous streams, because a meeting has two live tracks. */
   streams: 1 | 2;
-  /** Shorter model window, for timing the quiet live setting. */
-  audioContext?: number;
   timeoutMs: number;
   signal?: AbortSignal;
 }
@@ -73,13 +70,7 @@ const CONFIRM_MARGIN = 0.1;
 export async function runPerformanceCheck(deps: RunnerDeps): Promise<RunnerOutput> {
   const budgets = deps.budgets ?? DEFAULT_BUDGETS;
   const start = deps.now();
-  const m: Measurements = {
-    live: [],
-    quietLive: [],
-    final: [],
-    sherpa: [],
-    stage1TimedOut: false,
-  };
+  const m: Measurements = { live: [], final: [], sherpa: [], stage1TimedOut: false };
   const cores = Math.max(1, Math.floor(deps.cores));
   let cancelled = false;
 
@@ -140,11 +131,8 @@ export async function runPerformanceCheck(deps: RunnerDeps): Promise<RunnerOutpu
   const gpuWorks = gpuProbe !== null;
   if (gpuProbe !== null) m.final.push({ useGpu: true, threads: probeThreads, rtf: gpuProbe });
 
-  // Stage 2: other CPU thread counts around the probe, then the live model on two streams. The
-  // quiet settings go first in each group, because the recommended level uses them.
-  const candidates = [
-    ...new Set([QUIET_FINAL_THREADS, cores - 2, Math.floor(cores / 2)].map((n) => clamp(n, 2, 8))),
-  ]
+  // Stage 2: other CPU thread counts around the probe, then the live model on two streams.
+  const candidates = [...new Set([cores - 2, Math.floor(cores / 2)].map((n) => clamp(n, 2, 8)))]
     .filter((n) => n !== probeThreads && n <= cores)
     .sort((a, b) => a - b);
   for (const threads of candidates) {
@@ -170,19 +158,6 @@ export async function runPerformanceCheck(deps: RunnerDeps): Promise<RunnerOutpu
   );
 
   const liveThreads = clamp(Math.floor(cores / 2), 2, 4);
-  for (const useGpu of gpuWorks ? [false, true] : [false]) {
-    const rtf = rtfOf(
-      await whisper(budgets.stage2Ms, {
-        purpose: 'live',
-        model: 'baseline',
-        useGpu,
-        threads: 2,
-        streams: 2,
-        audioContext: QUIET_LIVE_AUDIO_CONTEXT,
-      }),
-    );
-    if (rtf !== null) m.quietLive.push({ useGpu, threads: 2, rtf });
-  }
   const liveModels: ('baseline' | 'accurate')[] = deps.accurateAvailable
     ? ['baseline', 'accurate']
     : ['baseline'];

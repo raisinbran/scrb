@@ -116,15 +116,12 @@ export function HelpScreen() {
               </h2>
               <p>
                 When Scribe is first set up, it checks your computer's memory and processor cores
-                and picks a Performance setting for you: Light on computers with under 8 GB of
-                memory or under 4 cores, otherwise Balanced. Full power is never picked for you,
-                because it runs the computer hottest. You can change it in Settings at any time, and
-                Scribe never changes a choice you have made. In Settings, "Run computer benchmark"
-                times this computer for about a minute, recommends a Performance setting, and finds
-                the lowest load at which Light and Balanced still keep up. Scribe repeats it by
-                itself only after its speech tools or models, or the computer's hardware, change,
-                while nobody is using the computer. Each kind of model currently comes in one
-                version.
+                and picks a Performance setting for you: Fast on computers with under 8 GB of memory
+                or under 4 cores, otherwise Balanced. Best quality is never picked for you, because
+                it uses the most power. You can change it in Settings at any time, and Scribe never
+                changes a choice you have made. In Settings, "Run computer benchmark" times this
+                computer for about a minute and recommends a Performance setting and whether live
+                text can run on it. Each kind of model currently comes in one version.
               </p>
             </section>
             <section className={styles.topic} aria-labelledby="help-about">

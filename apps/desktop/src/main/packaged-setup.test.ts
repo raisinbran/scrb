@@ -74,7 +74,6 @@ describe('resolvePackagedSetup', () => {
     const final = JSON.parse(readFileSync(setup.finalPassConfig!, 'utf8'));
     expect(final.tools.whisperCli).toBe(join(resources, 'bin', 'whisper-cli'));
     expect(final.models.segmentation).toBe(join(models, 'segmentation-model.int8.onnx'));
-    expect(final.models.speechLive).toBe(join(models, 'ggml-small.en-q5_1.bin'));
     const live = JSON.parse(readFileSync(setup.liveConfig!, 'utf8'));
     expect(live.models.speechLive).toBe(join(models, 'ggml-small.en-q5_1.bin'));
     expect(setup.models.every((m) => m.installed)).toBe(true);

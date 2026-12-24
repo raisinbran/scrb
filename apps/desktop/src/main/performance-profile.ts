@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -66,16 +65,6 @@ export async function currentFingerprint(configPath: string | undefined): Promis
     gpuDriver: 'unprobed',
   };
   return fingerprintOf(input);
-}
-
-/** True when a check was saved before but no longer fits: other tools, models or hardware. */
-export async function checkIsStale(
-  userData: string,
-  configPath: string | undefined,
-): Promise<boolean> {
-  const file = checkResultFile(userData);
-  if (!existsSync(file)) return false;
-  return (await readCheckResult(file, await currentFingerprint(configPath))) === null;
 }
 
 /** The saved benchmark choice for this PC, or null when there is none or it is stale. */

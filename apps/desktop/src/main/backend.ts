@@ -1,5 +1,5 @@
 import { defaultLibraryRoot } from './default-library-root';
-import { app, dialog, powerMonitor, shell, systemPreferences, type BrowserWindow } from 'electron';
+import { app, dialog, shell, systemPreferences, type BrowserWindow } from 'electron';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -33,8 +33,7 @@ import { createMeetingHandlers, publishEdit, readSummaryState } from './meetings
 import { PlaybackMedia } from './playback-media.ts';
 import { RecordingController, recoverInterrupted } from './recording.ts';
 import { PerformanceCheckService } from './performance-check.ts';
-import { checkIsStale, loadCheckChoice } from './performance-profile.ts';
-import { startPerformanceRecheck } from './performance-recheck.ts';
+import { loadCheckChoice } from './performance-profile.ts';
 import { applyLivePerformance, readLiveSetup, readWhisperOverride } from './live-feed.ts';
 import { ImportCoordinator } from './imports.ts';
 import { createExportHandlers, ExportRefused, type SaveDialogDeps } from './export.ts';
@@ -378,17 +377,6 @@ export async function openBackend(
       ? (packaged.finalPassConfig ?? undefined)
       : process.env['SCRB_FINAL_PASS_CONFIG'];
     checkChoice = await loadCheckChoice(userData, finalPassConfig).catch(() => null);
-    const stopRecheck = finalPassConfig
-      ? startPerformanceRecheck({
-          stale: () => checkIsStale(userData, finalPassConfig),
-          idleSeconds: () => powerMonitor.getSystemIdleTime(),
-          onBattery: () => powerMonitor.isOnBatteryPower(),
-          busy: () => !isIdle({ recording, finalPasses, imports }),
-          run: () => performanceCheck.run(),
-          cancel: () => performanceCheck.cancel(),
-          log: (outcome) => library.logger.log('info', 'performance-recheck', { outcome }),
-        })
-      : () => undefined;
     finalPasses =
       helper && finalPassConfig
         ? new FinalPassQueue(
@@ -826,7 +814,6 @@ export async function openBackend(
         await storageMoveGate.whenIdle();
         playback.stop();
         stopRetention();
-        stopRecheck();
         await summaries.shutdown();
         await titles.shutdown();
         await imports?.shutdown();

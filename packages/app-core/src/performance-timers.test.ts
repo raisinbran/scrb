@@ -69,9 +69,7 @@ describe.skipIf(process.platform === 'win32')('whisper timer with a stand-in too
     const { readFileSync } = await import('node:fs');
     expect(readFileSync(out, 'utf8')).toMatch(/-t 6 .*-ng/);
     await whisper({ ...spec, useGpu: true });
-    expect(readFileSync(out, 'utf8')).not.toMatch(/-ng|-ac/);
-    await whisper({ ...spec, purpose: 'live', audioContext: 768 });
-    expect(readFileSync(out, 'utf8')).toMatch(/-ac 768/);
+    expect(readFileSync(out, 'utf8')).not.toMatch(/-ng/);
   });
 
   it('takes the slowest of two simultaneous live streams', async () => {

@@ -29,11 +29,7 @@ import { useTheme } from '../theme/ThemeProvider.tsx';
 import { DataView } from './Screen.tsx';
 import { AudioSection } from './settings/AudioSection.tsx';
 import { ModelsSection } from './settings/ModelsSection.tsx';
-import {
-  PerformanceCheckRow,
-  QUALITY_NAMES,
-  usePerformanceCheck,
-} from './settings/PerformanceCheck.tsx';
+import { PerformanceCheckRow, usePerformanceCheck } from './settings/PerformanceCheck.tsx';
 import { SplitLayout } from './SplitLayout.tsx';
 import { SettingsNav, type SettingsGroup } from './settings/SettingsNav.tsx';
 import styles from './SettingsScreen.module.css';
@@ -52,20 +48,11 @@ const THEME_OPTIONS: { value: ThemeSetting; label: string }[] = [
   { value: 'system', label: 'System' },
 ];
 
-const QUALITY_NOTES: { value: TranscriptionQuality; note?: string }[] = [
-  { value: 'fast', note: 'no live text' },
-  { value: 'balanced', note: 'default' },
-  { value: 'accurate' },
+const QUALITY_OPTIONS: { value: TranscriptionQuality; label: string }[] = [
+  { value: 'fast', label: 'Fast (no live text)' },
+  { value: 'balanced', label: 'Balanced' },
+  { value: 'accurate', label: 'Best quality' },
 ];
-
-/** Every note about a level shares one pair of brackets. */
-const qualityOptions = (recommended: TranscriptionQuality | undefined) =>
-  QUALITY_NOTES.map(({ value, note }) => {
-    const notes = [note, value === recommended ? 'recommended for this PC' : undefined]
-      .filter(Boolean)
-      .join(', ');
-    return { value, label: QUALITY_NAMES[value] + (notes ? ` (${notes})` : '') };
-  });
 
 const LENGTH_OPTIONS: { value: SummaryLength; label: string }[] = [
   { value: 'brief', label: 'Brief' },
@@ -285,7 +272,11 @@ function SettingsForm({
           <Select
             label="Performance"
             value={draft.transcriptionQuality}
-            options={qualityOptions(check.summary?.recommendedQuality)}
+            options={QUALITY_OPTIONS.map((option) =>
+              check.summary?.recommendedQuality === option.value
+                ? { ...option, label: `${option.label} (Recommended for this PC)` }
+                : option,
+            )}
             onChange={(transcriptionQuality) => change({ transcriptionQuality })}
           />
           <Select
@@ -296,9 +287,8 @@ function SettingsForm({
           />
         </div>
         <p className={styles.help}>
-          Balanced runs cooler, but the final transcript takes longer. Full power is quicker but
-          runs hotter. Light has no live text: the words appear after Stop. Changes apply to the
-          next recording.
+          Fast turns live text off: the text appears after Stop. A change applies to the next
+          recording. The final transcript is not affected by live text.
         </p>
         <PerformanceCheckRow check={check} />
         <label className={`${styles.check} ${styles.afterHelp}`}>
@@ -324,7 +314,7 @@ function SettingsForm({
           <span>
             Hide filler words
             <span className={styles.help}>
-              Hides words such as “um” and “uh” in saved transcripts, search and exports. Nothing is
+              Hides words such as um and uh in saved transcripts, search and exports. Nothing is
               deleted, and you can turn it off at any time.
             </span>
           </span>

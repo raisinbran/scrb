@@ -128,12 +128,12 @@ export class PerformanceCheckService {
         );
         return result ? summarize(result) : null;
       },
-      runPerformanceCheck: () => this.run(),
+      runPerformanceCheck: async () => this.run(),
       cancelPerformanceCheck: async () => this.cancel(),
     };
   }
 
-  async run(): Promise<PerformanceCheckSummary> {
+  private async run(): Promise<PerformanceCheckSummary> {
     // The guard is taken before the first await, so two quick calls cannot both start and a
     // cancel during setup still lands.
     if (this.running)

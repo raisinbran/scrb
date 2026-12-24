@@ -116,11 +116,11 @@ export async function readWhisperOverride(configPath: string): Promise<boolean> 
 
 /**
  * The preset picks the live thread count over the file's baseline, unless the file forces its own.
- * Live off (Fast) returns null. The model and language stay as the file has them, and so do the audio context and the GPU flag when the file sets them.
+ * Live off (Fast) returns null. The model, audio context and language stay as the file has them, and so does the GPU flag when the file sets one.
  */
 export function applyLivePerformance(
   base: LiveSetup | null,
-  plan: { live: boolean; liveThreads: number; liveGpu?: boolean; liveAudioContext?: number },
+  plan: { live: boolean; liveThreads: number; liveGpu?: boolean },
   override: boolean,
 ): LiveSetup | null {
   if (!base || !plan.live) return null;
@@ -130,11 +130,7 @@ export function applyLivePerformance(
     base.whisper?.useGpu === undefined && plan.liveGpu !== undefined
       ? { useGpu: plan.liveGpu }
       : {};
-  const window =
-    base.whisper?.audioContext === undefined && plan.liveAudioContext !== undefined
-      ? { audioContext: plan.liveAudioContext }
-      : {};
-  return { ...base, whisper: { ...base.whisper, threads: plan.liveThreads, ...gpu, ...window } };
+  return { ...base, whisper: { ...base.whisper, threads: plan.liveThreads, ...gpu } };
 }
 
 /** One sink per meeting, but a fresh worker and decoder for every helper launch. */

@@ -165,31 +165,3 @@ Cooler is a Noctua NH-D15S with an NF-A15 PWM 140 mm fan: already high-end air.
 ## Where the raw data is
 
 Raw sensor logs and the four Regiurn reports are not in the repo. They sit on Regiurn at `C:\Users\brand\AppData\Local\Temp\scrb-throttle-measure\` (`REPORT-2026-12-08.md`, `-followup.md`, `-window.md`, `-thermal.md`), with 19 LibreHardwareMonitor CSV logs in its `sensor-logs\` subfolder. The temporary monitor tool and its PawnIO driver were removed and verified gone on 2026-12-08. A cooler fault is unproven: the earlier "likeliest cause" wording was an overclaim (incident A-1563).
-
-## Slice 2 as built (2026-12-23)
-
-Merge waits for the Regiurn measurements in "Acceptance and rollback criteria". No model picker in V1: the Performance setting and the computer check cover it.
-
-| Level                         | Live text                                    | Final transcript and speaker step                                 |
-| ----------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
-| Light (was Fast)              | Off                                          | 2 threads, or the check's quiet count                             |
-| Balanced (default)            | 15 s model window; the check's quiet threads | 2 threads, or the check's quiet count                             |
-| Full power (was Best quality) | Full 30 s window, as before                  | Fastest measured threads, or cores minus 2 (at most 8), as before |
-
-- **Computer check.** It also times 2 threads. For the quiet levels it picks the fewest threads that finish an hour of audio in at most half an hour. For live text it picks 2 threads only if two model windows finish inside one 4-second piece; otherwise it keeps the thread count it already used. Both limits are provisional until the Regiurn run.
-- **Fix found on the way.** In the installed app the check timed live text with the large final-pass model, not the small one live text uses, so it could wrongly report that live text cannot keep up.
-- **Repeat checks.** Not on a timer. The check runs again by itself only when the saved result no longer fits (other speech tools or models, processor, core count or memory, or a new check version). It waits for five idle minutes on mains power with nothing recording or processing, and stops when the user returns. Graphics drivers are not detected yet. It never changes the chosen level.
-- **Rollback.** The quiet values are the two `QUIET_` constants in `packages/app-core/src/performance.ts`.
-
-### Accuracy of the shorter live window (cloud, 2026-12-23)
-
-Pinned whisper.cpp, the live model (small.en-q5_1), CPU, the first 3 minutes of speech in three public AMI meetings (mixed headset audio), cut at gaps into pieces of at most 4 s. The same 131 pieces went through both settings.
-
-| Meeting | Words | Full window, word error | 15 s window, word error |
-| ------- | ----- | ----------------------- | ----------------------- |
-| ES2004a | 307   | 23.1%                   | 24.4%                   |
-| IS1009a | 363   | 25.3%                   | 25.9%                   |
-| TS3003a | 362   | 32.9%                   | 34.5%                   |
-| All     | 1,032 | 27.3%                   | 28.5%                   |
-
-The shorter window is 1.2 points worse, inside the 2-point limit but worse in all three meetings. The final transcript does not use it. Timing on the bundled check clip through the check's own code: 0.31 of real time against 0.72 for the full window, on a shared cloud machine, so only the ratio means anything. Heat, power, delay and dropped audio are not measured here.

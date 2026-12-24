@@ -7,7 +7,6 @@ import { buildResult, writeCheckResult } from '@scrb/app-core';
 import {
   checkResultFile,
   currentFingerprint,
-  checkIsStale,
   loadCheckChoice,
   toolAndModelIdentity,
 } from './performance-profile.ts';
@@ -51,23 +50,15 @@ describe('performance profile', () => {
     const userData = path.join(dir, 'userData');
     await mkdir(userData);
     expect(await loadCheckChoice(userData, config)).toBeNull();
-    expect(await checkIsStale(userData, config)).toBe(false);
     const result = buildResult(await currentFingerprint(config), {
       live: [],
-      quietLive: [],
       final: [{ useGpu: true, threads: 6, rtf: 0.1 }],
       sherpa: [],
       stage1TimedOut: false,
     });
     await writeCheckResult(checkResultFile(userData), result);
-    expect(await loadCheckChoice(userData, config)).toEqual({
-      finalThreads: 6,
-      quietFinalThreads: 6,
-      finalGpu: true,
-    });
-    expect(await checkIsStale(userData, config)).toBe(false);
+    expect(await loadCheckChoice(userData, config)).toEqual({ finalThreads: 6, finalGpu: true });
     await writeFile(tool, 'a different tool build');
     expect(await loadCheckChoice(userData, config)).toBeNull();
-    expect(await checkIsStale(userData, config)).toBe(true);
   });
 });

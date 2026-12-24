@@ -45,22 +45,20 @@ describe('computer benchmark in Settings', () => {
       }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Re-run computer benchmark' })).toBeTruthy();
-    expect(
-      screen.getByRole('option', { name: 'Balanced (default, recommended for this PC)' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Balanced (Recommended for this PC)' })).toBeTruthy();
   });
 
-  it('says a slow PC gets Light with live text off', async () => {
+  it('says a slow PC gets Fast with live text off', async () => {
     backend.arm('slowPc');
     renderSettings(backend);
     fireEvent.click(await screen.findByRole('button', { name: 'Run computer benchmark' }));
     expect(
-      await screen.findByText(/This computer is slow, so Light is recommended/, undefined, {
+      await screen.findByText(/This computer is slow, so Fast is recommended/, undefined, {
         timeout: 3000,
       }),
     ).toBeTruthy();
     expect(
-      screen.getByRole('option', { name: 'Light (no live text, recommended for this PC)' }),
+      screen.getByRole('option', { name: 'Fast (no live text) (Recommended for this PC)' }),
     ).toBeTruthy();
   });
 
