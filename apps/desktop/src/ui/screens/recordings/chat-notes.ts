@@ -9,7 +9,7 @@ export const NOTES_FORMATS: { value: NotesFormat; label: string; hint: string }[
   {
     value: 'topics',
     label: 'By topic',
-    hint: 'Points under topics that ChatGPT picks. Decisions and actions are marked.',
+    hint: 'Points under topics that the AI picks. Decisions and actions are marked.',
   },
   {
     value: 'decisions',
@@ -72,7 +72,7 @@ export const distributionOf = (attendees: NotesAttendee[]) =>
     .filter(Boolean)
     .join('; ');
 
-const DRAFT = 'Unchecked draft from ChatGPT';
+const DRAFT = 'Unchecked draft from an AI chat';
 
 const headerFields = ({ title, startedAt }: NotesHeading, { details }: ChatNotes) => [
   ['Subject:', title],

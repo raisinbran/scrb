@@ -20,7 +20,7 @@ const REPLY = [
 ].join('\n');
 const HEADING = { title: 'Invented review', startedAt: '2027-03-01T18:00:00.000Z' };
 
-describe('meeting notes from ChatGPT', () => {
+describe('meeting notes from an AI chat', () => {
   let backend: MockBackend;
   let copied: string[];
   const onPlay = vi.fn();
@@ -54,8 +54,8 @@ describe('meeting notes from ChatGPT', () => {
   const button = async (name: string | RegExp) =>
     (await screen.findByRole('button', { name })) as HTMLButtonElement;
   const openDialog = async () => {
-    fireEvent.click(await button('Prepare for ChatGPT'));
-    return screen.findByRole('dialog', { name: 'Meeting notes with your ChatGPT' });
+    fireEvent.click(await button('Prepare for AI chat'));
+    return screen.findByRole('dialog', { name: 'Meeting notes with your AI chat' });
   };
   const pick = async (name = 'Agenda minutes') =>
     fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${name}`) }));
@@ -64,7 +64,7 @@ describe('meeting notes from ChatGPT', () => {
       target: { value: text },
     });
   const paste = async (text: string) =>
-    fireEvent.change(await screen.findByLabelText("ChatGPT's reply"), { target: { value: text } });
+    fireEvent.change(await screen.findByLabelText('AI reply'), { target: { value: text } });
   const addNotes = async () => {
     await openDialog();
     await pick();
@@ -78,7 +78,7 @@ describe('meeting notes from ChatGPT', () => {
     show();
     const dialog = await openDialog();
     expect(within(dialog).getByText(/leaves this computer when you attach it/)).toBeTruthy();
-    expect(within(dialog).getByText(/at Instant level or higher/)).toBeTruthy();
+    expect(within(dialog).getByText(/use Instant level or higher/)).toBeTruthy();
     expect((await button('Save transcript file')).disabled).toBe(true);
     await pick();
     await typeAgenda();
@@ -91,6 +91,37 @@ describe('meeting notes from ChatGPT', () => {
     expect(dialog.querySelector('pre')!.textContent).toBe(copied.join());
   });
 
+  it('takes the agenda and the reply from files, and saves the notes as Word', async () => {
+    show();
+    await openDialog();
+    expect((await button('Choose agenda file')).disabled).toBe(true);
+    await pick();
+    fireEvent.click(await button('Choose agenda file'));
+    expect(await screen.findByText('From Vendor call agenda.docx')).toBeTruthy();
+    const agenda = screen.getByRole('textbox', { name: /^Agenda/ }) as HTMLTextAreaElement;
+    expect(agenda.value).toContain('1. Sign-up page\n    • Launch');
+    fireEvent.click(await button('Choose reply file'));
+    expect(await screen.findByText('From meeting-notes.txt')).toBeTruthy();
+    fireEvent.click(await button('Add notes'));
+    fireEvent.click(await button('Save as Word'));
+    expect(await screen.findByText('Saved: meeting-notes.docx')).toBeTruthy();
+  });
+
+  it('says why a chosen file was not used, and keeps what was typed', async () => {
+    const real = backend.call.bind(backend) as (name: string, request: unknown) => unknown;
+    vi.spyOn(backend, 'call').mockImplementation(((name: string, request: unknown) =>
+      name === 'pickNotesDocument'
+        ? Promise.resolve({ ok: false, fileName: 'scan.pdf', reason: 'empty' })
+        : real(name, request)) as never);
+    show();
+    await openDialog();
+    await pick();
+    await typeAgenda();
+    fireEvent.click(await button('Choose agenda file'));
+    expect((await screen.findByRole('alert')).textContent).toContain('scan.pdf has no text');
+    expect(screen.getByDisplayValue(/^1\. Launch/)).toBeTruthy();
+  });
+
   it('keeps Add notes greyed until the reply is readable', async () => {
     show();
     await openDialog();
@@ -99,7 +130,7 @@ describe('meeting notes from ChatGPT', () => {
     expect((await button('Add notes')).disabled).toBe(true);
     await paste('Sure! Here are the main points.');
     expect((await button('Add notes')).disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toContain("couldn't read this reply");
+    expect(screen.getByRole('alert').textContent).toContain("couldn't find the notes");
     await paste(REPLY);
     expect((await button('Add notes')).disabled).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -138,18 +169,18 @@ describe('meeting notes from ChatGPT', () => {
       return text;
     };
     show('meeting-final-pass', true);
-    await button('Prepare for ChatGPT');
-    expect(reach('Prepare for ChatGPT')).toContain('Waiting: the final transcript');
+    await button('Prepare for AI chat');
+    expect(reach('Prepare for AI chat')).toContain('Waiting: the final transcript');
     cleanup();
     show();
     await openDialog();
     await pick('By topic');
-    expect(reach('Agenda')).toBe('Unused: only Agenda minutes follow an agenda.');
-    expect(reach('Add notes')).toBe('Waiting: paste a readable reply.');
+    expect(reach('Agenda file and text')).toBe('Unused: only Agenda minutes follow an agenda.');
+    expect(reach('Add notes')).toBe('Waiting: add the AI reply first.');
     await pick();
     await paste(REPLY);
     expect(screen.queryByRole('group', { name: 'Add notes' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Agenda' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Agenda file and text' })).toBeNull();
   });
 
   it('picks nothing the first time, then the last pick, and greys an agenda that is not used', async () => {
@@ -208,7 +239,7 @@ describe('meeting notes from ChatGPT', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ana Absent was present' }));
     fireEvent.click(await button('Copy notes'));
     await screen.findByRole('button', { name: 'Copied' });
-    expect(taken['text/plain']).toContain('Unchecked draft from ChatGPT');
+    expect(taken['text/plain']).toContain('Unchecked draft from an AI chat');
     expect(taken['text/plain']).toContain('Location: Room <2>');
     expect(taken['text/plain']).toContain(
       '      o AB: The invented page ships without the video.\n         - CD: Caps',
@@ -249,7 +280,7 @@ describe('meeting notes from ChatGPT', () => {
     fireEvent.click(await button('Add notes'));
     expect((await screen.findByRole('alert')).textContent).toContain('No notes were added');
     await waitFor(() =>
-      expect((screen.getByLabelText("ChatGPT's reply") as HTMLTextAreaElement).value).toBe(''),
+      expect((screen.getByLabelText('AI reply') as HTMLTextAreaElement).value).toBe(''),
     );
   });
 
@@ -263,7 +294,7 @@ describe('meeting notes from ChatGPT', () => {
     fireEvent.click(await button('Delete notes'));
     const dialog = await screen.findByRole('dialog', { name: 'Delete these notes?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete notes' }));
-    expect(await button('Prepare for ChatGPT')).toBeTruthy();
+    expect(await button('Prepare for AI chat')).toBeTruthy();
   });
 
   it('gives each file its own buttons and reply when a meeting needs two', async () => {
@@ -282,13 +313,13 @@ describe('meeting notes from ChatGPT', () => {
     await openDialog();
     expect(await button('Save file 2')).toBeTruthy();
     expect(await button('Copy message 2')).toBeTruthy();
-    expect(screen.getByLabelText("ChatGPT's reply to part 2")).toBeTruthy();
-    expect(screen.getAllByText(/at Medium level or higher/)).toHaveLength(2);
+    expect(screen.getByLabelText('AI reply to part 2')).toBeTruthy();
+    expect(screen.getAllByText(/use Medium level or higher/)).toHaveLength(2);
   });
 
   it('is greyed with the reason while the final transcript is not ready', async () => {
     show('meeting-final-pass', true);
-    expect((await button('Prepare for ChatGPT')).disabled).toBe(true);
+    expect((await button('Prepare for AI chat')).disabled).toBe(true);
     expect(screen.getByText("Waiting: the final transcript isn't ready yet.")).toBeTruthy();
   });
 
