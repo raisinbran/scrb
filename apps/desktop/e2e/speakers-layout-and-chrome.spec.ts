@@ -200,7 +200,7 @@ for (const width of [900, 720]) {
   });
 }
 
-test('places Live meters beside the source pickers and Settings Test mic above Input Profile', async () => {
+test('places Live meters beside the source pickers and Settings Test mic above the switches', async () => {
   const { app, page } = await openMockApp(testUserData('scrb-audio-layout-'));
   try {
     const micPicker = page.getByRole('combobox', { name: 'Microphone', exact: true });
@@ -234,20 +234,20 @@ test('places Live meters beside the source pickers and Settings Test mic above I
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const testMic = page.getByRole('button', { name: 'Test mic', exact: true });
     const micOnlyMeter = page.getByRole('meter', { name: 'Mic level' });
-    const inputProfile = page.getByRole('group', { name: /^Input Profile/ });
+    const firstSwitch = page.getByRole('checkbox', { name: /Echo cancellation/ });
     await expect(testMic).toBeVisible();
     await expect(micOnlyMeter).toBeVisible();
-    await expect(inputProfile).toBeVisible();
+    await expect(firstSwitch).toBeVisible();
     await expect(page.getByRole('meter', { name: 'Meeting level' })).toHaveCount(0);
-    const [testMicBox, compactMeterBox, profileBox] = await Promise.all([
+    const [testMicBox, compactMeterBox, switchBox] = await Promise.all([
       testMic.boundingBox(),
       micOnlyMeter.boundingBox(),
-      inputProfile.boundingBox(),
+      firstSwitch.boundingBox(),
     ]);
     expect(testMicBox).not.toBeNull();
     expect(compactMeterBox).not.toBeNull();
-    expect(profileBox).not.toBeNull();
-    expect(testMicBox!.y + testMicBox!.height).toBeLessThan(profileBox!.y + 1);
+    expect(switchBox).not.toBeNull();
+    expect(testMicBox!.y + testMicBox!.height).toBeLessThan(switchBox!.y + 1);
     expect(Math.abs(compactMeterBox!.y - testMicBox!.y)).toBeLessThanOrEqual(20);
   } finally {
     await app.close();
@@ -325,9 +325,18 @@ test('scroll bars show only under the pointer or while a key scrolls, and move n
     // Page Down right after choosing a chapter reads on, and shows the bar for a moment.
     const chapter = page.getByRole('button', { name: '1. Before you start' });
     await focusByTab(page, chapter);
+    await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
+    // The mark lasts one second, which a slow machine can miss, so the page itself watches for it.
+    const bar = await panel.evaluateHandle((element) => {
+      const seen = { shown: false };
+      new MutationObserver(() => {
+        if (element.hasAttribute('data-scroll-bar')) seen.shown = true;
+      }).observe(element, { attributeFilter: ['data-scroll-bar'] });
+      return seen;
+    });
     await page.keyboard.press('PageDown');
     await expect.poll(top).toBeGreaterThan(0);
-    await expect(panel).toHaveAttribute('data-scroll-bar', '');
+    await expect.poll(() => bar.evaluate((seen) => seen.shown)).toBe(true);
     await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
     await expect.poll(thumb).toBe(hidden);
 
@@ -370,12 +379,12 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
   const { app, page } = await openMockApp(testUserData('scrb-button-polish-'));
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const info = page.getByRole('button', { name: 'About presets', exact: true });
-    await expect(info).toBeVisible();
+    const info = page.getByRole('button', { name: /Terms are saved but not used/ });
     // Open, Settings and Help show their labels; icons only, they show tooltips.
     await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
 
     for (const theme of ['Light', 'Dark']) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('radio', { name: theme, exact: true }).check();
       await expect
         .poll(() => page.evaluate(() => document.documentElement.dataset['theme']))
@@ -450,10 +459,16 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
         path: join(evidenceDir, `after-help-hover-${theme.toLowerCase()}.png`),
       });
 
+      await page.getByRole('button', { name: 'Vocabulary', exact: true }).click();
+      await expect(info).toBeVisible();
       const infoStyle = await info.evaluate((element) => {
         const style = getComputedStyle(element);
         const rect = element.getBoundingClientRect();
-        const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+        // Whole pixels, as the browser paints and hit-tests them.
+        const corner = document.elementFromPoint(
+          Math.round(rect.left) + 0.5,
+          Math.round(rect.top) + 0.5,
+        );
         return {
           width: rect.width,
           height: rect.height,
@@ -576,7 +591,11 @@ test('keeps sidebar tooltips visible and information buttons rounded rectangles 
     const textStyleShape = await textStyles.evaluate((element) => {
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
-      const corner = document.elementFromPoint(rect.left + 0.5, rect.top + 0.5);
+      // The button can sit at a fraction of a pixel; the browser paints and hit-tests it on whole ones.
+      const corner = document.elementFromPoint(
+        Math.round(rect.left) + 0.5,
+        Math.round(rect.top) + 0.5,
+      );
       return {
         width: rect.width,
         height: rect.height,

@@ -1,5 +1,7 @@
 # V1 microphone / Input Profile closure (owner-assigned scope)
 
+**Update, 2026-12-22:** the Voice Isolation, Studio and Custom profiles are removed from V1 (owner decision; see the V1 Requirements amendment). The rest of this plan stands.
+
 **Decision:** 2026-11-16. This is **V1-required follow-up work**, not an M1 prerequisite. Gate 2 remains **approved and closed**. Phase 2 originally included audio settings and presets, but Gate 2 measured recording integrity rather than verifying each Settings control's runtime effect. No retroactive Gate 2 change.
 
 **Status:** Scope and Gate 8 coverage approved by owner; implementation architecture, risks, individual PRs, and physical tests still need their normal independent review and owner approval. No implementation or long test is authorized by this document. Primary tracker: [issue #335](https://github.com/raisinbran/scrb/issues/335). Gate 8 verification: [input-settings acceptance](../gates/gate-8-input-settings-acceptance.md).

@@ -88,6 +88,11 @@ describe('configured final-pass Whisper options', () => {
     expect(options).not.toHaveProperty('useGpu');
   });
 
+  it('hands the folder for finished stages to the pass', async () => {
+    await createFinalPassRunner(writeConfig())({ ...runInput(), progressDir: '/invented' });
+    expect(runFinalPassMock.mock.calls[0]?.[0]).toMatchObject({ progressDir: '/invented' });
+  });
+
   it('keeps the GPU default when whisper is present without useGpu', async () => {
     const runner = createFinalPassRunner(writeConfig({}));
     await runner(runInput());

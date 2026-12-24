@@ -70,7 +70,7 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 
 ## 12. Settings
 
-**Audio:** microphone, preset (**Voice Isolation**, **Studio**, **Custom**). These preset choices are saved, but they do not change capture yet. **Automatic gain control** evens out quiet speech in the final transcript; your saved recording is never changed. Echo cancellation effects are not yet verified; do not assume they are applied to your recording. **Transcription quality:** Fast, Balanced or Accurate. **Summary default length.** **Theme:** Light, Dark or System. Changes are saved with the save bar.
+**Audio:** microphone and meeting app. **Automatic gain control** evens out quiet speech in the final transcript; your saved recording is never changed. **No audio detected warning** tells you while recording if the microphone sends no sound at all. Greyed-out switches do nothing yet. **Transcription quality:** Fast, Balanced or Accurate. **Summary default length.** **Theme:** Light, Dark or System. Changes are saved with the save bar.
 
 ## 13. Packaged app and Windows
 
@@ -80,7 +80,7 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 
 ## 14. Help and About
 
-**Help** (F1) contains this searchable User Manual, Troubleshooting and Known issues, alongside the version, credits and verified third-party notices. The manual is included in the installed app and can be read without an internet connection.
+**Help** (F1) contains this searchable User Manual, Troubleshooting and Known issues, alongside the version, credits and verified third-party notices. The manual is included in the installed app and can be read without an internet connection. **Open logs folder** in About shows the log files, which hold technical details and no transcript text or audio.
 
 ## Troubleshooting
 
