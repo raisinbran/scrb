@@ -709,6 +709,7 @@
 
 .timeLink {
   padding: 0;
+  font-variant-numeric: tabular-nums;
   font-size: 0.8em;
   color: var(--color-accent);
   text-decoration: underline;
@@ -864,6 +865,177 @@
   flex-direction: column;
   gap: var(--space-2);
   align-items: flex-start;
+}
+
+.notesSection {
+  align-items: stretch;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.notesSection > button,
+.notesSection > span {
+  align-self: flex-start;
+}
+
+.notesFormat {
+  align-items: baseline;
+}
+
+.notesLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.notesHint {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.notesFields {
+  margin: 0;
+}
+
+.notesField {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.notesField dt {
+  font-weight: 600;
+}
+
+.notesField dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.notesText {
+  margin: 0;
+}
+
+.inlineField {
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-1));
+  field-sizing: content;
+  font: inherit;
+  color: var(--color-text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+}
+
+.inlineField:placeholder-shown {
+  min-width: 6ch;
+}
+
+.inlineField::placeholder {
+  color: var(--color-text-muted);
+}
+
+.inlineField:hover:not(:disabled):not([aria-disabled='true']),
+.inlineField:focus {
+  background: var(--color-surface-raised);
+  border-color: var(--color-border);
+}
+
+.attendees th {
+  color: var(--color-text);
+}
+
+.attendees td {
+  vertical-align: middle;
+}
+
+.attendees td:first-child,
+.attendees td:last-child {
+  width: 1%;
+}
+
+.attendeeName {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.outline {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.outlineLine {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  line-height: var(--space-5);
+}
+
+.outlineLine button {
+  line-height: inherit;
+}
+
+.outlineLine[data-level='0'] {
+  margin-top: var(--space-2);
+}
+
+.outlineLine:first-child {
+  margin-top: 0;
+}
+
+.outlineLine[data-level='1'] {
+  padding-inline-start: var(--space-5);
+}
+
+.outlineLine[data-level='2'] {
+  padding-inline-start: calc(2 * var(--space-5));
+}
+
+.outlineLine[data-level='3'] {
+  padding-inline-start: calc(3 * var(--space-5));
+}
+
+.outlineMark {
+  flex: none;
+  min-width: 2ch;
+  text-align: end;
+}
+
+.outlineText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notesPart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.notesWarning {
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+}
+
+.notesError {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+}
+
+.notesPreview {
+  max-height: 200px;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
 }
 
 .sectionTitle {
