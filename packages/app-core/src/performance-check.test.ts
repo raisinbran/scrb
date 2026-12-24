@@ -107,7 +107,7 @@ describe('decideChoice', () => {
       finalThreads: 8,
       quietFinalThreads: 2,
     });
-    expect(pick(run(2, 0.51), run(4, 0.3), run(8, 0.2)).quietFinalThreads).toBe(4);
+    expect(pick(run(2, 0.76), run(4, 0.3), run(8, 0.2)).quietFinalThreads).toBe(4);
     // Nothing is under the limit: the fastest keeps the wait bearable.
     expect(pick(run(2, 3), run(4, 2), run(8, 1.5)).quietFinalThreads).toBe(8);
   });
@@ -123,14 +123,29 @@ describe('decideChoice', () => {
     expect(c).toMatchObject({ finalGpu: true, finalThreads: 4, quietFinalThreads: 4 });
   });
 
-  it('uses quiet live threads only when two windows fit inside one 4 s piece', () => {
+  it('uses quiet live threads only under the quiet live limit', () => {
     const live = [{ model: 'baseline' as const, useGpu: false, threads: 4, rtf: 0.3 }];
     const pick = (rtf: number, useGpu = false) =>
       decideChoice({ ...empty, live, quietLive: [{ useGpu, threads: 2, rtf }] });
-    expect(pick(0.13).quietLiveThreads).toBe(2);
-    expect(pick(0.14).quietLiveThreads).toBeUndefined();
+    expect(pick(0.09).quietLiveThreads).toBe(2);
+    expect(pick(0.1).quietLiveThreads).toBeUndefined();
     expect(pick(0.05, true).quietLiveThreads).toBeUndefined();
-    expect(pick(0.14)).toMatchObject({ live: true, liveThreads: 4 });
+    expect(pick(0.1)).toMatchObject({ live: true, liveThreads: 4 });
+  });
+
+  it('picks the pair that measured best on the 14700K: 2 final threads and 4 live threads', () => {
+    const cpu = (threads: number, rtf: number) => ({ useGpu: false, threads, rtf });
+    const c = decideChoice({
+      ...empty,
+      final: [cpu(2, 0.613), cpu(4, 0.323), cpu(8, 0.18)],
+      live: [{ ...cpu(4, 0.2), model: 'baseline' }],
+      quietLive: [cpu(2, 0.121)],
+    });
+    expect(resolvePerformance('balanced', hw, c)).toMatchObject({
+      finalThreads: 2,
+      liveThreads: 4,
+      liveAudioContext: 768,
+    });
   });
 
   it('ignores non-finite and non-positive timings', () => {

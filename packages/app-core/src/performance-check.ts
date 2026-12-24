@@ -13,15 +13,16 @@ export const CHECK_VERSION = 2;
 /** Live text needs headroom: a meeting has two live tracks. Provisional until calibrated. */
 export const LIVE_RTF_LIMIT = 0.4;
 /**
- * The quiet levels take the fewest threads whose final pass stays under this (an hour of audio in
- * at most half an hour), instead of the fastest. Provisional until calibrated.
+ * The quiet levels take the fewest threads whose final pass stays under this, instead of the
+ * fastest. The short check clip reads high: 0.61 on it was 0.39 on 15 minutes of audio
+ * (docs/plans/throttling-20261208.md), so 0.75 here means about half real time on a meeting.
  */
-export const QUIET_FINAL_RTF_LIMIT = 0.5;
+export const QUIET_FINAL_RTF_LIMIT = 0.75;
 /**
- * A live piece is at most 4 s, and each costs one whole 30 s model window. With two tracks talking,
- * two windows must finish every 4 s: 4 / 30 of the timed clip.
+ * For live text on fewer threads with the short window. 0.121 on the clip gave a 3.2 s typical
+ * delay with both tracks talking, over the 3 s target, so the limit sits below it with some margin.
  */
-export const QUIET_LIVE_RTF_LIMIT = 4 / 30;
+export const QUIET_LIVE_RTF_LIMIT = 0.09;
 /** A GPU run must beat the best CPU run by this fraction, or the CPU setting is kept. */
 export const GPU_MARGIN = 0.2;
 /** Tie margin: results within this fraction count as equal, and the smaller setting wins. */
