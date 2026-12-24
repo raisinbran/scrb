@@ -168,7 +168,7 @@ Raw sensor logs and the four Regiurn reports are not in the repo. They sit on Re
 
 ## Slice 2 as built (2026-12-23)
 
-Measured on Regiurn on 2026-12-23 (below). One target was missed, so merging needs the owner's decision. No model picker in V1: the Performance setting and the computer check cover it.
+Measured on Regiurn on 2026-12-23 (below). One target was missed, and the owner accepted the 95 C peaks on 2026-12-24. No model picker in V1: the Performance setting and the computer check cover it.
 
 | Level                         | Live text                                    | Final transcript and speaker step                                 |
 | ----------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
@@ -206,7 +206,7 @@ The installed engines and models, run from a separate harness, not from Scribe. 
 | Final, before: 4 threads (0.205 of real time) | 86 / 98 C      | 134 W         | 79%              | n/a                       | n/a     | n/a        |
 | Final, Balanced: 2 threads (0.39)             | 67 / 79 C      | 77 W          | 0%               | n/a                       | n/a     | n/a        |
 
-- **Targets.** The final transcript at 2 threads meets every target measured. Live text at Balanced meets all but one: its peak is 95 C (93 to 98) against a limit of 90 C, for 4 to 7% of the time. Live text at 2 threads misses the 3 s delay target. By the rule above, a missed target means the setting is rejected unless the owner accepts it.
+- **Targets.** The final transcript at 2 threads meets every target measured. Live text at Balanced meets all but one: its peak is 95 C (93 to 98) against a limit of 90 C, for 4 to 7% of the time. Live text at 2 threads misses the 3 s delay target. By the rule above, a missed target means the setting is rejected unless the owner accepts it. The owner accepted it on 2026-12-24.
 - **Speaker step**, 15 minutes of audio, one run each: 58 s and 105 W at 4 threads, 90 s and 67 W at 2.
 - **Check clip**, one timing each: large model 0.613 (2 threads), 0.323 (4), 0.180 (8); live model, 2 threads, 15 s window, two copies 0.121.
 - **Not measured.** Scribe itself, which also runs speech detection during a recording, so it will be somewhat heavier; recording integrity; the final transcript's quality bars; 3 live threads; any Mac.
