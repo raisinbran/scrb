@@ -3,7 +3,7 @@
 // Scribe process, then hands the recording to overnight.mjs --report for the lost-audio and drift checks.
 //
 // Usage: node app-run.mjs --app <Scribe.app or Scribe.exe> --work <fresh empty dir outside the repo>
-//          [--seconds N] (default 300) [--sample-seconds N] [--sound <file>] [--port N] [--final-hours N]
+//          [--quality fast|balanced|accurate] [--seconds N] (default 300) [--sample-seconds N] [--sound <file>] [--port N] [--final-hours N]
 // --sound is played for the whole run (macOS, afplay) and must be longer than it. The caller mutes the
 // speakers and keeps the computer awake. Stop early and safely: create a file named STOP in the work dir.
 import { execFile, spawn, spawnSync } from 'node:child_process';
@@ -184,7 +184,11 @@ async function main() {
   const settings = await call('getSettings');
   if (realpathSync(settings.storageLocation) !== library)
     throw new Error('the app is not on the test library; nothing was recorded');
-  await call('updateSettings', { location: { country: 'US', usState: 'NY' } });
+  const quality = arg('--quality');
+  await call('updateSettings', {
+    location: { country: 'US', usState: 'NY' },
+    ...(quality ? { transcriptionQuality: quality } : {}),
+  });
   const info = await call('getAppInfo');
   const setup = await call('getSetupStatus');
   say(`app ${JSON.stringify(info)} setup ${JSON.stringify(setup)}`);
