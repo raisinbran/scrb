@@ -4,6 +4,7 @@
 //
 // Usage: node app-run.mjs --app <Scribe.app or Scribe.exe> --work <fresh empty dir outside the repo>
 //          [--quality fast|balanced|accurate] [--seconds N] (default 300) [--sample-seconds N] [--sound <file>] [--port N] [--final-hours N]
+//          [--direct] (macOS: start the executable from this shell, so the shell's permissions apply)
 // --sound is played for the whole run (macOS, afplay) and must be longer than it. The caller mutes the
 // speakers and keeps the computer awake. Stop early and safely: create a file named STOP in the work dir.
 import { execFile, spawn, spawnSync } from 'node:child_process';
@@ -153,7 +154,13 @@ async function main() {
   cleanup.profile = profile;
   // `open` makes macOS hold the app itself responsible for its permissions, as when the owner starts it;
   // -g and -j keep it in the background and hidden.
-  if (process.platform === 'darwin')
+  // --direct skips `open`: macOS then holds the program that started this script responsible instead.
+  if (process.platform === 'darwin' && process.argv.includes('--direct'))
+    spawn(join(appPath, 'Contents', 'MacOS', 'Scribe'), flags, {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
+  else if (process.platform === 'darwin')
     await run('open', ['-n', '-g', '-j', '-a', appPath, '--args', ...flags]);
   else spawn(appPath, flags, { detached: true, stdio: 'ignore' }).unref();
 
