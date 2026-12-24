@@ -1,6 +1,6 @@
 {
   "name": "scrb",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Local, offline meeting recorder for Windows 11 and Apple Silicon Macs.",
   "license": "UNLICENSED",
