@@ -17,12 +17,12 @@ function show(backend: MockBackend) {
 describe('HelpScreen', () => {
   afterEach(cleanup);
 
-  it('shows all fourteen bundled manual sections on one page, with troubleshooting and known issues', async () => {
+  it('shows all fifteen bundled manual sections on one page, with troubleshooting and known issues', async () => {
     const backend = new MockBackend();
     show(backend);
-    expect(numberedManualSections).toHaveLength(14);
+    expect(numberedManualSections).toHaveLength(15);
     const nav = screen.getByRole('navigation', { name: 'Manual sections' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(17 + 3);
+    expect(within(nav).getAllByRole('button')).toHaveLength(18 + 3);
     expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: '14. Help and About' })).toBeTruthy();
     expect(screen.getByText(/searchable User Manual/)).toBeTruthy();
@@ -69,7 +69,7 @@ describe('HelpScreen', () => {
     fireEvent.change(search, { target: { value: '' } });
     expect(
       within(screen.getByRole('navigation', { name: 'Manual sections' })).getAllByRole('button'),
-    ).toHaveLength(17 + 3);
+    ).toHaveLength(18 + 3);
     backend.dispose();
   });
 

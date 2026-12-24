@@ -82,6 +82,59 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 
 **Help** (F1) contains this searchable User Manual, Troubleshooting and Known issues, alongside the version, credits and verified third-party notices. The manual is included in the installed app and can be read without an internet connection. **Open logs folder** in About shows the log files, which hold technical details and no transcript text or audio.
 
+## 15. Meeting notes from your own AI chat
+
+Scribe can help you turn a finished transcript into meeting notes, using an AI chat you already have, such as ChatGPT. Scribe never contacts the AI itself. It saves a transcript file for you to attach, and reads the answer you bring back. This is separate from the summary that Scribe makes on this computer, which is lower on the same tab.
+
+This section was checked against the app on `main` on 2026-12-24 by reading its screens and code, not by using an installed copy **(unverified)**.
+
+**Privacy.** The transcript file holds what everyone said, with speaker names. When you attach it to an AI chat, it leaves this computer, and that service decides how it is stored and used. Only share meetings you are allowed to share. The window recommends ChatGPT Business and warns that personal ChatGPT, Claude and Gemini accounts may train AI on your chats unless you turn that off in their settings.
+
+### Make the notes
+
+1. Open a finished meeting and choose its **Summary** tab. Under **Meeting notes from your AI chat**, choose **Prepare for AI chat**. The button stays greyed out until the final transcript is ready.
+2. Pick a **Notes format**. Nothing is picked the first time; after that, a new meeting starts with the format you used last.
+3. For **Agenda minutes**, add your agenda if you have one: use **Choose agenda file**, or type or paste it. Name the speakers first, because these notes use their initials.
+4. Choose **Save transcript file**. Scribe saves a text file in the meeting's exports folder and opens that folder.
+5. Choose **Copy message**.
+6. In your AI chat, start a new chat, attach the file, paste the message and send it. For ChatGPT, the window says which level to use.
+7. The message asks the AI for a file. Download that file, then pick it with **Choose reply file**. If the AI answered in the chat instead, copy its whole answer and paste it into the reply box.
+8. Choose **Add notes**.
+
+A very long meeting is split into numbered parts. Do steps 4 to 7 for each part, then choose **Add notes**.
+
+If you change the format or agenda after adding a reply, copy the new message and get a new reply. If the transcript changes while the window is open, Scribe adds nothing and asks you to save the file and start again.
+
+### Notes formats
+
+- **Agenda minutes:** short notes on what each person said, under your agenda's own items. Action Items and Open Discussion are added at the end if your agenda lacks them. Without an agenda, the AI picks the topics.
+- **By topic:** points under topics the AI picks, with decisions, actions and open points marked.
+- **Decisions and actions:** only what was decided, who does what, and what was left open.
+
+### Check the notes
+
+AI can be wrong or miss things, so the notes always carry the label **Unchecked draft**. Check each line against the recording before you rely on it.
+
+- **Times:** choose the time beside a note to play the recording from there.
+- **"Check" labels:** the note has a name or number that is not in the transcript lines it points to.
+- **Lines left out:** if Scribe cannot match part of the reply to the transcript, it leaves it out and says how many lines were skipped.
+- **No label is not proof:** Scribe checks that the transcript lines exist and contain the note's names and numbers. It does not check that they support what the note says.
+- **"May be outdated":** the transcript changed after you added the notes, for example because you corrected a word or renamed a speaker. The notes do not update by themselves.
+
+### Change, share or delete the notes
+
+- **Details:** Agenda minutes open with a header and a list of attendees. Scribe fills in the subject, the date and everyone who spoke. You type the rest, such as the location, the note taker and email addresses, and can add or remove attendees.
+- **Remove a line:** choose the X beside it. This cannot be undone. Agenda items and the main headings of Decisions and actions have no X. You cannot reword a line in Scribe; copy or save the notes and edit them there.
+- **Copy or save:** **Copy notes** puts the notes on the clipboard, and **Save as Word** asks where to save a Word file. Both say at the top that this is an unchecked draft, but they leave out the times and the "Check" labels, so check the notes in Scribe first. How they look in Word is **(unverified)**. **Export** does not include these notes.
+- **Replace:** takes you through the steps again. The new notes take the place of the old ones, and the details you typed stay.
+- **Delete notes:** asks you to confirm, then removes the notes and the details you typed. The agenda, recording, transcript and summary stay. So do files you already saved, including the transcript file in the exports folder.
+
+The notes and the agenda are kept with the meeting and are deleted when the meeting is deleted.
+
+### Files Scribe can read
+
+The agenda and the reply can each be a Word (.docx), PDF, saved email (.eml), web page (.html or .htm), Markdown (.md) or text (.txt) file of up to 25 MB. A scanned PDF holds only pictures of text, so Scribe cannot read it. If a file does not work, paste the text instead.
+
 ## Troubleshooting
 
 | Problem | Check first |
