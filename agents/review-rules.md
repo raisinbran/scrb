@@ -10,6 +10,7 @@
 - `APPROVED PENDING CHECKS <full head SHA>` is for a review finished while checks at that head are still queued or running. If a check has already failed or been cancelled, do not use it.
   - It counts as `APPROVED` once every check at that same SHA has passed, with no second review. Until then it approves nothing.
   - A check that fails or is cancelled voids it until that check passes at the same SHA.
+  - Only the newest run of a check at that SHA counts. An older run that a newer one replaced shows as cancelled; ignore it. Mac checks do not run on a PR that changes only documents, and are not missing.
   - Unfinished checks are the only condition allowed. An approval that depends on anything else, such as a fix, an answer or a missing record, is not a verdict.
   - It applies to reviews posted after this rule is on `main`. Earlier conditional reviews stay invalid.
 - Both approvals mean no unresolved blocker at that head. Notes that do not block go after the verdict, under their own heading, and never turn into blockers later.
