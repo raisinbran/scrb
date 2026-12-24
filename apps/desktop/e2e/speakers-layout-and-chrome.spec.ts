@@ -325,9 +325,18 @@ test('scroll bars show only under the pointer or while a key scrolls, and move n
     // Page Down right after choosing a chapter reads on, and shows the bar for a moment.
     const chapter = page.getByRole('button', { name: '1. Before you start' });
     await focusByTab(page, chapter);
+    await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
+    // The mark lasts one second, which a slow machine can miss, so the page itself watches for it.
+    const bar = await panel.evaluateHandle((element) => {
+      const seen = { shown: false };
+      new MutationObserver(() => {
+        if (element.hasAttribute('data-scroll-bar')) seen.shown = true;
+      }).observe(element, { attributeFilter: ['data-scroll-bar'] });
+      return seen;
+    });
     await page.keyboard.press('PageDown');
     await expect.poll(top).toBeGreaterThan(0);
-    await expect(panel).toHaveAttribute('data-scroll-bar', '');
+    await expect.poll(() => bar.evaluate((seen) => seen.shown)).toBe(true);
     await expect(panel).not.toHaveAttribute('data-scroll-bar', '');
     await expect.poll(thumb).toBe(hidden);
 
