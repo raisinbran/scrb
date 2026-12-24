@@ -107,6 +107,21 @@ const arg = (name, fallback) => {
   return at > 0 ? process.argv[at + 1] : fallback;
 };
 
+/** What a failed or interrupted run must undo: the recording, the sound and the test copy of the app. */
+const cleanup = { call: null, recording: false, player: null, profile: null };
+
+async function stopEverything() {
+  cleanup.player?.kill();
+  if (cleanup.recording) {
+    cleanup.recording = false;
+    await Promise.race([cleanup.call('stopRecording').catch(() => null), sleep(60_000)]);
+  }
+  if (!cleanup.profile) return;
+  // Only the test copy this script started, found by its own profile folder.
+  const [root] = processTree(await listProcesses(), cleanup.profile);
+  if (root) process.kill(root.pid);
+}
+
 async function main() {
   const work = assertEvidenceDir(arg('--work'), [resolve(here, '..', '..')]);
   const appPath = resolve(arg('--app'));
@@ -135,6 +150,7 @@ async function main() {
     `--user-data-dir=${profile}`,
     `--remote-debugging-port=${port}`,
   ];
+  cleanup.profile = profile;
   // `open` makes macOS hold the app itself responsible for its permissions, as when the owner starts it;
   // -g and -j keep it in the background and hidden.
   if (process.platform === 'darwin')
@@ -163,6 +179,7 @@ async function main() {
     if (!answer?.ok) throw new Error(`${name}: ${JSON.stringify(answer)}`);
     return answer.value;
   };
+  cleanup.call = call;
 
   const settings = await call('getSettings');
   if (realpathSync(settings.storageLocation) !== library)
@@ -175,16 +192,23 @@ async function main() {
 
   const sound = arg('--sound');
   const player = sound ? spawn('afplay', [sound], { stdio: 'ignore' }) : null;
+  cleanup.player = player;
   let playerExit = null;
   player?.on('exit', (code) => (playerExit = { code, at: new Date().toISOString() }));
   await sleep(2000);
 
   const startWall = new Date();
   const started = performance.now();
+  cleanup.recording = true;
   const { meetingId } = await call('startRecording', {});
   const clock = () => performance.now() - started;
   say(`recording ${meetingId}; expected finish ${new Date(+startWall + seconds * 1000)}`);
-  const audio = join(library, 'meetings', meetingId, 'audio');
+  // The library is new, so its one meeting is this recording. Folder names are dates, not ids.
+  const [folder, ...others] = readdirSync(join(library, 'meetings')).filter(
+    (name) => !name.startsWith('.'),
+  );
+  if (!folder || others.length > 0) throw new Error('expected exactly one meeting folder');
+  const audio = join(library, 'meetings', folder, 'audio');
 
   // Sealing removes the original chunk logs; a second name for the same file keeps them.
   const linked = new Set();
@@ -286,6 +310,7 @@ async function main() {
   }
   say(`ending: ${stopReason}`);
   if (stopReason !== 'RECORDING ENDED EARLY') await call('stopRecording');
+  cleanup.recording = false;
   const stopMs = clock();
   player?.kill();
   const manifest = (track) => join(audio, track, 'chunks.json');
@@ -384,12 +409,17 @@ async function main() {
   writeFileSync(join(work, 'REPORT.txt'), `${text.join('\n')}\n`);
   say(`\n${text.join('\n')}`);
   await browser.close();
-  // Only the test copy this script started, found by its own profile folder.
-  const [root] = processTree(await listProcesses(), profile);
-  if (root && status !== 'finalPassRunning') process.kill(root.pid);
+  if (status !== 'finalPassRunning') await stopEverything();
   say(`evidence: ${work}; test library kept at ${temp}`);
   process.exit(passed ? 0 : 1);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
-  await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const giveUp = async (reason) => {
+    console.error(reason);
+    await stopEverything();
+    process.exit(1);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => giveUp(signal));
+  await main().catch(giveUp);
+}
