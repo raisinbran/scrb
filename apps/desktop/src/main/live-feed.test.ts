@@ -397,6 +397,17 @@ describe('applyLivePerformance', () => {
     expect(out?.whisper).toEqual({ threads: 3, audioContext: 768, language: 'en' });
   });
 
+  it('uses the quiet live window unless the file states its own', () => {
+    const plan = { live: true, liveThreads: 2, liveAudioContext: 768 };
+    const plain = { ...base, whisper: undefined } as unknown as LiveSetup;
+    expect(applyLivePerformance(plain, plan, false)?.whisper).toEqual({
+      threads: 2,
+      audioContext: 768,
+    });
+    const stated = { ...base, whisper: { audioContext: 1000 } } as unknown as LiveSetup;
+    expect(applyLivePerformance(stated, plan, false)?.whisper?.audioContext).toBe(1000);
+  });
+
   it('applies the measured GPU choice, but never over a useGpu the file states', () => {
     expect(
       applyLivePerformance(base, { live: true, liveThreads: 3, liveGpu: true }, false)?.whisper,

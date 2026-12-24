@@ -10,9 +10,9 @@ import { errorMessage } from '../../lib/use-action.ts';
 import styles from '../SettingsScreen.module.css';
 
 export const QUALITY_NAMES: Record<TranscriptionQuality, string> = {
-  fast: 'Fast',
+  fast: 'Light',
   balanced: 'Balanced',
-  accurate: 'Best quality',
+  accurate: 'Full power',
 };
 
 /** The benchmark lives outside the Settings Save and Discard draft: it measures, it does not edit. */
@@ -71,7 +71,7 @@ export function describeCheck(summary: PerformanceCheckSummary): string {
     year: 'numeric',
   });
   if (summary.outcome === 'slow')
-    return `Checked ${date}. This computer is slow, so Fast is recommended and live text is off.`;
+    return `Checked ${date}. This computer is slow, so Light is recommended and live text is off.`;
   const parts = [
     `${QUALITY_NAMES[summary.recommendedQuality]} recommended`,
     summary.liveText ? 'live text on' : 'live text off',
@@ -89,7 +89,7 @@ export function PerformanceCheckRow({ check }: { check: ReturnType<typeof usePer
     <div className={styles.benchmark}>
       <Tooltip
         placement="above"
-        label="Times this computer and recommends the best way to process recordings on it."
+        label="Times this computer, recommends a Performance level and sets how hard each level works it."
       >
         <Button className={styles.benchmarkButton} onClick={running ? cancel : () => void run()}>
           {running ? 'Cancel' : summary ? 'Re-run computer benchmark' : 'Run computer benchmark'}

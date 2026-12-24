@@ -8,9 +8,20 @@ import path from 'node:path';
  * audio time, so lower is faster.
  */
 
-export const CHECK_VERSION = 1;
+/** 2: adds the quiet settings and times live text with the model it really uses. */
+export const CHECK_VERSION = 2;
 /** Live text needs headroom: a meeting has two live tracks. Provisional until calibrated. */
 export const LIVE_RTF_LIMIT = 0.4;
+/**
+ * The quiet levels take the fewest threads whose final pass stays under this (an hour of audio in
+ * at most half an hour), instead of the fastest. Provisional until calibrated.
+ */
+export const QUIET_FINAL_RTF_LIMIT = 0.5;
+/**
+ * A live piece is at most 4 s, and each costs one whole 30 s model window. With two tracks talking,
+ * two windows must finish every 4 s: 4 / 30 of the timed clip.
+ */
+export const QUIET_LIVE_RTF_LIMIT = 4 / 30;
 /** A GPU run must beat the best CPU run by this fraction, or the CPU setting is kept. */
 export const GPU_MARGIN = 0.2;
 /** Tie margin: results within this fraction count as equal, and the smaller setting wins. */
@@ -40,6 +51,8 @@ export interface LiveRun extends WhisperRun {
   /** Which live model was timed, with two simultaneous streams. */
   model: 'baseline' | 'accurate';
 }
+/** The baseline live model timed with the short window the quiet level uses, on two streams. */
+export type QuietLiveRun = WhisperRun;
 export interface SherpaRun {
   threads: number;
   rtf: number;
@@ -48,6 +61,7 @@ export interface SherpaRun {
 /** Stages that did not finish are simply empty; the resolver keeps its fixed rule for them. */
 export interface Measurements {
   live: LiveRun[];
+  quietLive: QuietLiveRun[];
   final: WhisperRun[];
   sherpa: SherpaRun[];
   /** True only when the very first probe did not finish inside its budget; other fields are then ignored. */
@@ -60,9 +74,13 @@ export interface CheckChoice {
   /** Threads and GPU measured for the baseline live model. */
   liveThreads?: number;
   liveGpu?: boolean;
+  /** Fewest threads that keep live text up with the short window; unset when none did. */
+  quietLiveThreads?: number;
   /** Set only when the accurate live model was timed and passed; its own measured settings. */
   accurate?: { threads: number; gpu: boolean };
   finalThreads?: number;
+  /** Fewest threads that finish the final pass in reasonable time, for the quiet levels. */
+  quietFinalThreads?: number;
   finalGpu?: boolean;
   sherpaThreads?: number;
   /** The PC is too slow for anything but Fast. */
@@ -88,6 +106,13 @@ function best<T extends { rtf: number; threads: number }>(runs: T[]): T | undefi
     .sort((a, b) => a.threads - b.threads || a.rtf - b.rtf)[0];
 }
 
+/** The run with the fewest threads that stays under the limit. */
+function quietest<T extends WhisperRun>(runs: T[], useGpu: boolean, limit: number): T | undefined {
+  return runs
+    .filter((r) => r.useGpu === useGpu && usable(r.rtf) && r.rtf <= limit)
+    .sort((a, b) => a.threads - b.threads || a.rtf - b.rtf)[0];
+}
+
 /** GPU only when it clearly beats the best CPU run; otherwise the CPU run is chosen. */
 function bestWithGpu<T extends WhisperRun>(runs: T[]): T | undefined {
   const cpu = best(runs.filter((r) => !r.useGpu));
@@ -105,6 +130,10 @@ export function decideChoice(m: Measurements): CheckChoice {
   if (final) {
     choice.finalThreads = final.threads;
     choice.finalGpu = final.useGpu;
+    // On a PC where no setting is under the limit, the fastest one keeps the wait bearable.
+    choice.quietFinalThreads = (
+      quietest(m.final, final.useGpu, QUIET_FINAL_RTF_LIMIT) ?? final
+    ).threads;
   }
 
   const sherpa = best(m.sherpa);
@@ -123,6 +152,8 @@ export function decideChoice(m: Measurements): CheckChoice {
     choice.live = true;
     choice.liveThreads = baseline.threads;
     choice.liveGpu = baseline.useGpu;
+    const quiet = quietest(m.quietLive, baseline.useGpu, QUIET_LIVE_RTF_LIMIT);
+    if (quiet) choice.quietLiveThreads = quiet.threads;
   } else if (m.live.some((r) => r.model === 'baseline' && usable(r.rtf))) {
     choice.live = false;
   }
@@ -170,11 +201,21 @@ export function parseChoice(raw: unknown): CheckChoice | null {
       (v) => (c.liveThreads = v),
     ) &&
     field('liveGpu', isBool, (v) => (c.liveGpu = v)) &&
+    field(
+      'quietLiveThreads',
+      (v): v is number => isInt(v, 1, 64),
+      (v) => (c.quietLiveThreads = v),
+    ) &&
     field('accurate', accurate, (v) => (c.accurate = { threads: v.threads, gpu: v.gpu })) &&
     field(
       'finalThreads',
       (v): v is number => isInt(v, 1, 64),
       (v) => (c.finalThreads = v),
+    ) &&
+    field(
+      'quietFinalThreads',
+      (v): v is number => isInt(v, 1, 64),
+      (v) => (c.quietFinalThreads = v),
     ) &&
     field('finalGpu', isBool, (v) => (c.finalGpu = v)) &&
     field(
