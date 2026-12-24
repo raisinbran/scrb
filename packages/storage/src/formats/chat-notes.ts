@@ -21,7 +21,7 @@ export interface ChatNotesAttendee {
 
 export type ChatNotesFormat = 'minutes' | 'topics' | 'decisions';
 
-/** `chat-notes.json`: an unchecked draft from the user's own ChatGPT. The pasted replies are not kept. */
+/** `chat-notes.json`: an unchecked draft from the user's own AI chat. The replies are not kept. */
 export interface ChatNotesFile {
   schemaVersion: 1;
   meetingId: string;

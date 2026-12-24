@@ -1,5 +1,5 @@
 /**
- * Meeting notes from the user's own ChatGPT: builds the transcript file they attach and the message they
+ * Meeting notes from the user's own AI chat: builds the transcript file they attach and the message they
  * paste, and reads the replies back. No model and no network. The checks here show that a note's lines exist and that its names
  * and numbers are in them. They do not show that the lines support the note.
  */
@@ -127,7 +127,8 @@ interface Row {
   text: string;
   /** Index into the agenda. */
   agenda?: number;
-  lines?: [number, number];
+  /** Every range it cites. The first one is where the note plays from. */
+  lines?: [number, number][];
 }
 
 /** The lines of a reply's code blocks, or of the whole reply if it was copied without them. */
@@ -140,16 +141,22 @@ function rowsOf(reply: string, agenda: AgendaItem[]): Row[] {
     const marked = /^(?:(\d+[.)])|([•·*])|([o○◦])|([-–—]))\s+/.exec(line);
     // Text copied without its marks is most often notes.
     const mark = marked ? marked.slice(1).findIndex((group) => group !== undefined) : 2;
-    const label = /\s*\[(?:A(\d+)|L(\d+)(?:\s*[-–]\s*L?(\d+))?(?:[,;][^\]]*)?)\]\W*$/.exec(line);
+    const label = /(?:\s*[,;]?\s*\[(?:A\d+|L\d+(?:\s*[-–]\s*L?\d+)?(?:[,;][^\]]*)?)\])+\W*$/.exec(
+      line,
+    );
+    const item = /\[A(\d+)\]/.exec(label?.[0] ?? '');
+    const cited = [...(label?.[0] ?? '').matchAll(/L(\d+)(?:\s*[-–]\s*L?(\d+))?/g)].map(
+      ([, first, last]): [number, number] => [Number(first), Number(last ?? first)],
+    );
     const text = line
       .slice(marked?.[0].length ?? 0, label?.index)
       .replace(/\s+/g, ' ')
       .trim();
     const row: Row = { mark, text };
-    if (label?.[2]) row.lines = [Number(label[2]), Number(label[3] ?? label[2])];
+    if (cited.length > 0) row.lines = cited;
     const same = words(text).join(' ');
-    const at = label?.[1]
-      ? Number(label[1]) - 1
+    const at = item
+      ? Number(item[1]) - 1
       : label
         ? -1
         : agenda.findIndex((item) => words(item.text).join(' ') === same);
@@ -180,8 +187,11 @@ function noteOf(
   part: NotesPart,
   people: Map<string, string>,
 ): Node['note'] | null {
-  const [firstLine, lastLine] = cite!;
-  if (firstLine < part.firstLine || lastLine > part.lastLine || lastLine < firstLine) return null;
+  const inPart = ([first, last]: [number, number]) =>
+    first >= part.firstLine && last <= part.lastLine && last >= first;
+  if (!cite!.every(inPart)) return null;
+  const [firstLine, lastLine] = cite![0]!;
+  const cited = cite!.flatMap(([first, last]) => lines.slice(first - 1, last));
   if (text.length > MAX_NOTE_CHARS) return null;
   return {
     kind: 'note',
@@ -190,7 +200,7 @@ function noteOf(
     firstLine,
     lastLine,
     startSec: lines[firstLine - 1]!.startSec,
-    missing: missingFrom(text, lines, lines.slice(firstLine - 1, lastLine), people),
+    missing: missingFrom(text, lines, cited, people),
   };
 }
 
@@ -365,7 +375,7 @@ export function readNotesReplies(
   );
   const open = items.findIndex(({ section }) => section === 'open');
   const under: Node[][] = items.map(() => []);
-  /** Numbered items that ChatGPT chose. */
+  /** Numbered items that the AI chose. */
   const own: Node[] = [];
   let skipped = 0;
   for (const [index, part] of parts.entries()) {

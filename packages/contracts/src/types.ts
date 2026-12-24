@@ -533,17 +533,17 @@ export interface SummaryProgress {
   message?: string;
 }
 
-// Meeting notes from the user's own ChatGPT
+// Meeting notes from the user's own AI chat
 
 /**
- * `minutes`: what each person said, under the meeting's agenda. `topics`: under topics that ChatGPT picks.
+ * `minutes`: what each person said, under the meeting's agenda. `topics`: under topics that the AI picks.
  * `decisions`: only decisions, actions and open points.
  */
 export type NotesFormat = 'minutes' | 'topics' | 'decisions';
 
 export interface NotesLayout {
   format: NotesFormat;
-  /** The agenda the user pasted, used by `minutes`. It may be empty. */
+  /** The agenda the user chose or pasted, used by `minutes`. It may be empty. */
   agenda: string;
 }
 
@@ -571,7 +571,7 @@ export interface NotesPrompt {
 /** One line of the notes, in reading order. Level 0 is a numbered item and 3 is the deepest. */
 export interface ChatNotesLine {
   id: string;
-  /** `agenda`: the agenda's own words. `topic`: a title ChatGPT added. `note`: what was said. */
+  /** `agenda`: the agenda's own words. `topic`: a title the AI added. `note`: what was said. */
   kind: 'agenda' | 'topic' | 'note';
   level: number;
   text: string;
@@ -602,13 +602,18 @@ export interface NotesDetails {
 export type SaveNotesFileResult =
   { ok: true; fileName: string } | { ok: false; reason: 'transcriptChanged' };
 
+/** `text` keeps the document's numbering and indentation. `tooLong`: more text than the calls for this purpose accept. */
+export type PickNotesDocumentResult =
+  | { ok: true; fileName: string; text: string }
+  | { ok: false; fileName: string; reason: 'unreadable' | 'empty' | 'tooLong' };
+
 /** An unchecked draft: nothing here shows that the transcript supports a note. */
 export interface ChatNotes {
   meetingId: MeetingId;
   addedAt: string;
   /** The transcript changed after the notes were added. */
   outdated: boolean;
-  /** Rows of the pasted replies that could not be used. */
+  /** Rows of the replies that could not be used. */
   skipped: number;
   format: NotesFormat;
   details: NotesDetails;

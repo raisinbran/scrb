@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -10,16 +11,19 @@ import {
   type NotesPrompt,
   type SaveNotesFileResult,
 } from '@scrb/contracts';
+import type { ExportNotes } from '@scrb/export';
 import {
   atomicWriteFile,
   StaleRevisionError,
   type ChatNotesFile,
   type ChatNotesFileLine,
   type Library,
+  type MeetingMeta,
 } from '@scrb/storage';
 import { buildNotesParts, initialsOf, readNotesReplies } from '@scrb/summary';
 import type { CallHandlers } from './dispatch.ts';
-import { exportFileStem } from './export.ts';
+import { exportFileStem, ExportRefused, saveWithDialog, type SaveDialogDeps } from './export.ts';
+import type { NotesDocxRenderer } from './export-worker.ts';
 import { requireMeeting, toEngineTranscript, UNKNOWN_SPEAKER } from './meetings.ts';
 
 type Request<K extends keyof BackendCalls> = BackendCalls[K]['request'];
@@ -30,6 +34,14 @@ const LAST_FORMAT_KEY = 'chatNotes.lastFormat';
 const FORMATS: readonly unknown[] = ['minutes', 'topics', 'decisions'] satisfies NotesFormat[];
 const isFormat = (value: unknown): value is NotesFormat => FORMATS.includes(value);
 
+const WHEN: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+};
 const NO_DETAILS: NotesDetails = { location: '', facilitator: '', noteTaker: '', attendees: [] };
 
 /** Adds everyone who spoke and is not listed yet. What the user typed stays. */
@@ -57,12 +69,55 @@ function withoutLine(lines: ChatNotesFileLine[], id: string): ChatNotesFileLine[
   });
 }
 
-/** Meeting notes from the user's own ChatGPT. Nothing here sends anything: the user carries the text both ways. */
-export function createChatNotesHandlers(
-  library: Library,
-  revealPath: (file: string) => void,
-  now: () => Date = () => new Date(),
-): CallHandlers {
+export interface ChatNotesDeps {
+  library: Library;
+  revealPath(file: string): void;
+  save: SaveDialogDeps;
+  renderNotes: NotesDocxRenderer;
+  now?(): Date;
+}
+
+/** The notes as the screen shows them, for a Word file. */
+function toExportNotes({ title, date }: MeetingMeta, notes: SavedNotes): ExportNotes {
+  const { details, format, lines } = notes;
+  return {
+    title,
+    notice: 'Unchecked draft from an AI chat',
+    minutes:
+      format === 'minutes'
+        ? {
+            fields: [
+              ['Subject:', title],
+              ['Date/Time:', new Date(date).toLocaleString(undefined, WHEN)],
+              ['Location:', details.location],
+              ['Meeting facilitator:', details.facilitator],
+              ['Note taker(s):', details.noteTaker],
+            ],
+            attendees: details.attendees.map(({ initials, ...person }) => ({
+              ...person,
+              name: initials ? `${person.name} (${initials})` : person.name,
+            })),
+            distribution: details.attendees
+              .map(({ name }) => name)
+              .filter(Boolean)
+              .join('; '),
+          }
+        : null,
+    lines: lines.map(({ level, text }) => {
+      const label = format === 'topics' ? /^(?:Decision|Action|Open):/.exec(text)?.[0] : undefined;
+      return label ? { level, label, text: text.slice(label.length).trim() } : { level, text };
+    }),
+  };
+}
+
+/** Meeting notes from the user's own AI chat. Nothing here sends anything: the user carries the text both ways. */
+export function createChatNotesHandlers({
+  library,
+  revealPath,
+  save,
+  renderNotes,
+  now = () => new Date(),
+}: ChatNotesDeps): CallHandlers {
   const toNotes = async (file: ChatNotesFile): Promise<ChatNotes | null> => {
     if (!file.notes) return null;
     const { transcriptRevision, ...notes } = file.notes;
@@ -157,7 +212,7 @@ export function createChatNotesHandlers(
       const [root, actual] = await Promise.all([realpath(library.paths.root), realpath(folder)]);
       if (!actual.startsWith(root + path.sep)) throw new Error('exports folder outside library');
       const suffix = wanted.total > 1 ? `-part-${part}-of-${wanted.total}` : '';
-      const fileName = `${current.stem}-for-ChatGPT${suffix}.txt`;
+      const fileName = `${current.stem}-for-AI-chat${suffix}.txt`;
       const target = path.join(actual, fileName);
       await atomicWriteFile(target, wanted.file);
       revealPath(target);
@@ -222,6 +277,28 @@ export function createChatNotesHandlers(
         const lines = withoutLine(notes.lines, noteId);
         return lines && { ...notes, lines };
       });
+    },
+    saveNotesDocument: async (request): Promise<{ fileName: string } | null> => {
+      const { meetingId } = request as Request<'saveNotesDocument'>;
+      const meeting = await requireMeeting(library, meetingId);
+      const notes = (await library.readChatNotes(meetingId))?.notes;
+      if (!notes)
+        throw new ContractError({ code: 'notFound', message: 'This meeting has no notes.' });
+      try {
+        const target = await saveWithDialog(
+          save,
+          meeting,
+          'docx',
+          randomUUID(),
+          () => renderNotes(toExportNotes(meeting, notes)),
+          '-notes',
+        );
+        return target === null ? null : { fileName: path.basename(target) };
+      } catch (error) {
+        if (error instanceof ExportRefused)
+          throw new ContractError({ code: 'conflict', message: error.message });
+        throw error;
+      }
     },
     deleteChatNotes: async (request) => {
       const { meetingId } = request as Request<'deleteChatNotes'>;

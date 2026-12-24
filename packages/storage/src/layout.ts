@@ -35,7 +35,7 @@ export interface MeetingPaths {
   meta: string;
   transcript: string;
   summary: string;
-  /** Notes drafted by the user's own ChatGPT and pasted back. */
+  /** Notes drafted by the user's own AI chat. */
   chatNotes: string;
   /** Per-speaker voice embeddings for profile learning. Never exported or backed up. */
   voices: string;

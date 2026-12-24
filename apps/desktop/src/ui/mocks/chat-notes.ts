@@ -5,6 +5,34 @@ import type {
   TranscriptSegment,
 } from '@scrb/contracts';
 
+/** The documents the mock's file picker gives. */
+export const PICKED = {
+  agenda: {
+    fileName: 'Vendor call agenda.docx',
+    text: '1. Sign-up page\n    • Launch without the video\n    • Timeline\n2. Beta\n    • Sign-in crash\n3. Launch date',
+  },
+  reply: {
+    fileName: 'meeting-notes.txt',
+    text: [
+      '1. Sign-up page [A1]',
+      '   • Launch without the video [A2]',
+      '      o PN: The video is not finished. Suggests shipping the page without it. [L1]',
+      '         - S2: Agrees. The page works without it. [L2]',
+      '   • Timeline [A3]',
+      '      o PN: Will send the revised timeline by Friday. [L3]',
+      '2. Beta [A4]',
+      '   • Sign-in crash [A5]',
+      '      o S2: Some testers are signed out when they reopen the app. [L5]',
+      '3. Launch date [A6]',
+      '4. Action Items [A7]',
+      '   • Send the revised timeline',
+      '      o PN, by Friday. [L3]',
+      '5. Open Discussion [A8]',
+      '   • S2: Could the launch move to March? [L7]',
+    ].join('\n'),
+  },
+};
+
 const PART_WORDS = 90_000;
 
 const WANTED = {

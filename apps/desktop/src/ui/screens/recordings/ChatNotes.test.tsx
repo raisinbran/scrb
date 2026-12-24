@@ -83,7 +83,7 @@ describe('meeting notes from ChatGPT', () => {
     await pick();
     await typeAgenda();
     fireEvent.click(await button('Save transcript file'));
-    expect(await screen.findByText('Saved: transcript-for-ChatGPT.txt')).toBeTruthy();
+    expect(await screen.findByText('Saved: transcript-for-AI-chat.txt')).toBeTruthy();
     fireEvent.click(await button('Copy message'));
     expect(await screen.findByText('Copied')).toBeTruthy();
     // Copied straight after typing, so it must hold the agenda as typed.

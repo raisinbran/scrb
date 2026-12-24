@@ -15,6 +15,8 @@ export type {
 } from './layout.js';
 export type { PageOptions, PageSize } from './page.js';
 export { renderDocx } from './render-docx.js';
+export { renderNotesDocx } from './render-notes.js';
+export type { ExportNotes, ExportNotesLine } from './render-notes.js';
 export { formatVttTime, renderVtt } from './render-vtt.js';
 export type { VttOptions } from './render-vtt.js';
 export { renderHtml } from './render-html.js';

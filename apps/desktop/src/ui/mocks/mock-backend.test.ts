@@ -580,7 +580,7 @@ describe('MockBackend', () => {
     });
   });
 
-  it('takes pasted ChatGPT notes, refuses bad ones, and removes and deletes them', async () => {
+  it('takes notes from an AI chat, refuses bad ones, and removes and deletes them', async () => {
     const meetingId = LONG_MEETING_ID;
     expect(await backend.call('getNotesPrompt', { meetingId })).toMatchObject({
       layout: null,
@@ -591,7 +591,7 @@ describe('MockBackend', () => {
     expect(parts).toHaveLength(1);
     expect(await backend.call('saveNotesFile', { meetingId, revision, part: 1 })).toEqual({
       ok: true,
-      fileName: 'transcript-for-ChatGPT.txt',
+      fileName: 'transcript-for-AI-chat.txt',
     });
     expect(await backend.call('addChatNotes', { meetingId, revision, replies: ['Sure!'] })).toEqual(
       { ok: false, reason: 'unreadable', part: 1 },
