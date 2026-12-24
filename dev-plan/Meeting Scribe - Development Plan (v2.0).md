@@ -10,6 +10,8 @@ Build the app in nine gated phases, proving audio capture on both machines befor
 
 **Amendment, Oct 29, 2026 (owner approved):** audio file import added to V1 (Requirements item 15). It adds work to Phases 3, 4 and 7 and no new phase.
 
+**Amendment, Dec 22, 2026 (owner approved):** using learned words in later meetings is removed from V1 (Requirements amendment of the same date). Gate 5 now covers only the persistence of corrections.
+
 **Authorization:** Phase 0 throwaway spikes are authorized now, in a separate scratch repository, exempt from Planner and comment review. Phase 1 starts the real repository after Gate 0 passes.
 
 **Team:** one developer (you), assisted by AI coding agents. Every gate is approved by you.
@@ -176,9 +178,9 @@ Live multi-speaker diarization on the meeting track, speaker relabeling in the f
 
 ### Phase 5: Corrections and vocabulary
 
-Word and phrase selection during recording, the inline editor, undo/redo, separate correction layer, frozen corrected spans in the final pass, the Vocabulary screen, and vocabulary hints in later meetings.
+Word and phrase selection during recording, the inline editor, undo/redo, separate correction layer, frozen corrected spans in the final pass, the Vocabulary screen, and vocabulary hints in later meetings (hints are not in V1, amendment Dec 22, 2026).
 
-**Gate 5:** 100% of corrections survive restarts and final passes; learned terms improve recognition without exceeding the false-replacement limit.
+**Gate 5:** 100% of corrections survive restarts and final passes.
 
 ### Phase 6: Summaries
 
