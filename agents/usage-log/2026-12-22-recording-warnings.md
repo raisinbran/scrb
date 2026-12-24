@@ -1,0 +1,1 @@
+| 2026-12-22 (PT) | Claude Code / cloud container | Real low-disk, silent-microphone and meeting-app-closed warnings during a recording. | 17:12 | 17:20 | unavailable -> unavailable | unavailable -> unavailable | unavailable | implementation / Opus / unavailable | 0 | Built and unit-tested; pending CI and independent review | Meters unavailable from this session. |
