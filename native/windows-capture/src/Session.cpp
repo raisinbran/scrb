@@ -559,7 +559,8 @@ void Session::DoSelectSource(const Command& cmd) {
     nextSpec.pid = pid;
     if (!nextFollowApp.empty()) nextSpec.deviceId = ReadAppOutput(nextFollowApp, pid, "").deviceId;
 
-    if (nextSpec.kind == previous.kind && nextSpec.pid == previous.pid &&
+    // A closed stream is opened again even when nothing else changed.
+    if (s.track->streamOpen() && nextSpec.kind == previous.kind && nextSpec.pid == previous.pid &&
         nextSpec.deviceId == previous.deviceId && nextFollowApp == previousFollowApp)
         return Reply(cmd, true);
 
@@ -820,6 +821,7 @@ void Session::TickSecond(int64_t now) {
         // The core owns the grace period and auto-pause (owner decision on Q6).
         Emit("sourceChanged", JsonObject().Bool("alive", false).Str("track", "meeting").Str("reason", "targetExited")
                                   .Int("pid", targetPid_));
+        if (log_) log_->Record(JsonObject().Str("event", "meetingAppClosed").Done());
         Slot& s = slots_[kMeeting];
         s.track->CloseStream();
         s.track->Post([](TrackPipeline& p) { p.OnSourceChanged("none"); });

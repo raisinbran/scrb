@@ -202,6 +202,8 @@ interface SessionEvent {
     | 'open'
     | 'meetingOpened'
     | 'meetingFailed'
+    /** Windows: the picked app closed, so its stream was closed too. */
+    | 'meetingAppClosed'
     | 'restart'
     | 'pause'
     | 'resume'
@@ -697,7 +699,10 @@ export async function sealAudio(
   const gaps: AudioSpan[] = paused.map((span) => ({ kind: 'paused', track: 'both', ...span }));
   const meetingFailures: { startNs: number; endNs: number }[] = [];
   let meetingFailedAt: number | null = null;
+  let appStayedClosed = false;
   for (const event of sessionEvents) {
+    if (event.event === 'meetingAppClosed') appStayedClosed = true;
+    if (event.event === 'meetingOpened') appStayedClosed = false;
     if (event.event === 'meetingFailed') meetingFailedAt ??= event.atNs;
     if (event.event === 'meetingOpened' && meetingFailedAt !== null) {
       meetingFailures.push({ startNs: meetingFailedAt, endNs: event.atNs });
@@ -707,10 +712,12 @@ export async function sealAudio(
   if (meetingFailedAt !== null) meetingFailures.push({ startNs: meetingFailedAt, endNs });
   for (const [track, value] of present) {
     const found = trackGaps(track, value.chunks, paused, restarts, lateStartNs);
-    const permissionLost = value.chunks.at(-1)?.closeReason === 'permission';
+    // A Stop explains a track that ends early, unless its sound was already lost by then.
+    const lostUntilEnd =
+      value.chunks.at(-1)?.closeReason === 'permission' || (track === 'meeting' && appStayedClosed);
     if (
       value.chunks.length === 0 ||
-      (value.endNs < endNs - MIN_GAP_NS && (!stopped || permissionLost))
+      (value.endNs < endNs - MIN_GAP_NS && (!stopped || lostUntilEnd))
     ) {
       found.push({ kind: 'audioMissing', track, startNs: value.endNs, endNs });
     }
@@ -721,8 +728,8 @@ export async function sealAudio(
         const streamFailed = value.chunks.some(
           (chunk) => chunk.startNs === gap.endNs && KNOWN_LOSS_REASONS.has(chunk.openReason),
         );
-        const knownPermissionLoss =
-          permissionLost && gap.startNs === value.endNs && gap.endNs === endNs;
+        const knownLossUntilEnd =
+          lostUntilEnd && gap.startNs === value.endNs && gap.endNs === endNs;
         const knownMeetingFailure =
           track === 'meeting' &&
           meetingFailures.some(
@@ -732,7 +739,7 @@ export async function sealAudio(
           gap.kind === 'audioMissing' &&
           !workerDown &&
           !streamFailed &&
-          !knownPermissionLoss &&
+          !knownLossUntilEnd &&
           !knownMeetingFailure
         ) {
           gap.kind = 'possiblyMissing';
