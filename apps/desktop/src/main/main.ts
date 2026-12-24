@@ -10,7 +10,7 @@ import {
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { IPC_EVENT_CHANNEL, type RecordingState } from '@scrb/contracts';
+import { IPC_EVENT_CHANNEL, type CallRequest, type RecordingState } from '@scrb/contracts';
 import { openBackend, type BackendRecovery } from './backend.ts';
 import { registerCallHandlers } from './ipc.ts';
 import { isTrustedSenderEvent, type AppTrust } from './app-trust.ts';
@@ -38,6 +38,7 @@ import {
   shouldGuardLastMainWindowClose,
   type QuitActivity,
 } from './quit.ts';
+import { createQuitQuestion } from './quit-question.ts';
 import {
   APP_ORIGIN,
   denyAllPermissions,
@@ -79,9 +80,17 @@ let readCriticalActivity = (): QuitActivity => ({
   recovering: false,
 });
 
-const quitGuard = createSafeQuitGuard({
-  activity: () => readCriticalActivity(),
-  confirm: async (activity) => {
+const quitQuestion = createQuitQuestion({
+  send: (question) => {
+    const window = mainWindows().find((candidate) => !candidate.isDestroyed());
+    if (!window) return false;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    window.webContents.send(IPC_EVENT_CHANNEL, 'quitAsked', question);
+    return true;
+  },
+  askNatively: async (activity) => {
     const work = [
       activity.recording ? 'a recording' : null,
       activity.finalPass ? 'final transcription' : null,
@@ -94,8 +103,8 @@ const quitGuard = createSafeQuitGuard({
       title: 'Scribe is still working',
       message: `Scribe has ${work.join(' and ')} in progress.`,
       detail:
-        'Keep recording or processing to return to Scribe. If you quit, Scribe will try to seal any active recording and eligible interrupted work may need to retry from the beginning. A crash or forced system shutdown may interrupt this work.',
-      buttons: ['Keep recording / Keep processing', 'Quit and retry later'],
+        'If you quit now, a recording ends here and its audio is saved, a transcript repeats its unfinished step the next time you open Scribe, and an import has to be started again.',
+      buttons: ['Keep Scribe open', 'Quit'],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
@@ -105,6 +114,11 @@ const quitGuard = createSafeQuitGuard({
       : await dialog.showMessageBox(options);
     return result.response === 1;
   },
+});
+
+const quitGuard = createSafeQuitGuard({
+  activity: () => readCriticalActivity(),
+  confirm: (activity) => quitQuestion.ask(activity),
   quit: () => app.quit(),
 });
 
@@ -313,11 +327,15 @@ function createMainWindow(
   });
   lockDownContents(window.webContents, appUrl);
   // A reloaded or lost page cannot release what it was granted, so grants end here.
+  const pageLost = (): void => {
+    stopPlayback();
+    quitQuestion.windowLost();
+  };
   window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-    if (isMainFrame && !isSameDocument) stopPlayback();
+    if (isMainFrame && !isSameDocument) pageLost();
   });
-  window.webContents.on('render-process-gone', stopPlayback);
-  window.on('closed', stopPlayback);
+  window.webContents.on('render-process-gone', pageLost);
+  window.on('closed', pageLost);
   window.on('focus', refreshMainInFront);
   window.on('blur', refreshMainInFront);
   window.on('show', refreshMainInFront);
@@ -435,6 +453,8 @@ void app.whenReady().then(async () => {
     mini.show();
     return Promise.resolve();
   };
+  backend.handlers.answerQuit = async (request) =>
+    quitQuestion.answer(request as CallRequest<'answerQuit'>);
   registerCallHandlers(backend.handlers, (event) => isTrustedSenderEvent(event, appTrust));
   createMainWindow(backend.warning, backend.recovery, stopPlayback);
   // The mini window does not count as the app: with only it open, a second launch or the dock

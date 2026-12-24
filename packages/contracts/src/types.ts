@@ -741,6 +741,19 @@ export interface LibraryRecovery {
 
 export type LibraryRecoveryAction = 'switchToEarlier' | 'tryAgain' | 'openEarlierFolder';
 
+/** Asked before a quit that would interrupt work: what is running right now. */
+export interface QuitQuestion {
+  id: string;
+  recording: boolean;
+  finalPass: boolean;
+  importing: boolean;
+  /** Startup is still checking the library or finishing interrupted work. */
+  recovering: boolean;
+}
+
+/** `shown` says the window displays the question; the other two are the person's choice. */
+export type QuitAnswer = 'shown' | 'stay' | 'quit';
+
 export interface SetupStatus {
   models: ModelInfo[];
   permissions: Record<PermissionKind, PermissionState>;

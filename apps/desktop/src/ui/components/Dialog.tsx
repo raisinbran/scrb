@@ -22,7 +22,10 @@ export function Dialog({ title, onClose, size, children }: DialogProps) {
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    const first = panel.current?.querySelector<HTMLElement>('[data-autofocus], ' + FOCUSABLE);
+    // Asked for separately, because one combined selector finds whichever comes first in the page.
+    const first =
+      panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+      panel.current?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel.current)?.focus();
     return () => opener?.focus();
   }, []);
