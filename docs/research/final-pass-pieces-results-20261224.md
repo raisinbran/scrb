@@ -9,7 +9,26 @@
 - Three public AMI meetings (headset mix): ES2004b, IS1009b, TS3003b, about 110 minutes of audio.
 - `transcribeWholeFile` from `packages/transcription/src/whisper.ts` at `7b24c9e`, so the same arguments and punctuation retry as the app. whisper.cpp `284029c`, `large-v3-turbo-q5_0`, Silero VAD 6.2.0, 4 CPU threads, cloud container.
 - Cut rule: the middle of the longest pause found between 8 and 12 minutes after the previous cut, while more than 12 minutes remain. Pauses chosen ranged from 1.8 to 47 seconds.
-- Scored with `scripts/eval/score_ami_wer.py`. "Near cuts" counts only the 30 seconds each side of a cut.
+- Scored with `scripts/eval/score_ami_wer.py`; each word was written to the text file separated by spaces.
+- "Near cuts" covers the 30 seconds each side of every cut. That script's `--from` and `--to` trim only the reference, so this row trims both sides in the snippet below: reference words and transcript words whose start time falls in the window, for both variants. Each window is scored on its own, then errors and reference words are summed.
+
+```python
+# Run with scripts/eval on the import path. `cuts` are the pieces' start times in seconds
+# after the first; `words` is one variant's output, with times from the start of the meeting.
+from score_ami_wer import errors, normalize, reference
+
+def near_cuts(ann, meeting, words, cuts):
+    wrong = total = 0
+    for cut in cuts:
+        a, b = cut - 30, cut + 30
+        ref = reference(ann, meeting, "*", a, b)
+        hyp = normalize(" ".join(w["text"] for w in words if a <= w["startMs"] / 1000 < b))
+        wrong += errors(ref, hyp)
+        total += len(ref)
+    return wrong, total
+```
+
+Cuts used, in seconds: ES2004b 569.665, 1093.22, 1594.43, 2245.265; IS1009b 589.04, 1189.345, 1709.665; TS3003b 556.29, 1040.385, 1748.43.
 
 ## Word errors
 
