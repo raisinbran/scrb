@@ -75,6 +75,8 @@ describe('resolvePackagedSetup', () => {
     expect(final.tools.whisperCli).toBe(join(resources, 'bin', 'whisper-cli'));
     expect(final.models.segmentation).toBe(join(models, 'segmentation-model.int8.onnx'));
     expect(final.models.speechLive).toBe(join(models, 'ggml-small.en-q5_1.bin'));
+    // Without it the final transcript cannot save in pieces.
+    expect(final.tools.whisperVad).toBe(join(resources, 'bin', 'whisper-vad-speech-segments'));
     const live = JSON.parse(readFileSync(setup.liveConfig!, 'utf8'));
     expect(live.models.speechLive).toBe(join(models, 'ggml-small.en-q5_1.bin'));
     expect(setup.models.every((m) => m.installed)).toBe(true);
