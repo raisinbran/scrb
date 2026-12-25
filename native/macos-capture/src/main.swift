@@ -386,6 +386,9 @@ final class Session {
             }
         }
         if sleepAssertion != 0 { IOPMAssertionRelease(sleepAssertion) }
+        // The app seals the audio as soon as it gets the reply, which can be before this process
+        // has exited, so the lock must be free by now.
+        if lockFd >= 0 { Darwin.close(lockFd); lockFd = -1 }
         return (at, markerSaved && closed)
     }
 
