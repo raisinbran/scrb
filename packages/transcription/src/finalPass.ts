@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { assembleChunks } from './audio.js';
 import { filterMicCopy, type NoiseFilterSettings } from './noiseFilter.js';
 import { removedEchoWords } from './echoRemoved.js';
+import { transcribeInPieces } from './finalPieces.js';
 import {
   echoLikeness,
   estimateLagMs,
@@ -43,7 +44,7 @@ import type {
   Turn,
   Word,
 } from './types.js';
-import { transcribeWholeFile, type WhisperWord } from './whisper.js';
+import type { WhisperWord } from './whisper.js';
 
 /** Conservative default retained from the full-meeting AMI evaluations below. */
 export const OVERSPLIT_THRESHOLD = 1.0;
@@ -179,9 +180,10 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
     const transcribeStart = Date.now();
     const results: TrackResult[] = [];
     for (const [i, track] of prepared.entries()) {
-      const words = await progress.stage(
-        `words-${i}`,
-        async () => ({
+      let marked: Promise<object> | undefined;
+      // Read once per track: hashing hours of audio again for every piece would be slow.
+      const inputs = () =>
+        (marked ??= (async () => ({
           kind: track.kind,
           // The mic filter also hears the meeting track, so its words depend on every track.
           audio: await audioMarks(
@@ -200,19 +202,25 @@ export async function runFinalPass(o: FinalPassOptions): Promise<FinalTranscript
                   tool: o.noiseFilter.helperPath ? await fileMark(o.noiseFilter.helperPath) : null,
                 }
               : null,
+        }))());
+      const words = await progress.stage(`words-${i}`, inputs, isWords, async () =>
+        transcribeInPieces(o.tools, await recognitionPath(track), o.workDir, {
+          model: o.models.speechFinal,
+          vadModel: o.models.vad,
+          threads,
+          ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
+          ...(o.language ? { language: o.language } : {}),
+          ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
+          ...(o.signal ? { signal: o.signal } : {}),
+          onFraction: (f) => report('transcribing', (i + f) / prepared.length),
+          keep: (index, range, decode) =>
+            progress.stage(
+              `words-${i}-piece-${index}`,
+              async () => [await inputs(), range],
+              isWords,
+              decode,
+            ),
         }),
-        isWords,
-        async () =>
-          transcribeWholeFile(o.tools, await recognitionPath(track), o.workDir, {
-            model: o.models.speechFinal,
-            vadModel: o.models.vad,
-            threads,
-            ...(o.useGpu === undefined ? {} : { useGpu: o.useGpu }),
-            ...(o.language ? { language: o.language } : {}),
-            ...(o.vocabularyHint ? { prompt: o.vocabularyHint } : {}),
-            ...(o.signal ? { signal: o.signal } : {}),
-            onFraction: (f) => report('transcribing', (i + f) / prepared.length),
-          }),
       );
       // A saved track reports nothing while it is read back, so the bar moves past it here.
       report('transcribing', (i + 1) / prepared.length);
