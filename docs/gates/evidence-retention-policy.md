@@ -31,4 +31,6 @@ Use private local folders, not the repository; do not commit real or confidentia
 
 On 2026-11-02 the macOS four-hour integrated test reported a live-transcription stall at approximately minute 47, yet the harness exited successfully and removed its recording and final transcript. This blocked audio-based investigation and contributed to repeated long-test work. Preserve all evidence from the current instrumented retest and future Windows/macOS gate runs. Add a live-progress stall assertion before treating a run as a pass; an exit code alone is insufficient.
 
+**Exception, 2026-12-24 (owner decision in chat):** the audio and transcripts of the Gate 8 long runs were deleted while Gate 8 is open, because their microphone tracks recorded the room. Reports and numeric logs were kept. See [section 13 of the Gate 8 rerun page](gate-8-drift-diagnosis-and-rerun-20261125.md). The rule is otherwise unchanged.
+
 **Application code:** no deletion/retention implementation or end-user setting is modified by this document. Each active test agent must apply this rule to its local runner now, including local/untracked scripts absent from Git.
