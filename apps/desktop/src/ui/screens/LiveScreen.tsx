@@ -1,6 +1,7 @@
 import { cachedSources, fetchSources, type Sources } from '../lib/sources-cache.ts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { WHOLE_COMPUTER_SOURCE_ID, type DeviceChange, type SourceSelection } from '@scrb/contracts';
+import { HelpLink } from '../components/HelpLink.tsx';
 import { isTranscribing } from '../components/RecordingDot.tsx';
 import { useBackend } from '../lib/backend-context.tsx';
 import { useSetupBlocked } from '../lib/mock-mode.tsx';
@@ -201,7 +202,10 @@ export function LiveScreen() {
     <div className={styles.live}>
       <div className={styles.headCard}>
         <div className={styles.header}>
-          <h1 className={styles.title}>Live</h1>
+          <div className={styles.titleGroup}>
+            <h1 className={styles.title}>Live</h1>
+            <HelpLink screen="Live" chapter={2} />
+          </div>
           <RecordingControls
             status={status}
             elapsedMs={recording.elapsedMs}

@@ -41,6 +41,13 @@
   font-weight: 600;
 }
 
+.titleGroup {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+}
+
 /* Grows into the row's spare room so the lag note beside the timer has space; nothing else moves. */
 .controls {
   display: flex;

@@ -17,21 +17,37 @@ function show(backend: MockBackend) {
 describe('HelpScreen', () => {
   afterEach(cleanup);
 
-  it('shows all fifteen bundled manual sections on one page, with troubleshooting and known issues', async () => {
+  it('shows all sixteen bundled manual sections on one page, with troubleshooting and known issues', async () => {
     const backend = new MockBackend();
     show(backend);
-    expect(numberedManualSections).toHaveLength(15);
+    expect(numberedManualSections).toHaveLength(16);
     const nav = screen.getByRole('navigation', { name: 'Manual sections' });
-    expect(within(nav).getAllByRole('button')).toHaveLength(18 + 3);
+    expect(within(nav).getAllByRole('button')).toHaveLength(19 + 3);
     expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: '14. Help and About' })).toBeTruthy();
     expect(screen.getByText(/searchable User Manual/)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Troubleshooting' })).toBeTruthy();
-    expect(screen.getByRole('table')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Check first' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'What to do' })).toBeTruthy();
     expect(
       await screen.findByText(new RegExp(APP_INFO.version.replace(/[().]/g, '\\$&'))),
     ).toBeTruthy();
+    backend.dispose();
+  });
+
+  it('shows every picture the manual names, in both themes', () => {
+    const backend = new MockBackend();
+    show(backend);
+    const named = numberedManualSections.flatMap(
+      (section) => section.content.match(/^!\[/gm) ?? [],
+    );
+    expect(named.length).toBeGreaterThan(0);
+    const pictures = screen.getAllByRole('img').filter((image) => image.closest('figure'));
+    expect(pictures).toHaveLength(named.length * 2);
+    for (const picture of pictures) {
+      expect(picture.getAttribute('alt')).toBeTruthy();
+      expect(picture.getAttribute('src')).toMatch(/-(light|dark)\.png/);
+    }
     backend.dispose();
   });
 
@@ -69,7 +85,7 @@ describe('HelpScreen', () => {
     fireEvent.change(search, { target: { value: '' } });
     expect(
       within(screen.getByRole('navigation', { name: 'Manual sections' })).getAllByRole('button'),
-    ).toHaveLength(18 + 3);
+    ).toHaveLength(19 + 3);
     backend.dispose();
   });
 
@@ -91,7 +107,7 @@ describe('HelpScreen', () => {
     show(backend);
     expect(screen.getByText(/Every sound on that device is recorded/)).toBeTruthy();
     expect(screen.getByText(/folder that is synced to the cloud/)).toBeTruthy();
-    expect(screen.getByText(/not implemented/)).toBeTruthy();
+    expect(screen.getByText(/not used for transcription yet/)).toBeTruthy();
     backend.dispose();
   });
 

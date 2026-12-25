@@ -58,6 +58,24 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Help' })).toBeTruthy();
   });
 
+  it.each([
+    ['Live', '2. Record a meeting (Live)'],
+    ['Recordings', '4. Recordings'],
+    ['Speakers', '6. Speakers'],
+    ['Vocabulary', '7. Vocabulary'],
+    ['Settings', '12. Settings'],
+  ])('opens the right manual chapter from the "?" on %s', async (label, chapter) => {
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      shown.push(this.querySelector('h2')?.textContent ?? '');
+    };
+    renderApp();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    fireEvent.click(await screen.findByRole('button', { name: `Help with ${label}` }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Help' })).toBeTruthy();
+    expect(shown).toEqual([chapter]);
+  });
+
   it('shows the empty library state', async () => {
     const backend = renderApp();
     backend.setLibrary([]);

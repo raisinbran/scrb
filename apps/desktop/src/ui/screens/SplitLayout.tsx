@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { HelpLink } from '../components/HelpLink.tsx';
 import { useFocusFallback } from './Screen.tsx';
 import styles from './SplitLayout.module.css';
 
@@ -41,6 +42,7 @@ function useScrolls() {
  */
 export function SplitLayout({
   title,
+  helpChapter,
   titleAction,
   header,
   list,
@@ -48,6 +50,8 @@ export function SplitLayout({
   children,
 }: {
   title: string;
+  /** The User Manual chapter the "?" beside the title opens. */
+  helpChapter?: number;
   /** Sits at the right end of the title row: a compact button or a search field. */
   titleAction?: ReactNode;
   /** Pinned under the title: search, filters, actions. */
@@ -65,9 +69,12 @@ export function SplitLayout({
     <div className={styles.split} data-split>
       <div className={styles.column}>
         <div className={styles.titleRow}>
-          <h1 ref={heading} className={styles.title} tabIndex={-1}>
-            {title}
-          </h1>
+          <div className={styles.titleGroup}>
+            <h1 ref={heading} className={styles.title} tabIndex={-1}>
+              {title}
+            </h1>
+            {helpChapter !== undefined && <HelpLink screen={title} chapter={helpChapter} />}
+          </div>
           {titleAction}
         </div>
         {header && <div className={styles.header}>{header}</div>}

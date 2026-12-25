@@ -1,28 +1,41 @@
 # Scribe User Manual
 
-Scribe records your meetings on your own computer and turns them into text. Scribe itself uploads nothing, but a cloud-synced folder you choose for your library may be uploaded by that service (see section 1). Known problems are listed in [known-issues.md](known-issues.md); please read it before relying on Scribe for an important meeting.
+Scribe records your meetings on your own computer and turns them into text. Scribe itself uploads nothing, but a cloud-synced folder you choose for your library may be uploaded by that service (see section 1). Known problems are listed in [Known issues](known-issues.md); please read it before relying on Scribe for an important meeting.
 
-Checked against the app on `main` on 2026-11-13 by reading the app's screens and code. Things not tried on a real Windows or Mac install are marked **(unverified)**.
+Checked on 2026-12-23 by reading the app's screens and code. Things not tried on a real Windows or Mac install are marked **(unverified)**.
 
 ## 1. Before you start
 
 - **Setup.** The app needs its helper tools and speech models on the computer. If something is missing, the title bar shows **Setup incomplete** (hover it for the reason) and recording is blocked. A build that is not set up for real recording shows a simulated mode and says so in the title bar; do not use it for real meetings.
-- **Models** are downloaded separately from the app and kept on this computer. In packaged builds, **Settings > Models** can download required models and the optional summary model. Updating or reverting speech models is **not implemented** on the real backend; do not rely on those controls. A fully offline installed workflow on both platforms remains **(unverified)**.
+- **Models** are downloaded separately from the app and kept on this computer. **Settings > Models** can download required models and the optional summary model. Updating models or going back to an older one is **not available yet**. A fully offline installed workflow on both platforms remains **(unverified)**.
+- **Computer check.** The first time Scribe starts with its models installed, it times this computer for about a minute and recommends a **Performance** setting. You can skip it and run it later from **Settings** (see section 12).
 - **Permissions.** Allow the microphone, and on Mac the system-audio permission, when asked. If you refused, change it in the system settings and try again. **(unverified on a clean install)**
 - **Where files go.** The first time, you choose a library folder. All meetings, exports and voice profiles live there. If you pick a folder that is synced to the cloud (for example iCloud Drive, OneDrive or Dropbox), your operating system or that service may upload the files even though Scribe itself never does.
 
 ## 2. Record a meeting (Live)
+
+![The Live screen while recording: controls and meters at the top, the transcript below](images/live-light.png)
 
 1. Open **Live**. Pick the **Meeting app** and **Microphone**. **Whole computer audio** records everything the computer plays, so use it only when needed.
 2. Use **Test mic** to check your microphone without saving anything.
 3. Choose **Start**. Use **Pause** and **Resume** as needed, and **Stop** to finish. Keyboard: Ctrl/Cmd+Shift+S starts or stops, Ctrl/Cmd+Shift+P pauses or resumes.
 4. Your microphone and the meeting audio are saved as two separate tracks.
 
-Switching the microphone or the meeting app during a recording is supported on Mac. **Windows: not confirmed (unverified).**
+You can change the microphone or the meeting app during a recording, one at a time. About a second of audio may be missing at each switch. **(unverified on Windows)**
 
 **Live text.** Text appears while people speak. It is provisional and will change. If the live text falls behind or stops, the title bar says so; the recording itself continues. **Jump to Live** (Ctrl/Cmd+Shift+L) returns to the newest text.
 
-**Warnings.** Alerts such as **Mic silent**, **Low disk**, **Device changed**, **Permission lost**, **Audio missing** and **Meeting app closed** appear on the Live screen. **Audio missing** means sound was not saved; it is not a pause you chose.
+**Warnings.** While you record, the Live screen tells you when something needs attention. The recording continues unless the warning says it has ended.
+
+| Warning                | What it means                                                                              | What to do                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| **Mic silent**         | The microphone has sent no sound at all for 10 seconds. A quiet room does not trigger this | Check that the microphone is not muted and is the one selected |
+| **Low disk**           | Less than 2 GB is free on the drive that holds your library                                | Free up space soon, or the recording may stop                  |
+| **Meeting app closed** | The app you were recording has closed, so only the microphone is recorded                  | Pick another app                                               |
+| **Audio missing**      | Some sound was not saved. This is not a pause you chose                                    | Follow the advice in the warning                               |
+| **Permission lost**    | The computer no longer lets Scribe record                                                  | Allow Scribe in the system's privacy settings                  |
+
+A short notice that you switched the microphone or meeting app closes by itself. You can turn **Mic silent** off in **Settings > Audio**.
 
 **Mini window.** While you record, a small always-on-top window shows the status, **Pause/Resume**, **Stop**, **Hide** and **Open Scribe**. **Hide** hides this window without ending the recording. There is no expand or resize toggle.
 
@@ -32,31 +45,45 @@ When you stop, Scribe re-reads the saved audio to produce a more accurate transc
 
 ## 4. Recordings
 
-**Recordings** lists your meetings. Filter by Recorded or Imported, and search with Ctrl/Cmd+F. Open a meeting to see **Transcript**, **Summary** and **Audio**.
+![A recorded meeting: tabs and the transcript toolbar at the top, playback at the bottom](images/transcript-light.png)
 
-- **Transcript:** click a timestamp to play from there. Space plays or pauses; the arrow keys step through words.
-- **Audio:** play, mute, and see the two tracks and a timeline of any gaps.
-- You can change a meeting's date from the meeting page.
+**Recordings** lists your meetings. Filter by Recorded or Imported, and search with Ctrl/Cmd+F. Open a meeting to see **Transcript**, **Summary**, **Speakers** and **Audio**.
+
+- **Transcript:** click a timestamp to play from there. Space plays or pauses, and the left and right arrow keys skip 15 seconds. The toolbar can change the text size and spacing and copy the transcript.
+- **Hide filler words** and **Hide repeated words** are two buttons in the transcript toolbar. The first hides words such as "um" and "uh"; the second shows "I I think" as "I think". The number on each button is how many words it hides or can hide. Nothing is deleted: turn the button off and the words come back.
+- **Playback speed** goes from 0.25x to 2x.
+- **Re-process transcription** makes the final transcript again from the saved audio.
+- **Audio:** see the two tracks and a timeline of any gaps.
+- Click a meeting's title or date to change it.
+- The folder button opens the meeting's folder.
 
 ## 5. Corrections
 
-Select a word or phrase and press Enter (or click it) to type the correction. Corrections are kept in the saved file and are not overwritten by later model text. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl+Y). Corrections you mark to remember feed the **Vocabulary** list.
+Double-click a word, or select a phrase, to type the correction. **Apply to all identical misspellings** fixes the same mistake through the whole meeting. Corrections are kept in the saved file and are not overwritten by later model text. Undo and redo with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (or Ctrl+Y). **Remember correction** adds it to the **Vocabulary** list.
 
 ## 6. Speakers
 
-Meetings first show anonymous speakers. **Speakers** lists saved voice profiles (stored as numbers, not recordings). You can **Rename**, **Merge** or **Delete** a profile. Suggested matches appear for you to accept or reject. Splitting one profile into two is not offered.
+Meetings first show anonymous speakers. **Speakers** lists saved voice profiles (stored as numbers, not recordings). You can **Rename**, **Merge** or **Delete** a profile. Suggested matches appear for you to accept or reject. To fix two people labelled as one, open the meeting's **Speakers** tab and choose **Split**; that tab can also rename and merge the meeting's speakers. A saved profile cannot be split. To stop Scribe learning voices from new recordings, turn off **Recognize speakers across meetings** in **Settings**.
 
 ## 7. Vocabulary
 
-**Vocabulary** lists terms Scribe should recognise. You can **Edit**, **Disable** (kept but not used) or **Delete** a term, and review suggested terms. Changing the list does not rewrite past transcripts.
+**Vocabulary** lists the corrections you chose to remember, with the misheard versions of each word. You can **Edit** or **Delete** a term and review suggested terms. These words are **not used for transcription yet**, so **Disable** is greyed out. Changing the list does not rewrite past transcripts.
 
 ## 8. Summaries
 
-On a finished meeting, open **Summary**, choose **Brief** or **Full**, then **Generate**. Summaries are made on this computer. They list action items, decisions and open questions with their source times. You can edit entries (marked **Edited**) and regenerate. After the transcript changes, **May be outdated — regenerate?** appears. Check a summary against the transcript before you act on it; items marked **Needs review** or **Unconfirmed** are uncertain.
+On a finished meeting, open **Summary**, choose **Brief** or **Full**, then **Generate**. Summaries are made on this computer. They list action items, decisions and open questions with their source times. You can edit entries (marked **Edited**) and regenerate. After the transcript changes, **May be outdated — regenerate?** appears. Check a summary against the transcript before you act on it; items marked **Needs review** or **Unconfirmed** are uncertain. To have your own AI chat write notes instead, see section 15.
 
 ## 9. Export
 
-On a meeting, choose **Export**: **Transcript**, **Summary** (needs a generated summary), or both, as **DOCX** or **PDF**. Options include title, duration, speaker names, timestamps and showing corrections. Files go to the meeting's exports folder, which the dialog can open. PDF layout on both systems: **(unverified)**.
+![The export window: tick Transcript or Summary, pick a format, then choose where to save](images/export-light.png)
+
+On a meeting, choose **Export**, tick what to include and pick where to save it.
+
+- **Transcript** can be saved as **.docx**, **.pdf** or **.vtt** (a subtitle file for video players). Options include the title, date, duration, speaker names and timestamps, showing corrections, and hiding filler or repeated words.
+- **Summary** can be saved as **.docx** or **.pdf**, once you have generated one. Action items and decisions are always included; open questions and source times are options.
+- **Audio** exports each track as a WAV file, with a mixed file if you want one.
+
+PDF layout on both systems: **(unverified)**.
 
 ## 10. Import
 
@@ -65,12 +92,22 @@ On **Recordings**, choose **Import** and pick a WAV, MP3, M4A, FLAC, Opus or Ogg
 ## 11. Delete and storage
 
 - **Delete** on a meeting asks you to confirm, then removes its files. If some files cannot be removed, it lists them and offers **Try again**. This is not secure erasure: backups and copies you made remain.
-- **Settings > Storage** can auto-delete after 15, 30, 60, 90, 180 days or 1 year (default **Never**), either **Audio** only or **Audio & Transcript**.
+- **Settings > Storage** can auto-delete after 15, 30, 60, 90, 180 days or 1 year (default **Never**), either the **Audio** only or the **Whole meeting** (audio, transcript, summary and exports). **Change location…** copies your library to another folder, checks the copy and restarts Scribe; the old folder stays until you remove it yourself.
 - Scribe keeps everything on this computer and uploads nothing itself; a cloud-synced library folder may be uploaded by its service. Protect it with your system's disk encryption (BitLocker or FileVault). A privacy reminder about recording consent may appear; it is not legal advice, and you are responsible for consent.
 
 ## 12. Settings
 
-**Audio:** microphone and meeting app. **Automatic gain control** evens out quiet speech in the final transcript; your saved recording is never changed. **No audio detected warning** tells you while recording if the microphone sends no sound at all. Greyed-out switches do nothing yet. **Transcription quality:** Fast, Balanced or Accurate. **Summary default length.** **Theme:** Light, Dark or System. Changes are saved with the save bar.
+![Settings: the list of groups on the left and the Audio options on the right](images/settings-light.png)
+
+Theme and Notifications apply at once. Other changes are saved with the save bar.
+
+- **Audio.** Choose the microphone and meeting app. **Automatic gain control** evens out quiet speech in the final transcript; your saved recording is never changed. **No audio detected warning** tells you while recording if the microphone sends no sound at all. Greyed-out switches, including **Echo cancellation**, do nothing yet.
+- **Performance.** **Balanced** is the default and suits most computers: it runs cooler, but the final transcript takes longer. **Full power** is quicker but runs hotter. **Light** works the computer least and has no live text: the words appear after you stop. A computer with under 8 GB of memory or fewer than 4 processor cores starts on Light instead. A change applies to the next recording.
+- **Run computer benchmark.** Times this computer for about a minute, recommends a Performance setting, says whether live text can run, and finds the lowest load at which Light and Balanced still keep up. Scribe repeats it by itself only after its speech tools or models, or the computer's hardware, change. It then waits until the computer is on mains power, has not been used for five minutes, and Scribe is not recording, processing or importing. It stops if you come back. It changes nothing in your recordings, and you can cancel it.
+- **Hide filler words** and **Hide repeated words.** Turn these on for every saved transcript, search and export.
+- **Summary default length.** Brief or Full.
+- **Models, Storage and Location.** See sections 1 and 11. Your location decides whether a privacy banner shows when you record.
+- **Notifications.** Choose which notices appear. Errors, and anything that affects a recording or the safety of your data, always show.
 
 ## 13. Packaged app and Windows
 
@@ -135,15 +172,31 @@ The notes and the agenda are kept with the meeting and are deleted when the meet
 
 The agenda and the reply can each be a Word (.docx), PDF, saved email (.eml), web page (.html or .htm), Markdown (.md) or text (.txt) file of up to 25 MB. A scanned PDF holds only pictures of text, so Scribe cannot read it. If a file does not work, paste the text instead.
 
+## 16. Keyboard shortcuts
+
+On a Mac, use Cmd instead of Ctrl.
+
+| Keys                  | What they do                   |
+| --------------------- | ------------------------------ |
+| Ctrl+Shift+S          | Start or stop recording (Live) |
+| Ctrl+Shift+P          | Pause or resume (Live)         |
+| Ctrl+Shift+L          | Jump to the newest text (Live) |
+| Ctrl+Z, Ctrl+Shift+Z  | Undo, redo                     |
+| Ctrl+F                | Search recordings              |
+| Space                 | Play or pause (in a meeting)   |
+| Left and right arrows | Skip 15 seconds (in a meeting) |
+| F1                    | Open Help                      |
+
 ## Troubleshooting
 
-| Problem | Check first |
-| --- | --- |
-| Cannot record, "Setup incomplete" | Hover the label for what is missing |
-| No microphone level | System microphone permission, chosen device, **Test mic** |
-| No meeting sound | Meeting app choice, system-audio permission, or **Whole computer audio** |
-| Live text behind | The recording is still saved; the final pass fixes the text |
-| **Audio missing** | A gap, not a pause; see the Audio timeline |
-| Final pass failed | Retry from the meeting page; audio is kept |
-| Import failed | File type, free disk space; pick the file again |
-| Delete left files | Close anything using the folder, then **Try again** |
+| Problem                                               | Check first                                                                                                                                  |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cannot record, "Setup incomplete"                     | Hover the label for what is missing                                                                                                          |
+| No microphone level                                   | System microphone permission, chosen device, **Test mic**                                                                                    |
+| No meeting sound                                      | Meeting app choice, system-audio permission, or **Whole computer audio**                                                                     |
+| Scribe closed or the computer crashed while recording | Start Scribe again and open the meeting in **Recordings**. The audio saved before the crash is kept, and Scribe makes the transcript from it |
+| Live text behind                                      | The recording is still saved; the final pass fixes the text                                                                                  |
+| **Audio missing**                                     | A gap, not a pause; see the Audio timeline                                                                                                   |
+| Final pass failed                                     | Retry from the meeting page; audio is kept                                                                                                   |
+| Import failed                                         | File type, free disk space; pick the file again                                                                                              |
+| Delete left files                                     | Close anything using the folder, then **Try again**                                                                                          |

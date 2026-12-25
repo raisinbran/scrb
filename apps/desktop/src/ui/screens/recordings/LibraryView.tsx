@@ -238,6 +238,7 @@ export function LibraryView({ notice, selectedId, onOpen, children }: LibraryVie
   return (
     <SplitLayout
       title="Recordings"
+      helpChapter={4}
       titleAction={
         <button
           type="button"

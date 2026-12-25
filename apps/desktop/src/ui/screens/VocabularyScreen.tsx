@@ -477,6 +477,7 @@ export function VocabularyScreen() {
   return (
     <SplitLayout
       title="Vocabulary"
+      helpChapter={7}
       titleAction={data ? <UsageNote terms={data.terms} /> : null}
       header={
         data && entries.length > 0 ? (

@@ -100,7 +100,7 @@ async function tooltipBounds(page: Page, label: string) {
   await page.mouse.move(640, 360);
   await button.hover();
   await expect.poll(() => button.evaluate((element) => element.matches(':hover'))).toBe(true);
-  const tip = page.locator('[role="tooltip"]').filter({ hasText: label });
+  const tip = page.locator('[role="tooltip"]').filter({ hasText: new RegExp(`^${label}$`) });
   await expect(tip).toHaveAttribute('data-open', 'true');
   const bounds = await tip.boundingBox();
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));

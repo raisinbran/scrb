@@ -342,6 +342,7 @@ function Loaded({
   return (
     <SplitLayout
       title="Speakers"
+      helpChapter={6}
       titleAction={
         <span>
           <IconButton
