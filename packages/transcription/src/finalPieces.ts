@@ -13,30 +13,49 @@ import {
 const MINUTE_MS = 60_000;
 /** Measured on AMI: docs/research/final-pass-pieces-results-20261224.md. */
 const PIECE_MIN_MS = 8 * MINUTE_MS;
-const PIECE_TARGET_MS = 10 * MINUTE_MS;
 const PIECE_MAX_MS = 12 * MINUTE_MS;
 
 const HEADER_BYTES = 44;
 const BYTES_PER_MS = (MODEL_RATE * 2) / 1000;
 
 /**
- * Where to divide a track: the start, each cut, and the end.  A cut is the middle of the longest
- * pause between 8 and 12 minutes after the one before, or 10 minutes after it without a pause.
+ * Where to divide a track: the start, each cut, and the end.  Cuts fall only where the detector
+ * heard a pause: the longest one between 8 and 12 minutes after the cut before, else the next one.
+ * Speech is never cut, so a track without pauses stays whole.
  */
 export function pieceCuts(speech: VadSpan[], durationMs: number): number[] {
+  const pauses: VadSpan[] = [];
+  let heard = 0;
+  for (const s of speech) {
+    if (s.startMs > heard) pauses.push({ startMs: heard, endMs: s.startMs });
+    heard = Math.max(heard, s.endMs);
+  }
+  if (durationMs > heard) pauses.push({ startMs: heard, endMs: durationMs });
+
   const cuts = [0];
   let from = 0;
   while (durationMs - from > PIECE_MAX_MS) {
-    let cut = from + PIECE_TARGET_MS;
+    const early = from + PIECE_MIN_MS;
+    const late = from + PIECE_MAX_MS;
+    let cut: number | undefined;
     let longest = 0;
-    for (let i = 1; i < speech.length; i++) {
-      const pause = speech[i]!.startMs - speech[i - 1]!.endMs;
-      const middle = Math.round((speech[i - 1]!.endMs + speech[i]!.startMs) / 2);
-      if (middle >= from + PIECE_MIN_MS && middle <= from + PIECE_MAX_MS && pause > longest) {
-        longest = pause;
+    for (const p of pauses) {
+      const middle = Math.round((p.startMs + p.endMs) / 2);
+      if (middle >= early && middle <= late && p.endMs - p.startMs > longest) {
+        longest = p.endMs - p.startMs;
         cut = middle;
       }
     }
+    // A long silence may reach into the window from either side.
+    if (cut === undefined) {
+      const p = pauses.find((p) => p.startMs < late && p.endMs > early);
+      if (p) cut = Math.round((Math.max(p.startMs, early) + Math.min(p.endMs, late)) / 2);
+    }
+    if (cut === undefined) {
+      const next = pauses.find((p) => p.startMs >= late);
+      if (next) cut = Math.round((next.startMs + next.endMs) / 2);
+    }
+    if (cut === undefined || cut >= durationMs) break;
     cuts.push(cut);
     from = cut;
   }
@@ -44,8 +63,8 @@ export function pieceCuts(speech: VadSpan[], durationMs: number): number[] {
   return cuts;
 }
 
-/** Length of a 16 kHz mono 16-bit WAV as written by the final pass; null for any other layout. */
-async function wavDurationMs(path: string): Promise<number | null> {
+/** Audio bytes of a 16 kHz mono 16-bit WAV as written by the final pass; null for any other layout. */
+async function wavDataBytes(path: string): Promise<number | null> {
   const file = await open(path, 'r');
   try {
     const head = Buffer.alloc(HEADER_BYTES);
@@ -58,23 +77,24 @@ async function wavDurationMs(path: string): Promise<number | null> {
       head.readUInt16LE(22) === 1 &&
       head.readUInt32LE(24) === MODEL_RATE &&
       head.readUInt16LE(34) === 16;
-    return ok ? Math.floor(head.readUInt32LE(40) / BYTES_PER_MS) : null;
+    return ok ? head.readUInt32LE(40) : null;
   } finally {
     await file.close();
   }
 }
 
-async function writePiece(from: string, to: string, startMs: number, endMs: number): Promise<void> {
+/** Copies the audio bytes from `start` up to `end`, counted from the first sample. */
+async function writePiece(from: string, to: string, start: number, end: number): Promise<void> {
   const source = await open(from, 'r');
   try {
     const target = await open(to, 'w', 0o600);
     try {
-      const bytes = (endMs - startMs) * BYTES_PER_MS;
+      const bytes = end - start;
       await target.write(wavHeader(bytes));
       const buf = Buffer.alloc(1 << 20);
       for (let done = 0; done < bytes;) {
         const want = Math.min(buf.length, bytes - done);
-        const position = HEADER_BYTES + startMs * BYTES_PER_MS + done;
+        const position = HEADER_BYTES + start + done;
         const { bytesRead } = await source.read(buf, 0, want, position);
         if (bytesRead === 0) throw new Error('track ended before its stated length');
         await target.write(buf, 0, bytesRead);
@@ -108,7 +128,8 @@ export async function transcribeInPieces(
   options: PieceOptions,
 ): Promise<WhisperWord[]> {
   const { keep, onFraction, ...whole } = options;
-  const durationMs = await wavDurationMs(wavPath).catch(() => null);
+  const bytes = await wavDataBytes(wavPath).catch(() => null);
+  const durationMs = bytes === null ? null : Math.floor(bytes / BYTES_PER_MS);
   let speech: VadSpan[] | undefined;
   if (durationMs !== null && durationMs > PIECE_MAX_MS) {
     try {
@@ -117,7 +138,7 @@ export async function transcribeInPieces(
       if (options.signal?.aborted) throw failure;
     }
   }
-  if (durationMs === null || !speech) {
+  if (bytes === null || durationMs === null || !speech) {
     return transcribeWholeFile(tools, wavPath, workDir, {
       ...whole,
       ...(onFraction ? { onFraction } : {}),
@@ -130,8 +151,9 @@ export async function transcribeInPieces(
   for (let i = 0; i + 1 < cuts.length; i++) {
     const [startMs, endMs] = [cuts[i]!, cuts[i + 1]!];
     const heard = await keep(i, [startMs, endMs], async () => {
-      await writePiece(wavPath, piece, startMs, endMs);
       try {
+        const end = i + 2 === cuts.length ? bytes : endMs * BYTES_PER_MS;
+        await writePiece(wavPath, piece, startMs * BYTES_PER_MS, end);
         return await transcribeWholeFile(tools, piece, workDir, {
           ...whole,
           onFraction: (f) => onFraction?.((startMs + f * (endMs - startMs)) / durationMs),

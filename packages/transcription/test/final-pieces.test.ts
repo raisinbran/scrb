@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   stopAt: -1,
   vadFails: false,
   speech: [] as { startMs: number; endMs: number }[],
+  audio: [] as Buffer[],
 }));
 vi.mock('../src/whisper.js', () => ({
   detectSpeech: vi.fn(async () => {
@@ -16,6 +17,7 @@ vi.mock('../src/whisper.js', () => ({
   }),
   transcribeWholeFile: vi.fn(async (_tools: unknown, wav: string) => {
     if (h.decoded.length === h.stopAt) throw new Error('stopped');
+    h.audio.push(readFileSync(wav).subarray(44));
     // The piece's length in milliseconds, read back from what was written.
     const ms = readFileSync(wav).readUInt32LE(40) / 32;
     h.decoded.push(ms);
@@ -23,16 +25,18 @@ vi.mock('../src/whisper.js', () => ({
   }),
 }));
 
-const { pieceCuts } = await import('../src/finalPieces.js');
+const { pieceCuts, transcribeInPieces } = await import('../src/finalPieces.js');
 const { runFinalPass } = await import('../src/finalPass.js');
 const { wavHeader } = await import('../src/audio.js');
 type Options = import('../src/finalPass.js').FinalPassOptions;
 
 const MIN = 60_000;
-const pauseAt = (ms: number, length: number) => [
-  { startMs: 0, endMs: ms - length / 2 },
-  { startMs: ms + length / 2, endMs: 40 * MIN },
-];
+/** Speech to 40 minutes, with a four-second pause around each time given. */
+const pausesAt = (...times: number[]) =>
+  [...times, 40 * MIN].map((end, i) => ({
+    startMs: i === 0 ? 0 : times[i - 1]! + 2000,
+    endMs: end === 40 * MIN ? end : end - 2000,
+  }));
 
 describe('pieceCuts', () => {
   it('leaves a track of 12 minutes or less whole', () => {
@@ -50,7 +54,17 @@ describe('pieceCuts', () => {
     expect(pieceCuts(speech, 15 * MIN)).toEqual([0, 11 * MIN + 3000, 15 * MIN]);
   });
 
-  it('cuts at 10 minutes when nothing pauses', () => {
+  it('never cuts speech: waits for the next pause, or keeps the track whole', () => {
+    const unbroken = [{ startMs: 0, endMs: 25 * MIN }];
+    expect(pieceCuts(unbroken, 25 * MIN)).toEqual([0, 25 * MIN]);
+    const late = [
+      { startMs: 0, endMs: 14 * MIN },
+      { startMs: 14 * MIN + 1000, endMs: 25 * MIN },
+    ];
+    expect(pieceCuts(late, 25 * MIN)).toEqual([0, 14 * MIN + 500, 25 * MIN]);
+  });
+
+  it('cuts inside a long silence that runs past the window', () => {
     expect(pieceCuts([], 25 * MIN)).toEqual([0, 10 * MIN, 20 * MIN, 25 * MIN]);
   });
 });
@@ -61,9 +75,10 @@ describe('runFinalPass on a long track', () => {
   const length = 25 * MIN;
   beforeEach(() => {
     h.decoded = [];
+    h.audio = [];
     h.stopAt = -1;
     h.vadFails = false;
-    h.speech = pauseAt(9 * MIN, 4000);
+    h.speech = pausesAt(9 * MIN, 19 * MIN);
     dir = mkdtempSync(join(tmpdir(), 'scrb-fp-pieces-'));
     for (const name of ['speech', 'vad', 'seg', 'emb', 'whisper', 'sherpa'])
       writeFileSync(file(name), 'invented');
@@ -112,5 +127,44 @@ describe('runFinalPass on a long track', () => {
     h.vadFails = true;
     expect(await starts()).toEqual([1000]);
     expect(h.decoded).toEqual([length]);
+  });
+
+  const pieces = () =>
+    transcribeInPieces({} as never, file('mic.wav'), dir, {
+      model: file('speech'),
+      vadModel: file('vad'),
+      keep: (_index, _range, decode) => decode(),
+    });
+
+  it('gives the pieces every sample once, in order', async () => {
+    // Numbered samples, ending part of the way through a millisecond.
+    const pcm = Buffer.alloc(length * 32 + 14);
+    for (let i = 0; i < pcm.length; i += 2) pcm.writeUInt16LE((i / 2) % 65_521, i);
+    writeFileSync(file('mic.wav'), Buffer.concat([wavHeader(pcm.length), pcm]));
+    await pieces();
+    expect(h.audio).toHaveLength(3);
+    expect(Buffer.concat(h.audio).equals(pcm)).toBe(true);
+    expect(readdirSync(dir)).not.toContain('piece.wav');
+  });
+
+  it('removes the piece when stopped or when it cannot be written', async () => {
+    h.stopAt = 1;
+    await expect(pieces()).rejects.toThrow('stopped');
+    expect(readdirSync(dir)).not.toContain('piece.wav');
+
+    // A header that promises more audio than the file holds.
+    writeFileSync(file('mic.wav'), Buffer.concat([wavHeader(length * 32), Buffer.alloc(32)]));
+    h.stopAt = -1;
+    await expect(pieces()).rejects.toThrow('track ended');
+    expect(readdirSync(dir)).not.toContain('piece.wav');
+  });
+
+  it('keeps finished pieces when only the thread count changes', async () => {
+    h.stopAt = 1;
+    await expect(runFinalPass({ ...options(), threads: 4 })).rejects.toThrow('stopped');
+    h.stopAt = -1;
+    h.decoded = [];
+    await runFinalPass({ ...options(), threads: 2 });
+    expect(h.decoded).toEqual([10 * MIN, 6 * MIN]);
   });
 });
