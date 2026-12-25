@@ -123,7 +123,7 @@ Clock report: 0 marked device skips, 0 skips inside chunks, 0 host-only steps of
 
 A once-a-minute log (479 samples, 03:43:21 to 11:42:17 PT, largest gap 61 s) shows mains power, an open lid and no Ollama process in every sample. Memory free was 31 to 51%, swap used 4.4 to 6.5 GB, and the 1-minute load average 1.0 to 9.4, above 4 in 12 samples, without loss.
 
-**Evidence that can be checked here:** the checker's full report is committed unedited as [mac-8h-recorder-20261223-REPORT.txt](gate-8/mac-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report and of the raw files that stay on the owner's Mac:
+**Evidence that can be checked here:** the checker's full report is committed unedited as [mac-8h-recorder-20261223-REPORT.txt](gate-8/mac-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report and of the logs that stay on the owner's Mac (the audio is deleted, section 13):
 
 | File                         | SHA-256                                                            |
 | ---------------------------- | ------------------------------------------------------------------ |
@@ -161,7 +161,7 @@ The helper raised 3 discontinuity flags, all on the microphone (15:28:29, 16:36:
 
 A once-a-minute log (468 samples) shows whole-PC CPU of 7.6% on average and 57% at most, and free memory of 1.8 to 11.1 GB. The Windows System log showed no sleep, resume, restart or shutdown among the providers checked. Another app's local AI model server was running at the start and after the end. The owner reported Scribe's final transcript processing loading the PC during the run. It was not observed running, so this run does not measure its effect on recording.
 
-**Evidence that can be checked here:** the checker's full report is committed unedited as [win-8h-recorder-20261223-REPORT.txt](gate-8/win-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report, of the raw files that stay on the PC and of the helper that ran:
+**Evidence that can be checked here:** the checker's full report is committed unedited as [win-8h-recorder-20261223-REPORT.txt](gate-8/win-8h-recorder-20261223-REPORT.txt). It holds only numbers. SHA-256 of the report, of the logs that stay on the PC (the audio is deleted, section 13) and of the helper that ran:
 
 | File                    | SHA-256                                                            |
 | ----------------------- | ------------------------------------------------------------------ |
@@ -204,7 +204,7 @@ The Mac commit exists only on that Mac. It is `3cc4104e` with the merge of PR #7
 
 The five Windows gaps are at 5759, 5759, 12020, 12020 and 15594 s into the recording, 5.0 to 6.0 ms each, cause "unknown" in the helper's log. The microphone warning means that its small timing steps (+195.0 and -205.1 ms in total) cancel out, so the timestamps alone do not prove continuity; the frame counts of all 5762 chunks were as expected.
 
-**Evidence that can be checked here:** both checker reports are committed unedited: [Mac](gate-8/mac-8h-app-20261224-REPORT.txt) and [Windows](gate-8/win-8h-app-20261224-REPORT.txt). The raw files stay on the owner's PCs, in `~/scrb-long-run/g8-app-8h-20261224-001137` and `C:\Users\brand\scrb-long-run\gate8-app-win-20261224\run8h`. SHA-256:
+**Evidence that can be checked here:** both checker reports are committed unedited: [Mac](gate-8/mac-8h-app-20261224-REPORT.txt) and [Windows](gate-8/win-8h-app-20261224-REPORT.txt). The reports and logs stay on the owner's PCs (the audio and transcripts are deleted, section 13), in `~/scrb-long-run/g8-app-8h-20261224-001137` and `C:\Users\brand\scrb-long-run\gate8-app-win-20261224\run8h`. SHA-256:
 
 | File                         | Mac                                                                | Windows                                                            |
 | ---------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
@@ -257,4 +257,12 @@ Not shown:
 | Old exporter beside it: audio lost    | None                                          |
 | Old exporter beside it: "2 ms" wait   | Median 7.8 to 7.9 ms, 95th percentile 10.0 ms |
 
-The waits stayed just under the 10.7 ms at which loss starts. The raw files stay on the Mac in `~/scrb-long-run/g8-live-fix-30min-20261224-144822`; `REPORT.txt` has SHA-256 `b7d4b078f45138bc6c1b9123c959962a7243d119f86544234e5a2b30c6460b19`.
+The waits stayed just under the 10.7 ms at which loss starts. The report and logs stay on the Mac (the audio and transcript are deleted, section 13) in `~/scrb-long-run/g8-live-fix-30min-20261224-144822`; `REPORT.txt` has SHA-256 `b7d4b078f45138bc6c1b9123c959962a7243d119f86544234e5a2b30c6460b19`.
+
+## 13. Test recordings deleted at the owner's request, 2026-12-24
+
+The microphone tracks of these runs recorded the room, so the owner asked for the recordings to be deleted, in chat. This is an owner-approved exception to the [evidence retention rule](evidence-retention-policy.md), which keeps recordings until the gate passes. Gate 8 is still open. The rule still applies to every other run.
+
+- **Deleted for good:** the audio, transcripts, library copies and throwaway profiles of the runs in this document (sections 2, 4 and 6 to 12), the 8-hour runs of 2026-11-29 and the short trials, on the Mac and on Regiurn.
+- **Kept, outside git:** reports, run logs, chunk manifests and logs, and other numeric logs. After the deletion, the report and logs with SHA-256 values in sections 9 and 11 were checked again and still match. Those in section 10 were not checked again.
+- **What this means:** the numbers can still be checked from the logs, but nobody can listen to these runs or measure their audio again.
