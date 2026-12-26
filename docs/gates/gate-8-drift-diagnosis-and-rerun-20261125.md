@@ -266,3 +266,44 @@ The microphone tracks of these runs recorded the room, so the owner asked for th
 - **Deleted for good:** the audio, transcripts, library copies and throwaway profiles of the runs in this document (sections 2, 4 and 6 to 12), the 8-hour runs of 2026-11-29 and the short trials, on the Mac and on Regiurn.
 - **Kept, outside git:** reports, run logs, chunk manifests and logs, and other numeric logs. After the deletion, the report and logs with SHA-256 values in sections 9 and 11 were checked again and still match. Those in section 10 were not checked again.
 - **What this means:** the numbers can still be checked from the logs, but nobody can listen to these runs or measure their audio again.
+
+## 14. 8-hour Mac run in the installed Scribe 0.5.1 app, 2026-12-25: FAIL at Stop, a product fault
+
+Owner approval (chat, 2026-12-25): build 0.5.1 from main, install it and run 8 hours, with the speakers muted. Source commit `672ab508` (main `f07175d4` plus the version number). The installed app recorded and transcribed live on a throwaway profile and library, driven by `scripts/long-run/app-run.mjs --direct`, 01:40 to 09:40 PT, Balanced setting. The source was public AMI meeting speech, scaled to a 90th percentile level of -22 dBFS, playing on the muted Mac (MacBook Air).
+
+**What failed:** Stop left the meeting with status `recovered`, length 0, no `chunks.json` and a leftover `writer.lock`. The Mac helper answered Stop and released its writer lock only when it exited. The app sealed the audio in between, saw the lock held and treated the recorder as still running. The app does not retry such a meeting at the next launch, and the leftover lock blocks deleting it. The audio on disk was complete. PR #802 releases the lock before the reply; it is not in the build that was tested. Why the helper exited too late this time and not in earlier runs was not measured. The Windows helper already releases its lock before it replies.
+
+**How the meeting was recovered:** its `status` in `meeting.json` in the test library was set back to `recording` by hand and the app was reopened, which sealed the audio and ran the final transcript. A copy of the test library as Stop left it was kept first. The second report below was made from the sealed audio, so it covers the recording and not Stop.
+
+| Measure                                     | Result                                                 |
+| ------------------------------------------- | ------------------------------------------------------ |
+| Stop finished the meeting                   | **FAIL**                                               |
+| Recording after recovery                    | PASS: 28,799.4 s, 5757 chunks per track, no lost audio |
+| Drift in any 4 h (limit 50 ms)              | PASS: 0.00 ms                                          |
+| Recorder CPU, average (limit 10% of a core) | PASS: 3.25%                                            |
+| Whole-app memory while recording            | PASS: 1071 MB (limit 6144 MB)                          |
+| Whole-app CPU while recording               | 20.6% of a core on average, 24.1% at most              |
+| Live audio lost, overflowed or rejected     | 0 frames on both tracks                                |
+| Live text delay, one reading a minute       | Median 1.25 s, 95th percentile 3.9 s, at most 4.9 s    |
+| Final transcript (on the recovered meeting) | Ready after 72.1 min, peak 2722 MB                     |
+
+The live exporter fix of section 12 held for 8 hours: live audio was not lost.
+
+**Final transcript coverage.** The meeting track has 59,342 words, between 5,483 and 9,240 in each hour. It has 24 stretches of 30 s or more with no words, the longest 257 s at 5.7 h. The recorded audio of eight of the louder stretches was transcribed again on its own with the final model: it gave 1 to 31 words for each stretch of 46 to 257 s. So no large block of clear speech is known to be missing, but the transcript was not compared with a reference, and the other 16 stretches were not transcribed again. **Saving the final transcript in pieces (PR #799) was not tested.** The installed app's `final-pass.json` leaves out `tools.whisperVad`, so speech detection fails and each track is transcribed in one go. This was found in the Windows run and checked in this run's profile. PR #803 fixes it and needs a new build to be tested.
+
+**Evidence:** both checker reports are committed unedited: [as Stop left it](gate-8/mac-8h-app-20261225-as-stopped-REPORT.txt) and [after recovery](gate-8/mac-8h-app-20261225-after-recovery-REPORT.txt). Audio, logs and the test library copy stay on the Mac in `~/scrb-long-run/g8-app-8h-051-20261225-013956` and `-recheck`. SHA-256:
+
+| File                          | SHA-256                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `REPORT.txt`, as Stop left it | `ff4a42237321247e6888825161fbc0a4bad3b22ad21737e38c73c129fb76fdfd` |
+| `REPORT.txt`, after recovery  | `d62d99b72614c5b94515d46b74328b47e98f138ff7dc6e6362452833d5bdfdb3` |
+| `logs/sealed.json`            | `8449ccfc819fcc2dd826a7383473cc16e5c89547dd06c049a9598e55425e065d` |
+| `logs/microphone.chunks.log`  | `864f5ad241089bfbb68aa113a54849390d1c342c4abfbe2c9a21561445eed43e` |
+| `logs/meeting.chunks.log`     | `7df020e890d4f706d36808799e39710c6e5050565622ebad8ad664cbf25fd6e3` |
+
+Limits:
+
+- The app was started by the test program, not from the Finder, so Scribe's own macOS permission prompts were not tested.
+- The run used no pause and resume, device change or forced crash.
+- The speakers were muted, so the microphone track heard only the room.
+- The PR #802 fix has not been run in the installed app.
