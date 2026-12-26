@@ -307,3 +307,57 @@ Limits:
 - The run used no pause and resume, device change or forced crash.
 - The speakers were muted, so the microphone track heard only the room.
 - The PR #802 fix has not been run in the installed app.
+
+## 15. 8-hour Windows run in the installed Scribe 0.5.1 app, 2026-12-25: recording PASS, final transcript finished but not saved in pieces
+
+Owner approval (chat, 2026-12-25): build 0.5.1, install it and run 8 hours with the speakers muted. BCH-W10, source commit `672ab508` (main `f07175d4` plus the version number), Balanced setting. **The build predates PR #803.** The installed app recorded and transcribed live on a throwaway profile and library, driven by `scripts/long-run/app-run.mjs`, 02:45 to 10:45 PT. The source was public AMI meeting speech; system volume was 100% with the output muted, and was put back to 18% afterwards. The microphone recorded the room. The installer's SHA-256 is `748361034eef76157311feb3091e952c886863b2b9e35b55c0ebf79b32c438fb`, the installed `Scribe.exe` is `17865018aa89f2b3fa5de891ec541732d1a6dca52ad847e582cb978203118650`.
+
+**The checker's report ends `RESULT: FAIL`. That line is wrong about the app.** It says the final transcript was still running after 1526.5 minutes. The app had saved the meeting as `ready` at 00:34 PT on 2026-12-26, and answered `ready` when asked again. The test program had stopped getting answers from the app and kept its last status; it does not record such errors. A connection broken by the first sleep is the likely cause, not proven.
+
+| Measure                                          | Result                                             |
+| ------------------------------------------------ | -------------------------------------------------- |
+| Chunk continuity, no stalled minute              | PASS: 5761 chunks per track                        |
+| Lost audio, each track                           | PASS: 0.000 s of gaps, 0 marked                    |
+| Drift in any 4 h (limit 50 ms)                   | PASS: 0.20 ms                                      |
+| Recorder CPU (limit 10% of one core)             | PASS: 6.57% average, 10.05% highest sample         |
+| Whole-app memory while recording (limit 6144 MB) | PASS: 1385 MB average, 1712 MB peak                |
+| Whole-app CPU while recording                    | 232% of one core average, 325% peak                |
+| Live text delay, one reading a minute            | Median 3.2 s, 95th percentile 5.7 s, at most 6.7 s |
+| Final transcript                                 | Ready (see below)                                  |
+| Saving the final transcript in pieces (PR #799)  | **FAIL**: no piece was saved                       |
+
+The live counters, from the app's own log: 3,476 microphone and 4,404 meeting frames lost of about 285,000 sent on each track, 0 rejected, 0 overflowed, and 201 s and 246 s of bridged gaps. The saved recording has no gaps.
+
+**Final transcript time.** 13 h 48 min from Stop to ready, of which the PC slept 3 h 44 min: **10 h 04 min awake**, on two cores.
+
+| Stage                                | Time awake | Memory, average / peak | CPU, average / peak (% of a core) |
+| ------------------------------------ | ---------- | ---------------------- | --------------------------------- |
+| Preparing audio and the silent track | 8 min      | 1772 / 3392 MB         | 121 / 330                         |
+| Meeting track, speech to text        | 6 h 34 min | 3814 / **7005 MB**     | 200 / 335                         |
+| Speaker labelling                    | 3 h 21 min | 1754 / 5707 MB         | 180 / 196                         |
+| All of it                            | 10 h 04    | 3099 / 7005 MB         | 192 / 335                         |
+
+The memory figures are working-set totals over all Scribe processes. Windows trimmed the working set for part of the speech-to-text stage, which pulls that average down; the transcription process still held 6.9 GB of private memory. The 6 GB budget is written for recording, so this is reported, not a failed check.
+
+**Why nothing was saved in pieces.** The installed app's final-transcript settings left out the speech detection tool, so detection failed at once and each track was transcribed whole. The same tool, run by hand on a copy of the meeting track, took 117 s and found 6,399 speech segments. PR #803 adds the missing entry; it has not been run for 8 hours.
+
+**Sleep.** A program asked Windows to sleep at 17:54 PT, after the PC had been unlocked; it woke at 21:39. Speaker labelling resumed where it was and nothing was redone. No shutdown or restart occurred, so resuming from saved work was not tested. The PC also slept on idle from 03:46 to 12:11, after the transcript was ready.
+
+**Coverage.** 2,259 segments, 29 speakers as the app counts them. The meeting track has 60,295 words, between 6,709 and 8,203 in each hour, with 29 stretches of 30 s or more without words, the longest 78 s. The microphone track has 2 words.
+
+**Before the run.** A 15-minute smoke test at 18% volume failed: the speech was recorded about 29 dB too quiet and recorder CPU was 10.82% (limit 10%). A 150 s trial at 100% muted passed, with 5.12%. A local AI model server and several apps were closed with the owner's permission; some apps were open again during the final transcript.
+
+**Evidence:** the checker's report is committed unedited: [win-8h-app-051-20261225-REPORT.txt](gate-8/win-8h-app-051-20261225-REPORT.txt). Audio, transcript, logs and the test library stay on the PC in `C:\Users\brand\scrb-long-run\gate8-app-win-20261225`. SHA-256:
+
+| File                         | SHA-256                                                            |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `REPORT.txt`                 | `0449bc19b493a30deb043f763669d976a03a0cab17e2da7eb5bf7488afe7181e` |
+| `logs/sealed.json`           | `a09afd8cbe6ef00a2e244a53c3792aed416d278045eeae6e525b5b706363fd86` |
+| `logs/microphone.chunks.log` | `1f1222dc7a2a6f7b46237bd47ae13c80d2bbdc130d7e3ff67374d4775802dec9` |
+| `logs/meeting.chunks.log`    | `7b75209b8e89aa6b577f9194d6763fd9515e1dc37a34a91ea6059ee78d1f5188` |
+
+Limits:
+
+- The app was started by the test program, not from the Start menu.
+- The recorded sound was not compared with its source, and the transcript's accuracy was not scored.
+- The run used no pause and resume, device change or forced crash.
