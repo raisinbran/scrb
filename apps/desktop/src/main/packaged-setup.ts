@@ -322,6 +322,7 @@ export async function resolvePackagedSetup(options: {
         ffprobe: tools.ffprobe,
         whisperCli: tools['whisper-cli'],
         sherpaSidecar: tools['scrb-sherpa'],
+        whisperVad: tools['whisper-vad-speech-segments'],
         ...(apmFilter ? { apmFilter } : {}),
       },
       models: {
