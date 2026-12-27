@@ -6,7 +6,7 @@ import { SherpaWorker } from './sherpa.js';
 import type { ToolPaths, ModelPaths } from './config.js';
 import { LivePcmEngine } from './livePcmEngine.js';
 import { PcmFrameDecoder } from './livePcmProtocol.js';
-import { requestLiveWords, type VadSpan } from './whisper.js';
+import { LiveInferenceError, requestLiveWords, type VadSpan, type WhisperWord } from './whisper.js';
 import { openLiveTrace, type TraceFields } from './liveTrace.js';
 
 const trace = openLiveTrace(
@@ -25,6 +25,8 @@ let decoder: PcmFrameDecoder | undefined;
 let busy = false;
 let stopped = false;
 let vad: ((spans: VadSpan[]) => void) | undefined;
+let modelPort = 0;
+let modelReplaced: (() => void) | undefined;
 const abort = new AbortController();
 const STATS_EVERY_MS = 60_000;
 let statsAtMs = Date.now();
@@ -40,6 +42,27 @@ function stop(): void {
   process.disconnect?.();
 }
 
+const isPort = (value: unknown): value is number =>
+  Number.isInteger(value) && Number(value) > 0 && Number(value) < 65536;
+
+/**
+ * The supervisor owns the model server, so an error is reported there and the same audio is sent
+ * again once it names another server. With none left, it ends this process instead of replying.
+ */
+async function transcribe(samples: Int16Array): Promise<WhisperWord[]> {
+  for (;;) {
+    try {
+      return await requestLiveWords(modelPort, samples, abort.signal);
+    } catch (error) {
+      if (stopped || !(error instanceof LiveInferenceError)) throw error;
+      await new Promise<void>((resolve) => {
+        modelReplaced = resolve;
+        send({ type: 'inferenceFailed' });
+      });
+    }
+  }
+}
+
 process.on('message', (raw: unknown) => {
   if (stopped || !raw || typeof raw !== 'object') return;
   const message = raw as Record<string, unknown>;
@@ -47,14 +70,18 @@ process.on('message', (raw: unknown) => {
     const resolve = vad;
     vad = undefined;
     resolve(message.spans as VadSpan[]);
+  } else if (message.type === 'model' && modelReplaced && isPort(message.port)) {
+    const resolve = modelReplaced;
+    modelReplaced = undefined;
+    modelPort = message.port;
+    resolve();
   } else if (
     message.type === 'init' &&
     !engine &&
     typeof message.workDir === 'string' &&
-    Number.isInteger(message.port) &&
-    Number(message.port) > 0 &&
-    Number(message.port) < 65536
+    isPort(message.port)
   ) {
+    modelPort = message.port;
     const dir = message.workDir;
     const diarizer = new MeetingDiarizer(
       (signal) =>
@@ -73,7 +100,7 @@ process.on('message', (raw: unknown) => {
             send({ type: 'vad', track });
           });
         },
-        transcribe: (samples) => requestLiveWords(Number(message.port), samples, abort.signal),
+        transcribe,
       },
       (segment) => send({ type: 'segment', segment }),
       (gap) => send({ type: 'skipped', gap }),

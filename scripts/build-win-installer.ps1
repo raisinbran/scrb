@@ -147,7 +147,13 @@ Write-Step 'Building the echo filter (scrb-apm-filter.exe)'
 & (Join-Path $repo 'native\apm-filter\build.cmd')
 Assert-Exit 'native\apm-filter\build.cmd'
 
-Write-Step 'Staging the eight runtime tools'
+Write-Step 'Building the graphics-card (Vulkan) speech tools; the first run takes several minutes'
+# A short path: the shader compiler's source tree is too deep for a folder inside the repo.
+$vulkanWork = Join-Path $env:TEMP 'scrb-vk'
+& (Join-Path $repo 'scripts\build-win-vulkan-whisper.ps1') -WorkDirectory $vulkanWork `
+    -WhisperSource $paths.whisperSource -VisualStudio $buildTools
+
+Write-Step 'Staging the runtime tools'
 $stage = Join-Path $repo 'apps\desktop\build\win-stage\bin'
 if (Test-Path -LiteralPath $stage) {
     if (((Get-Item -LiteralPath $stage -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
@@ -161,6 +167,7 @@ $stageArgs = @(
     '--out', $stage,
     '--whisper-bin', $paths.whisperBin,
     '--whisper-source', $paths.whisperSource,
+    '--whisper-gpu-bin', (Join-Path $vulkanWork 'whisper-build\bin'),
     '--sherpa-bin', $paths.sherpaBin,
     '--sherpa-lib', $paths.sherpaLib,
     '--sherpa-archive', $paths.sherpaArchive,

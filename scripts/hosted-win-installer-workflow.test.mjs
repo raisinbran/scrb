@@ -49,6 +49,7 @@ describe('trusted hosted public-source Windows installer pipeline', () => {
     expect(builder).toContain('Get-AuthenticodeSignature');
     expect(builder).toContain('stage-win-tools.mjs');
     expect(builder).toContain("'--capture-bin', $captureBin");
+    expect(builder).toContain("'--whisper-gpu-bin', $whisperGpuBin");
     expect(stage).toContain("process.env.GITHUB_JOB !== 'verified-installer-producer'");
     expect(stage).toContain("hosted.ffmpegArchiveSha256 !== PUBLIC_FFMPEG_ARCHIVE_SHA256");
     expect(stage).toContain("hosted ? hosted.runtimeHashes : PINNED_MSVC_RUNTIME_HASHES");
@@ -63,6 +64,7 @@ describe('trusted hosted public-source Windows installer pipeline', () => {
     () => {
       const paths = [
         'scripts/build-win-hosted-tools.ps1',
+        'scripts/build-win-vulkan-whisper.ps1',
         'scripts/run-win-installer-smoke-user-entry.ps1',
         'scripts/run-win-installer-smoke-real-standard-user.ps1',
       ];

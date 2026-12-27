@@ -72,7 +72,7 @@ const CONFIRM_MARGIN = 0.1;
 
 export async function runPerformanceCheck(deps: RunnerDeps): Promise<RunnerOutput> {
   const budgets = deps.budgets ?? DEFAULT_BUDGETS;
-  const start = deps.now();
+  let start = deps.now();
   const m: Measurements = {
     live: [],
     quietLive: [],
@@ -108,44 +108,47 @@ export async function runPerformanceCheck(deps: RunnerDeps): Promise<RunnerOutpu
   const rtfOf = (o: Outcome | 'skipped'): number | null =>
     o !== 'skipped' && 'rtf' in o ? o.rtf : null;
 
-  // Stage 1: one quick probe at the default thread count. Not finishing it means a slow PC; a
-  // failure means a broken tool, which says nothing about speed, so the fixed rule stays.
   const probeThreads = Math.min(4, Math.max(1, cores));
-  const probe = await whisper(budgets.stage1Ms, {
+  const probeSpec = {
     purpose: 'final',
     model: 'baseline',
-    useGpu: false,
     threads: probeThreads,
     streams: 1,
-  });
+  } as const;
+
+  // The graphics card goes first. Its first run after an install compiles the card's programs
+  // (about 25 s on an RTX 3080), so that run is not timed, and neither run spends the CPU's budget.
+  const warmUp = rtfOf(await whisper(budgets.stage2Ms, { ...probeSpec, useGpu: true }));
   if (cancelled) return { measurements: m, cancelled };
-  if (probe !== 'skipped' && 'timeout' in probe) {
+  start = deps.now();
+  // A failed or timed-out GPU probe only means there is no GPU path.
+  const gpuProbe =
+    warmUp === null ? null : rtfOf(await whisper(budgets.stage1Ms, { ...probeSpec, useGpu: true }));
+  if (cancelled) return { measurements: m, cancelled };
+  start = deps.now();
+
+  // Stage 1: one quick CPU probe at the default thread count. Not finishing it, with no card to
+  // take over, means a slow PC; a failure means a broken tool, so the fixed rule stays.
+  const probe = await whisper(budgets.stage1Ms, { ...probeSpec, useGpu: false });
+  if (cancelled) return { measurements: m, cancelled };
+  const cpuTooSlow = probe !== 'skipped' && 'timeout' in probe;
+  if (cpuTooSlow && gpuProbe === null) {
     m.stage1TimedOut = true;
     return { measurements: m, cancelled };
   }
   const probeRtf = rtfOf(probe);
-  if (probeRtf === null) return { measurements: m, cancelled };
-  m.final.push({ useGpu: false, threads: probeThreads, rtf: probeRtf });
-
-  // A failed or timed-out GPU probe only means there is no GPU path.
-  const gpuProbe = rtfOf(
-    await whisper(budgets.stage1Ms, {
-      purpose: 'final',
-      model: 'baseline',
-      useGpu: true,
-      threads: probeThreads,
-      streams: 1,
-    }),
-  );
+  if (probeRtf === null && !cpuTooSlow) return { measurements: m, cancelled };
+  if (probeRtf !== null) m.final.push({ useGpu: false, threads: probeThreads, rtf: probeRtf });
   const gpuWorks = gpuProbe !== null;
   if (gpuProbe !== null) m.final.push({ useGpu: true, threads: probeThreads, rtf: gpuProbe });
 
   // Stage 2: other CPU thread counts around the probe, then the live model on two streams. The
   // quiet settings go first in each group, because the recommended level uses them.
+  // More CPU threads cannot rescue a processor that did not finish the probe.
   const candidates = [
     ...new Set([QUIET_FINAL_THREADS, cores - 2, Math.floor(cores / 2)].map((n) => clamp(n, 2, 8))),
   ]
-    .filter((n) => n !== probeThreads && n <= cores)
+    .filter((n) => !cpuTooSlow && n !== probeThreads && n <= cores)
     .sort((a, b) => a - b);
   for (const threads of candidates) {
     const rtf = rtfOf(

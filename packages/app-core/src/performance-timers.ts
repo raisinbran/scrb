@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   OVERSPLIT_THRESHOLD,
   SherpaWorker,
+  gpuBuildOf,
   wholeFileArgs,
   type ModelPaths,
   type ToolPaths,
@@ -118,7 +119,9 @@ export function createTimers(setup: TimerSetup) {
                 ...(spec.audioContext ? ['-ac', String(spec.audioContext)] : []),
                 ...(spec.useGpu ? [] : ['-ng']),
               ];
-        return runTool(setup.tools.whisperCli, args, spec.timeoutMs, spec.signal);
+        // No fallback here: a failed card run must not be timed as the processor.
+        const cli = (spec.useGpu && gpuBuildOf(setup.tools.whisperCli)) || setup.tools.whisperCli;
+        return runTool(cli, args, spec.timeoutMs, spec.signal);
       }),
     );
     if (runs.some((r) => r.timedOut)) return { timeout: true };

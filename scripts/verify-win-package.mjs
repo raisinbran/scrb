@@ -82,8 +82,8 @@ function equalSet(actual, expected, label) {
 }
 
 export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
-  const requiredTools = TOOLS_BY_SLICE[slice];
-  if (!requiredTools) throw new Error(`unsupported Windows package slice: ${slice}`);
+  const sliceTools = TOOLS_BY_SLICE[slice];
+  if (!sliceTools) throw new Error(`unsupported Windows package slice: ${slice}`);
 
   for (const [label, directory] of [
     ['staging', stagingDir],
@@ -97,6 +97,10 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
   const provenance = JSON.parse(
     readFileSync(requiredFile(stagingDir, 'PROVENANCE.json', 'staging provenance'), 'utf8'),
   );
+  // A build that records graphics-card tools must carry both of them.
+  const requiredTools = provenance.sources?.whisperGpu
+    ? [...sliceTools, 'whisper-cli-gpu.exe', 'whisper-server-gpu.exe']
+    : sliceTools;
   if (slice === 3 || slice === 4) {
     const capture = provenance.sources?.capture;
     if (
@@ -115,7 +119,8 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
   if (slice === 4) {
     const helper = provenance.sources?.apmFilter;
     if (
-      !helper || helper.architecture !== 'x64' ||
+      !helper ||
+      helper.architecture !== 'x64' ||
       !/^[a-f0-9]{40}$/i.test(helper.repositoryHeadAtBuild ?? '') ||
       !/^[a-f0-9]{40}$/i.test(helper.sourceFileCommit ?? '') ||
       !/^[a-f0-9]{64}$/i.test(helper.sourceSha256 ?? '') ||
@@ -125,9 +130,13 @@ export function verifyWindowsPackage({ stagingDir, packagedDir, slice }) {
       !/^[a-f0-9]{40}$/i.test(helper.webrtcSourceCommit ?? '') ||
       !helper.runtimePolicy?.includes('/MD')
     ) {
-      throw new Error('echo helper provenance is missing source, binary, WebRTC, or runtime identity');
+      throw new Error(
+        'echo helper provenance is missing source, binary, WebRTC, or runtime identity',
+      );
     }
-    const helperEntry = provenance.stagedFiles?.find((entry) => entry.name === 'scrb-apm-filter.exe');
+    const helperEntry = provenance.stagedFiles?.find(
+      (entry) => entry.name === 'scrb-apm-filter.exe',
+    );
     if (!helperEntry || helperEntry.sha256 !== helper.binarySha256) {
       throw new Error('echo helper binary hash does not match its source provenance');
     }

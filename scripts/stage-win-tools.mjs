@@ -26,6 +26,10 @@ export const REQUIRED_TOOLS = [
 ];
 export const CAPTURE_TOOL = 'scrb-capture.exe';
 export const APM_FILTER_TOOL = 'scrb-apm-filter.exe';
+/** Vulkan builds of the two whisper tools, staged beside the processor builds. */
+export const GPU_TOOLS = ['whisper-cli-gpu.exe', 'whisper-server-gpu.exe'];
+/** The Vulkan loader comes with the graphics driver; without it only the GPU tools fail to start. */
+const VULKAN_LOADER = 'vulkan-1.dll';
 
 export const PINNED_INPUT_HASHES = {
   'ffmpeg.exe': 'e41cab268e561618eacd9b9190134464f87eded52327bdb0d2a4576b220ec030',
@@ -52,6 +56,12 @@ export const SHERPA_RELEASE_SHA256 =
   '11fd6a50b97eed38b54fb16d8219f49b16aa7f6a8e43a042316469ef47652e82';
 export const WHISPER_COMMIT = '284029c07012d2000941a08d38a31ffb71f4734e';
 export const SHERPA_COMMIT = 'af2d8d81dbfa61c4cea4c568da78f3982edca005';
+export const VULKAN_BUILD_PINS = {
+  vulkanHeadersCommit: 'b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2',
+  vulkanLoaderCommit: '32fcb949e253cbeb40cda7ea76122b492db579ae',
+  spirvHeadersCommit: '04f10f650d514df88b76d25e83db360142c7b174',
+  shadercCommit: 'd5f08ae5c5a9a45165578445cbd0f9adf0223448',
+};
 
 const MSVC_RUNTIME = /^(msvcp|vcruntime|vcomp)\d.*\.dll$/i;
 const API_SET = /^(api|ext)-ms-win-.*\.dll$/i;
@@ -108,7 +118,8 @@ function systemDependency(name, system32Path) {
 }
 
 function copyWithoutCollision(source, destination, sourcesByName) {
-  const basename = path.basename(source);
+  // By staged name: the GPU builds are renamed copies of files with the processor builds' names.
+  const basename = path.basename(destination);
   const hash = digest(source);
   const prior = sourcesByName.get(key(basename));
   if (prior && prior.hash !== hash) {
@@ -130,6 +141,7 @@ export function stageWindowsTools({
   captureProvenance,
   includeApmFilter = false,
   apmFilterProvenance,
+  includeGpu = false,
   sourceDirectories,
   system32Path,
   inspectDependencies,
@@ -147,6 +159,7 @@ export function stageWindowsTools({
     ...REQUIRED_TOOLS,
     ...(includeCapture ? [CAPTURE_TOOL] : []),
     ...(includeApmFilter ? [APM_FILTER_TOOL] : []),
+    ...(includeGpu ? GPU_TOOLS : []),
   ];
   if (includeCapture && !captureProvenance) {
     throw new Error('capture source provenance is required when staging scrb-capture.exe');
@@ -205,6 +218,16 @@ export function stageWindowsTools({
           from: path.basename(item.destination),
           dependency,
           resolution: 'Windows API set',
+        });
+        continue;
+      }
+
+      if (dependencyKey === VULKAN_LOADER && GPU_TOOLS.includes(path.basename(item.destination))) {
+        systemDlls.add(dependency);
+        edges.push({
+          from: path.basename(item.destination),
+          dependency,
+          resolution: 'Vulkan loader from the graphics driver',
         });
         continue;
       }
@@ -337,6 +360,15 @@ export function verifyStagedTools(outputDir, system32Path, run = runFile) {
     ['ffmpeg.exe', ['-version'], 0, /ffmpeg version 9\.0/i],
     ['ffprobe.exe', ['-version'], 0, /ffprobe version 9\.0/i],
   ];
+  // Build machines without a graphics driver cannot start these; the imports were still audited.
+  if (existsSync(path.join(system32Path, VULKAN_LOADER))) {
+    for (const [name, args, output] of [
+      ['whisper-cli-gpu.exe', ['--version'], /whisper\.cpp version: 1\.9\.5-dev/i],
+      ['whisper-server-gpu.exe', ['--help'], /usage:/i],
+    ]) {
+      if (existsSync(path.join(bin, name))) cases.push([name, args, 0, output]);
+    }
+  }
   for (const [name, args, expectedStatus, expectedOutput] of cases) {
     const result = run(path.join(bin, name), args, { cwd: bin, system32Path });
     if (result.status !== expectedStatus || !expectedOutput.test(result.output)) {
@@ -561,6 +593,9 @@ function main() {
   }
   const whisperBin = requiredPath(options, 'whisper-bin');
   const whisperSource = requiredPath(options, 'whisper-source');
+  const whisperGpuBin = options['whisper-gpu-bin']
+    ? requiredPath(options, 'whisper-gpu-bin')
+    : undefined;
   const sherpaBin = requiredPath(options, 'sherpa-bin');
   const sherpaLib = requiredPath(options, 'sherpa-lib');
   const ffmpegBin = requiredPath(options, 'ffmpeg-bin');
@@ -625,10 +660,16 @@ function main() {
   );
   if (includeCapture) toolSources[CAPTURE_TOOL] = captureBin;
   if (includeApmFilter) toolSources[APM_FILTER_TOOL] = apmFilterBin;
+  if (whisperGpuBin) {
+    for (const name of GPU_TOOLS) {
+      toolSources[name] = path.join(whisperGpuBin, name.replace('-gpu', ''));
+    }
+  }
   const sherpaSource = path.join(repo, 'packages', 'transcription', 'native', 'scrb-sherpa.cpp');
   const provenance = {
     operatingSystemBuild: os.release(),
     whisper: { version: '1.9.5-dev', commit: whisperCommit, license: 'MIT' },
+    ...(whisperGpuBin ? { whisperGpu: { backend: 'Vulkan', ...VULKAN_BUILD_PINS } } : {}),
     sherpaOnnx: {
       version: '2.0.1',
       sourceCommit: SHERPA_COMMIT,
@@ -780,6 +821,7 @@ function main() {
     captureProvenance,
     includeApmFilter,
     apmFilterProvenance,
+    includeGpu: Boolean(whisperGpuBin),
     sourceDirectories: [
       ...runtimeDirs,
       sherpaLib,

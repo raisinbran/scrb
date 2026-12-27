@@ -35,6 +35,11 @@ export interface LiveModelHost {
   detect(track: TrackKind, signal: AbortSignal): Promise<VadSpan[]>;
   close(): Promise<void>;
   exited?: Promise<unknown>;
+  /**
+   * Set while on the graphics card: closes this host, stops the card being used again, and starts
+   * the processor build.
+   */
+  fallback?(): Promise<LiveModelHost>;
 }
 
 export interface LiveAudioWorkerOptions {
@@ -106,6 +111,7 @@ interface Run {
   timer?: ReturnType<typeof setTimeout>;
   startup?: Promise<void>;
   vad?: Promise<void>;
+  fallback?: Promise<void>;
   cleanup?: Promise<void>;
   modelCleanup?: Promise<void>;
 }
@@ -439,10 +445,7 @@ export class LiveAudioWorker {
       worker.stdin.on('error', () => this.fail(run));
       worker.onMessage((message) => this.message(run, message));
       void worker.done.then(() => this.fail(run));
-      void models.exited?.then(
-        () => this.fail(run),
-        () => this.fail(run),
-      );
+      this.watchModels(run, models);
       worker.send({
         type: 'init',
         workDir: run.workDir,
@@ -450,6 +453,31 @@ export class LiveAudioWorker {
         tools: this.options.tools,
         models: this.options.models,
       });
+    } catch {
+      this.fail(run);
+    }
+  }
+
+  private watchModels(run: Run, models: LiveModelHost): void {
+    const lost = (): void => {
+      if (run.models === models) this.fail(run);
+    };
+    void models.exited?.then(lost, lost);
+  }
+
+  /** Keeps the frame in flight, its worker and the speakers found so far; only the model changes. */
+  private async useFallback(run: Run, failed: LiveModelHost): Promise<void> {
+    delete run.models;
+    clearTimeout(run.timer);
+    run.timer = setTimeout(() => this.fail(run), this.options.startTimeoutMs ?? 60_000);
+    try {
+      const models = await failed.fallback!();
+      run.models = models;
+      if (run.failed || this.closed) return; // Cleanup waits for this, then closes the new host.
+      this.watchModels(run, models);
+      clearTimeout(run.timer);
+      run.timer = setTimeout(() => this.fail(run), this.options.requestTimeoutMs ?? 30_000);
+      run.worker!.send({ type: 'model', port: models.port });
     } catch {
       this.fail(run);
     }
@@ -478,6 +506,16 @@ export class LiveAudioWorker {
         model.kill();
         await model.exited;
       },
+      ...(model.onGpu
+        ? {
+            fallback: async () => {
+              model.markGpuFailed();
+              model.kill();
+              await model.exited;
+              return this.startModels(workDir, signal);
+            },
+          }
+        : {}),
     };
   }
 
@@ -526,6 +564,8 @@ export class LiveAudioWorker {
           .finally(() => {
             delete run.vad;
           });
+      } else if (message.type === 'inferenceFailed' && run.frame && run.models?.fallback) {
+        run.fallback = this.useFallback(run, run.models);
       } else if (message.type === 'speakerMerge') {
         const m = message.merge as Record<string, unknown> | undefined;
         if (
@@ -726,6 +766,7 @@ export class LiveAudioWorker {
         await Promise.race([
           (async () => {
             await run.startup;
+            await run.fallback;
             const results = await Promise.allSettled([
               run.worker?.done,
               this.closeModels(run),

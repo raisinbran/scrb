@@ -66,6 +66,11 @@ Statically linked into the FFmpeg executable and the Windows capture helper
 processes. Models: `ggml-large-v3-turbo-q5_0`, `ggml-small.en-q5_1` and
 `ggml-silero-v6.2.0`.
 
+On Windows, `whisper-cli-gpu` and `whisper-server-gpu` are Vulkan builds of the same commit.
+They contain header code from Vulkan-Headers (Apache-2.0 or MIT) and SPIRV-Headers (MIT),
+built from the commits named in `scripts/build-win-vulkan-whisper.ps1`. The Vulkan loader is
+not shipped; it comes with the graphics driver.
+
 ## sherpa-onnx v2.0.1 (Apache-2.0) and onnxruntime (MIT)
 
 `native/scrb-sherpa.cpp` links the C API, commit
