@@ -470,6 +470,15 @@ export class LiveWhisper {
     return this.worker.pid;
   }
 
+  get onGpu(): boolean {
+    return this.gpu !== undefined;
+  }
+
+  /** For a failed request made outside this class: no later start uses this build. */
+  markGpuFailed(): void {
+    if (this.gpu) gpuFailed(this.gpu, undefined);
+  }
+
   private async waitReady(timeoutMs: number, signal?: AbortSignal): Promise<void> {
     let exit: WorkerExit | undefined;
     void this.worker.done.then((e) => (exit = e));
@@ -564,6 +573,14 @@ export function parseLiveWords(body: TimedResponse): WhisperWord[] {
   return words;
 }
 
+/** The server answered with an error, so it is still running and would be used again. */
+export class LiveInferenceError extends Error {
+  constructor(readonly status: number) {
+    super(`Live inference failed (${status})`);
+    this.name = 'LiveInferenceError';
+  }
+}
+
 /** Requests timing explicitly, overriding the legacy text-only server's -nt flag. */
 export async function requestLiveWords(
   port: number,
@@ -587,7 +604,7 @@ export async function requestLiveWords(
     body: form,
     ...(signal ? { signal } : {}),
   });
-  if (!response.ok) throw new Error('Live inference failed');
+  if (!response.ok) throw new LiveInferenceError(response.status);
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Live inference returned no body');
   const chunks: Uint8Array[] = [];

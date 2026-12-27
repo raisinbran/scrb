@@ -9,6 +9,7 @@ Measured on BCH-W10 (i7-14700K, RTX 3080, Intel UHD 770) with public AMI audio. 
 - The installer keeps the processor builds of `whisper-cli` and `whisper-server` and adds Vulkan builds beside them (`-gpu` in the name).
 - The app uses the graphics build unless the setting or the computer check says no. It covers the final pass, imports and live text.
 - If the graphics build fails to start or a run fails, the same work is repeated on the processor, and the processor is used until Scribe restarts. A PC with no usable card runs the graphics build on the processor, which also completes.
+- Live text does the same when the graphics server answers a request with an error but keeps running, as when graphics memory runs out: that server is closed, the processor server starts, and the same audio is sent again. The audio is skipped only if the processor fails on it too. If the graphics server crashes instead, live text restarts on the processor and skips the audio it was working on. The final transcript does not depend on either.
 - Speaker labelling stays on the processor: on the card it took 308 s against 244 s.
 
 ## Why Vulkan and not CUDA
@@ -41,7 +42,7 @@ Live text warms the card up with one silent second before it takes audio, so the
 | 30-minute meeting, saved in pieces (PR 803) | three pieces on the card; after deleting the last, only it was redone (28 s) |
 | Computer check, programs never run before   | card chosen for the final pass                                               |
 
-Not tested: a PC with no Vulkan driver at all (the unit tests cover a program that fails to start), AMD graphics, a laptop with two graphics processors, running out of graphics memory on real hardware, a hang inside the driver (nothing times out a stuck run, on the card or the processor), and the installed app.
+Not tested: a PC with no Vulkan driver at all (the unit tests cover a program that fails to start), AMD graphics, a laptop with two graphics processors, running out of graphics memory on real hardware (an automated test covers live text with an invented server that answers with errors), a hang inside the driver (nothing times out a stuck run, on the card or the processor), and the installed app.
 
 ## Build
 
