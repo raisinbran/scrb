@@ -10,7 +10,7 @@ Status: research. Nothing here changes Scribe. Short tests on BCH-W10 (i7-14700K
 | ---------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------- |
 | NVIDIA card, same model (CUDA)     | about 28 times (speech to text)                                                           | same                            | NVIDIA cards only               |
 | Parakeet TDT 0.6B v3, processor    | about 12 times at 2 threads, 8 to 9 at 4                                                  | slightly better on this meeting | any 64-bit PC (Mac not tested)  |
-| More speaker-labelling threads     | 1.7 times at 4, 2.6 times at 8                                                            | same                            | PCs with the cores              |
+| More speaker-labelling threads     | 1.7 times at 4, 2.7 times at 8                                                            | same                            | PCs with the cores              |
 | Smaller voice model (CAM++)        | 2 times (speaker labelling)                                                               | about the same on this meeting  | any                             |
 | NVIDIA card for speaker labelling  | none: slower than the processor                                                           | same                            | NVIDIA cards only               |
 | Vulkan (built-in or separate card) | Intel built-in 1.5 times over 2 threads, at a third of the power; RTX 3080 14 to 25 times | same                            | tested on Intel and NVIDIA only |
