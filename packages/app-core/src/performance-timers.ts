@@ -52,7 +52,14 @@ function runTool(
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let child;
+    try {
+      child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    } catch {
+      // Windows throws at once, without an 'error' event, for a file it cannot start.
+      resolve({ code: -1, stderr: '', wallMs: Date.now() - started, timedOut: false });
+      return;
+    }
     let stderr = '';
     let timedOut = false;
     child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));

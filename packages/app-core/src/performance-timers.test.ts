@@ -83,3 +83,32 @@ describe.skipIf(process.platform === 'win32')('whisper timer with a stand-in too
     expect(await whisper({ ...spec, purpose: 'live', streams: 2 })).toEqual({ rtf: 0.3 });
   });
 });
+
+describe('whisper timer with a tool the system cannot start', () => {
+  it('reports it as failed', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'scrb-timers-'));
+    try {
+      const cli = path.join(dir, 'whisper-cli.exe');
+      writeFileSync(cli, 'not a program');
+      chmodSync(cli, 0o755);
+      const { whisper } = createTimers({
+        tools: { whisperCli: cli, sherpaSidecar: cli },
+        models: { speechFinal: cli, speechLive: cli, vad: cli, segmentation: cli, embedding: cli },
+        clipWav: cli,
+        clipSeconds: 10,
+        workDir: dir,
+      });
+      const run = whisper({
+        purpose: 'final',
+        model: 'baseline',
+        useGpu: false,
+        threads: 1,
+        streams: 1,
+        timeoutMs: 10_000,
+      });
+      expect(await run).toEqual({ failed: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
