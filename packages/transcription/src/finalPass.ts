@@ -381,13 +381,6 @@ async function separateMic(
   }
 }
 
-/** What the speaker models heard, before any decision about who is who. */
-interface HeardVoices {
-  raw: RawSegment[];
-  /** One per `embeddingSpans(raw)`; null when a span gave no voice. */
-  vectors: (number[] | null)[];
-}
-
 async function audioMarks(tracks: TrackInput[]): Promise<unknown> {
   const marks: unknown[] = [];
   for (const { kind, source } of tracks) {
@@ -402,11 +395,13 @@ async function audioMarks(tracks: TrackInput[]): Promise<unknown> {
 
 const isWords = (value: unknown): value is WhisperWord[] => Array.isArray(value);
 
-const isHeardVoices = (value: unknown): value is HeardVoices => {
-  const heard = value as Partial<HeardVoices> | null | undefined;
-  return Array.isArray(heard?.raw) && Array.isArray(heard.vectors);
-};
+const isSegments = (value: unknown): value is RawSegment[] => Array.isArray(value);
+const isVectors = (value: unknown): value is (number[] | null)[] => Array.isArray(value);
 
+/**
+ * Finds who speaks when, then takes a voice print of each stretch worth one. Each result is saved
+ * as it finishes; the first takes most of the time (docs/plans/speaker-labelling-saved-partway-20261226.md).
+ */
 async function meetingSpeakers(
   o: FinalPassOptions,
   progress: PassProgress,
@@ -414,44 +409,43 @@ async function meetingSpeakers(
   threads: number,
   onFraction: (fraction: number) => void,
 ): Promise<DecidedSpeakers> {
-  const { raw, vectors } = await progress.stage(
-    'meeting-voices',
-    async () => ({
+  const threshold = resolveFinalSpeakerThreshold(o.finalDiarizationThreshold);
+  let marked: Promise<object> | undefined;
+  const inputs = () =>
+    (marked ??= (async () => ({
       audio: await audioMarks(o.tracks.filter((t) => t.kind === 'meeting')),
       models: await Promise.all([o.models.segmentation, o.models.embedding].map(fileMark)),
       tool: await fileMark(o.tools.sherpaSidecar),
-      threshold: resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
-    }),
-    isHeardVoices,
-    () => hearVoices(o, wavPath, threads, onFraction),
-  );
-  onFraction(1);
-  const embedded = embeddingSpans(raw).flatMap((s, i) =>
-    vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
-  );
-  return decideSpeakers(raw, embedded, o.relabel);
-}
-
-async function hearVoices(
-  o: FinalPassOptions,
-  wavPath: string,
-  threads: number,
-  onFraction: (fraction: number) => void,
-): Promise<HeardVoices> {
-  const sherpa = await SherpaWorker.start(o.tools, o.models, threads, o.signal);
+      threshold,
+    }))());
+  let started: SherpaWorker | undefined;
+  // Both steps share one worker, which loads its models only if a result is not saved yet.
+  const sherpa = async () =>
+    (started ??= await SherpaWorker.start(o.tools, o.models, threads, o.signal));
   try {
-    const raw = await sherpa.diarizeFile(
-      wavPath,
-      resolveFinalSpeakerThreshold(o.finalDiarizationThreshold),
-      (f) => onFraction(f * DIARIZE_SHARE),
+    const raw = await progress.stage('meeting-segments', inputs, isSegments, async () =>
+      (await sherpa()).diarizeFile(wavPath, threshold, (f) => onFraction(f * DIARIZE_SHARE)),
     );
-    const vectors = await sherpa.embedSpans(wavPath, embeddingSpans(raw), (f) =>
-      onFraction(DIARIZE_SHARE + f * (1 - DIARIZE_SHARE)),
+    // A saved result reports nothing while it is read back, so the bar moves past it here.
+    onFraction(DIARIZE_SHARE);
+    const spans = embeddingSpans(raw);
+    const vectors = await progress.stage(
+      'meeting-voices',
+      async () => [await inputs(), spans],
+      isVectors,
+      async () =>
+        (await sherpa()).embedSpans(wavPath, spans, (f) =>
+          onFraction(DIARIZE_SHARE + f * (1 - DIARIZE_SHARE)),
+        ),
     );
-    await sherpa.close();
-    return { raw, vectors };
+    await started?.close();
+    onFraction(1);
+    const embedded = spans.flatMap((s, i) =>
+      vectors[i] ? [{ segment: s, vector: vectors[i] }] : [],
+    );
+    return decideSpeakers(raw, embedded, o.relabel);
   } catch (err) {
-    sherpa.kill();
+    started?.kill();
     throw err;
   }
 }

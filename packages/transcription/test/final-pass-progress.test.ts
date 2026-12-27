@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   utimesSync,
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ ran: [] as string[], stopAt: '' }));
+const h = vi.hoisted(() => ({ ran: [] as string[], stopAt: '', loaded: 0 }));
 const step = (name: string): void => {
   h.ran.push(name);
   if (h.stopAt === name) throw new Error('stopped');
@@ -28,19 +29,24 @@ vi.mock('../src/whisper.js', () => ({
 }));
 vi.mock('../src/sherpa.js', () => ({
   SherpaWorker: {
-    start: async () => ({
-      diarizeFile: async () => {
-        step('voices');
-        return [
-          { start: 5, end: 8, speaker: 0 },
-          { start: 9, end: 12, speaker: 1 },
-        ];
-      },
-      embedSpans: async (_wav: string, spans: unknown[]) =>
-        spans.map((_, i) => (i === 0 ? [0.1, 0.7] : null)),
-      close: async () => undefined,
-      kill: () => undefined,
-    }),
+    start: async () => {
+      h.loaded++;
+      return {
+        diarizeFile: async () => {
+          step('segments');
+          return [
+            { start: 5, end: 8, speaker: 0 },
+            { start: 9, end: 12, speaker: 1 },
+          ];
+        },
+        embedSpans: async (_wav: string, spans: unknown[]) => {
+          step('voices');
+          return spans.map((_, i) => (i === 0 ? [0.1, 0.7] : null));
+        },
+        close: async () => undefined,
+        kill: () => undefined,
+      };
+    },
   },
 }));
 
@@ -53,6 +59,7 @@ describe('runFinalPass saved progress', () => {
   beforeEach(() => {
     h.ran = [];
     h.stopAt = '';
+    h.loaded = 0;
     dir = mkdtempSync(join(tmpdir(), 'scrb-fp-progress-'));
     for (const name of [
       'mic.wav',
@@ -85,7 +92,8 @@ describe('runFinalPass saved progress', () => {
     progressDir: file('progress'),
     micSeparation: false,
   });
-  const ALL = ['words mic', 'words meeting', 'voices'];
+  const SPEAKERS = ['segments', 'voices'];
+  const ALL = ['words mic', 'words meeting', ...SPEAKERS];
   const stopAt = async (name: string) => {
     h.stopAt = name;
     await expect(runFinalPass(options())).rejects.toThrow('stopped');
@@ -107,13 +115,35 @@ describe('runFinalPass saved progress', () => {
         if (phase === 'transcribing') fractions.push(fraction);
       },
     });
-    expect(h.ran).toEqual(['words meeting', 'voices']);
+    expect(h.ran).toEqual(['words meeting', ...SPEAKERS]);
     expect(resumed).toEqual(uninterrupted);
     expect(fractions[0]).toBe(0.5);
 
     h.ran = [];
     expect(await withoutTiming()).toEqual(uninterrupted);
     expect(h.ran).toEqual([]);
+  });
+
+  it('keeps who spoke when if stopped while taking voice prints', async () => {
+    const uninterrupted = await withoutTiming({ ...options(), progressDir: file('other') });
+    await stopAt('voices');
+    const fractions: number[] = [];
+    const resumed = await withoutTiming({
+      ...options(),
+      onProgress: ({ phase, fraction }) => {
+        if (phase === 'diarizing') fractions.push(fraction);
+      },
+    });
+    expect(h.ran).toEqual(['voices']);
+    expect(resumed).toEqual(uninterrupted);
+    expect(fractions).toEqual([0.8, 1]);
+  });
+
+  it('loads the speaker models once, and not at all when both results are saved', async () => {
+    await runFinalPass(options());
+    expect(h.loaded).toBe(1);
+    await runFinalPass(options());
+    expect(h.loaded).toBe(1);
   });
 
   it('keeps nothing without a progress folder', async () => {
@@ -137,7 +167,7 @@ describe('runFinalPass saved progress', () => {
     writeFileSync(file('speech'), 'another invented model');
     expect(await rerun()).toEqual(['words mic', 'words meeting']);
     writeFileSync(file('emb'), 'another invented model');
-    expect(await rerun()).toEqual(['voices']);
+    expect(await rerun()).toEqual(SPEAKERS);
     expect(await rerun({ vocabularyHint: 'Zorbex' })).toEqual(['words mic', 'words meeting']);
   });
 
@@ -151,7 +181,7 @@ describe('runFinalPass saved progress', () => {
     writeFileSync(file('whisper'), 'an updated invented tool');
     expect(await rerun()).toEqual(['words mic', 'words meeting']);
     writeFileSync(file('sherpa'), 'an updated invented tool');
-    expect(await rerun()).toEqual(['voices']);
+    expect(await rerun()).toEqual(SPEAKERS);
     expect(await rerun({ useGpu: false })).toEqual(['words mic', 'words meeting']);
     expect(await rerun({ useGpu: false })).toEqual([]);
 
@@ -182,9 +212,9 @@ describe('runFinalPass saved progress', () => {
     };
     const words = ['words mic', 'words meeting'];
     expect(await replace('mic.wav')).toEqual(['words mic']);
-    expect(await replace('meeting.wav')).toEqual(['words meeting', 'voices']);
+    expect(await replace('meeting.wav')).toEqual(['words meeting', ...SPEAKERS]);
     for (const name of ['speech', 'vad', 'whisper']) expect(await replace(name)).toEqual(words);
-    for (const name of ['seg', 'emb', 'sherpa']) expect(await replace(name)).toEqual(['voices']);
+    for (const name of ['seg', 'emb', 'sherpa']) expect(await replace(name)).toEqual(SPEAKERS);
   });
 
   it('notices a switch to a file of the same name and times in another folder', async () => {
@@ -204,15 +234,15 @@ describe('runFinalPass saved progress', () => {
     expect(await rerun({ models: { ...models, speechFinal: other('speech') } })).toEqual(words);
     expect(await rerun({ models: { ...models, embedding: other('emb') } })).toEqual([
       ...words,
-      'voices',
+      ...SPEAKERS,
     ]);
     expect(await rerun({ tools: { ...tools, whisperCli: other('whisper') } })).toEqual([
       ...words,
-      'voices',
+      ...SPEAKERS,
     ]);
     expect(await rerun({ tools: { ...tools, sherpaSidecar: other('sherpa') } })).toEqual([
       ...words,
-      'voices',
+      ...SPEAKERS,
     ]);
   });
 
@@ -224,13 +254,37 @@ describe('runFinalPass saved progress', () => {
     expect(h.ran).toEqual([]);
   });
 
-  it('redoes a stage whose saved file is damaged', async () => {
-    await runFinalPass(options());
-    for (const name of readdirSync(file('progress')))
-      writeFileSync(join(file('progress'), name), '{"key"');
-    h.ran = [];
-    await runFinalPass(options());
-    expect(h.ran).toEqual(ALL);
+  // What a power cut or a failing disk can leave behind under the saved name.
+  const damage: Record<string, (saved: Buffer) => Buffer> = {
+    'is empty': () => Buffer.alloc(0),
+    'holds only zeros': (saved) => Buffer.alloc(saved.length),
+    'is cut short': (saved) => saved.subarray(0, saved.length >> 1),
+    // One changed digit in the result: still readable, still the right key.
+    'reads well but holds other values': (saved) => {
+      const text = saved.toString();
+      const at = text.search(/[0-9](?=[^0-9]*$)/);
+      return Buffer.from(`${text.slice(0, at)}${(Number(text[at]) + 1) % 10}${text.slice(at + 1)}`);
+    },
+  };
+  it.each(Object.keys(damage))('repeats only the stage whose saved file %s', async (kind) => {
+    const uninterrupted = await withoutTiming();
+    const stages = {
+      'words-0.json': 'words mic',
+      'words-1.json': 'words meeting',
+      'meeting-segments.json': 'segments',
+      'meeting-voices.json': 'voices',
+    };
+    expect(readdirSync(file('progress')).sort()).toEqual(Object.keys(stages).sort());
+    for (const [name, stage] of Object.entries(stages)) {
+      const path = join(file('progress'), name);
+      const saved = readFileSync(path);
+      writeFileSync(path, damage[kind]!(saved));
+      h.ran = [];
+      expect(await withoutTiming()).toEqual(uninterrupted);
+      expect(h.ran).toEqual([stage]);
+      // The repeated stage is saved again, whole.
+      expect(readFileSync(path).equals(saved)).toBe(true);
+    }
   });
 
   it('finishes when progress cannot be saved', async () => {
