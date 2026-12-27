@@ -30,6 +30,7 @@ describe('resolvePerformance', () => {
       liveThreads: 4,
       liveAudioContext: 768,
       finalThreads: 2,
+      sherpaThreads: 4,
     });
     expect(resolvePerformance('accurate', hw)).toEqual({
       live: true,
@@ -62,5 +63,20 @@ describe('recommendQuality', () => {
     expect(recommendQuality({ cores: 2, memoryBytes: 16 * GIB })).toBe('fast');
     expect(recommendQuality({ cores: 4, memoryBytes: 8 * GIB })).toBe('balanced');
     expect(recommendQuality({ cores: 16, memoryBytes: 64 * GIB })).toBe('balanced');
+  });
+});
+
+describe('speaker threads', () => {
+  const hw = { cores: 28, memoryBytes: 32 * 1024 ** 3 };
+
+  it('gives Balanced 4, with or without a computer check, and leaves Fast at 2', () => {
+    expect(resolvePerformance('balanced', hw).sherpaThreads).toBe(4);
+    expect(resolvePerformance('balanced', hw, { quietFinalThreads: 2 })).toMatchObject({
+      finalThreads: 2,
+      sherpaThreads: 4,
+    });
+    expect(resolvePerformance('balanced', hw, { quietFinalThreads: 6 }).sherpaThreads).toBe(6);
+    expect(resolvePerformance('fast', hw, { quietFinalThreads: 2 }).sherpaThreads).toBe(2);
+    expect(resolvePerformance('balanced', { ...hw, cores: 2 }).sherpaThreads).toBe(2);
   });
 });

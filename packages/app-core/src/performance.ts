@@ -24,6 +24,11 @@ export interface PerformancePlan {
 /** Final-pass threads at the quiet levels: about 40% less CPU power than 4 threads on a desktop i7. */
 export const QUIET_FINAL_THREADS = 2;
 /**
+ * Balanced only. Speaker labelling took 6 min on 2 threads and 3.5 min on 4 for a 17.5 min meeting
+ * (docs/research/final-pass-speed-20261226.md), at the cost of more heat while it runs.
+ */
+export const BALANCED_SPEAKER_THREADS = 4;
+/**
  * 15 s of audio. Live pieces are at most 4 s, but the model always processes its whole window, so
  * the full 30 s one mostly heats the PC (docs/plans/throttling-20261208.md).
  */
@@ -62,7 +67,7 @@ function applyCheck(
     if (c.sherpaThreads !== undefined) plan.sherpaThreads = whole(c.sherpaThreads);
   } else if (c.quietFinalThreads !== undefined) {
     plan.finalThreads = whole(c.quietFinalThreads);
-    plan.sherpaThreads = plan.finalThreads;
+    plan.sherpaThreads = Math.max(plan.finalThreads, base.sherpaThreads ?? 0);
   }
   if (c.finalGpu !== undefined && !fast) plan.finalGpu = c.finalGpu;
   if (!fast) {
@@ -93,6 +98,7 @@ function resolveFixed(quality: TranscriptionQuality, hw: Hardware): PerformanceP
         liveThreads: clamp(Math.floor(cores / 2), 2, 4),
         liveAudioContext: QUIET_LIVE_AUDIO_CONTEXT,
         finalThreads: QUIET_FINAL_THREADS,
+        sherpaThreads: clamp(cores, 2, BALANCED_SPEAKER_THREADS),
       };
     case 'accurate':
       return {
