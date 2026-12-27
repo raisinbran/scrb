@@ -13,12 +13,12 @@ Measured on BCH-W10 (i7-14700K, RTX 3080, Intel UHD 770) with public AMI audio. 
 
 ## Why Vulkan and not CUDA
 
-| Measure                                   | Vulkan                      | CUDA                    |
-| ----------------------------------------- | --------------------------- | ----------------------- |
-| 17.5-minute clip, RTX 3080 (room mic)     | 20 s                        | 18 s                    |
-| Built-in Intel graphics                   | works, 5 to 6 minutes       | no                      |
-| Added installed size                      | 80 MB (two files of 42 MB)  | about 1.25 GB           |
-| Added download size                       | about 9 MB (estimate, LZMA) | not measured            |
+| Measure                               | Vulkan                      | CUDA          |
+| ------------------------------------- | --------------------------- | ------------- |
+| 17.5-minute clip, RTX 3080 (room mic) | 20 s                        | 18 s          |
+| Built-in Intel graphics               | works, 5 to 6 minutes       | no            |
+| Added installed size                  | 80 MB (two files of 42 MB)  | about 1.25 GB |
+| Added download size                   | about 9 MB (estimate, LZMA) | not measured  |
 
 AMD graphics are expected to work through Vulkan and were not tested. Temperatures, power and fan speed for the same code and model are in [the speed research](final-pass-speed-20261226.md): through Vulkan the CPU averaged 47 °C on the RTX 3080 and 44 °C on built-in graphics against 81 °C on the processor, and the fan ran at about 35 to 37% against 98%.
 
@@ -30,16 +30,16 @@ Live text warms the card up with one silent second before it takes audio, so the
 
 ## Tested with the real tools
 
-| Case                                        | Result                                             |
-| ------------------------------------------- | -------------------------------------------------- |
-| Final pass, 5-minute clip                   | ran on the card                                    |
-| Live server                                 | ran on the card                                    |
-| Live server killed                          | restarted on the processor                         |
-| Card program killed during a run            | run repeated on the processor                      |
-| Card program that cannot start              | processor used                                     |
-| No usable Vulkan device                     | graphics build completed on the processor          |
-| 30-minute meeting, saved in pieces (PR 803) | @@PIECES@@                                         |
-| Computer check, programs never run before   | card chosen for the final pass                     |
+| Case                                        | Result                                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------------------- |
+| Final pass, 5-minute clip                   | ran on the card                                                              |
+| Live server                                 | ran on the card                                                              |
+| Live server killed                          | restarted on the processor                                                   |
+| Card program killed during a run            | run repeated on the processor                                                |
+| Card program that cannot start              | processor used                                                               |
+| No usable Vulkan device                     | graphics build completed on the processor                                    |
+| 30-minute meeting, saved in pieces (PR 803) | three pieces on the card; after deleting the last, only it was redone (28 s) |
+| Computer check, programs never run before   | card chosen for the final pass                                               |
 
 Not tested: a PC with no Vulkan driver at all (the unit tests cover a program that fails to start), AMD graphics, a laptop with two graphics processors, running out of graphics memory on real hardware, a hang inside the driver (nothing times out a stuck run, on the card or the processor), and the installed app.
 
