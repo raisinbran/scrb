@@ -73,7 +73,8 @@ describe('runPerformanceCheck', () => {
     const { deps, calls } = fake(() => ({ timeout: true }));
     const { measurements } = await runPerformanceCheck(deps);
     expect(measurements.stage1TimedOut).toBe(true);
-    expect(calls.length).toBe(1);
+    // The graphics warm-up, which also timed out, and the CPU probe.
+    expect(calls.map((c) => c.useGpu)).toEqual([true, false]);
     expect(decideChoice(measurements)).toEqual({ slow: true, live: false });
   });
 
@@ -87,6 +88,22 @@ describe('runPerformanceCheck', () => {
       sherpa: [],
       stage1TimedOut: false,
     });
+  });
+
+  it('still uses a working GPU when the CPU cannot finish its probe', async () => {
+    const { deps, calls } = fake((s) => (s.useGpu ? { rtf: 0.05 } : { timeout: true }));
+    const { measurements: m } = await runPerformanceCheck(deps);
+    expect(m.stage1TimedOut).toBe(false);
+    expect(decideChoice(m)).toMatchObject({ finalGpu: true, live: true, liveGpu: true });
+    // No further CPU thread counts are tried for the final pass.
+    expect(calls.filter((c) => c.purpose === 'final' && !c.useGpu)).toHaveLength(1);
+  });
+
+  it('times the GPU on its second run, after the first has compiled the card programs', async () => {
+    let gpuRuns = 0;
+    const { deps } = fake((s) => ({ rtf: s.useGpu ? (++gpuRuns === 1 ? 0.7 : 0.05) : 0.4 }));
+    const { measurements: m } = await runPerformanceCheck(deps);
+    expect(m.final.find((r) => r.useGpu)?.rtf).toBe(0.05);
   });
 
   it('a failing GPU run only means no GPU path', async () => {
@@ -104,11 +121,12 @@ describe('runPerformanceCheck', () => {
     expect(withIt.measurements.live.some((r) => r.model === 'accurate')).toBe(true);
   });
 
-  it('stays inside the 90 s budget on a slow PC and still returns what finished', async () => {
+  it('stays inside its budgets on a slow PC and still returns what finished', async () => {
     const { deps } = fake(() => ({ rtf: 2 }), { costMs: 30_000 });
     const { measurements } = await runPerformanceCheck(deps);
     expect(measurements.final.length).toBeGreaterThan(0);
-    // Each run was handed no more than the time left, and the fake clock never ran far past 90 s.
+    // Each run was handed no more than the time left: the two GPU runs have their own budgets
+    // (60 s and 15 s), and everything after them shares 90 s.
     let t = 0;
     const timeouts: number[] = [];
     const slow: RunnerDeps = {
@@ -121,7 +139,7 @@ describe('runPerformanceCheck', () => {
       },
     };
     await runPerformanceCheck(slow);
-    expect(t).toBeLessThanOrEqual(90_000);
+    expect(t).toBeLessThanOrEqual(165_000);
     expect(timeouts.every((x) => x > 0)).toBe(true);
   });
 

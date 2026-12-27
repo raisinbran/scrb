@@ -9,6 +9,7 @@ import {
   type CheckChoice,
   type FingerprintInput,
 } from '@scrb/app-core';
+import { gpuBuildOf } from '@scrb/transcription';
 
 /** Where the benchmark result lives, next to the other per-profile config. */
 export const checkResultFile = (userData: string): string =>
@@ -47,6 +48,8 @@ export async function toolAndModelIdentity(
       // An unreadable config means no identity, so no saved result matches.
     }
   }
+  // Graphics-card builds are not named by the config, but a changed one needs a new check.
+  tools.push(...tools.map(gpuBuildOf).filter((file) => file !== undefined));
   return { toolVersions: await identityOf(tools), modelVersions: await identityOf(models) };
 }
 

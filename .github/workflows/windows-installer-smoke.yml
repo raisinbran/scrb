@@ -8,6 +8,7 @@ on:
       - 'scripts/*win*installer*.mjs'
       - 'scripts/stage-win-tools.mjs'
       - 'scripts/build-win-hosted-tools.ps1'
+      - 'scripts/build-win-vulkan-whisper.ps1'
   workflow_dispatch:
     inputs:
       genuine_source_build_and_install:

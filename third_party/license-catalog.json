@@ -23,6 +23,18 @@
       "stagedAs": "whisper.cpp-MIT.txt"
     },
     {
+      "name": "Vulkan-Headers",
+      "version": "1.4.341 (b5c8f996)",
+      "license": "Apache-2.0 OR MIT",
+      "textFile": "packages/transcription/licenses/windows/Vulkan-Headers-LICENSE.txt"
+    },
+    {
+      "name": "SPIRV-Headers",
+      "version": "1.4.341.0 (04f10f65)",
+      "license": "MIT",
+      "textFile": "packages/transcription/licenses/windows/SPIRV-Headers-LICENSE.txt"
+    },
+    {
       "name": "sherpa-onnx",
       "version": "2.0.1",
       "license": "Apache-2.0",

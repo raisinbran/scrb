@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   CAPTURE_TOOL,
   APM_FILTER_TOOL,
+  GPU_TOOLS,
+  VULKAN_BUILD_PINS,
   createApmFilterBuildManifest,
   createCaptureBuildManifest,
   parseDumpbinArchitecture,
@@ -231,6 +233,34 @@ describe('stage-win-tools', () => {
         opusLibrary: config.opusLibrary,
       }),
     ).toThrow(/opusLibrarySha256 does not match/);
+  });
+
+  it('stages the Vulkan builds without the loader, which only they may leave out', () => {
+    const config = fixture();
+    const gpu = path.join(config.root, 'whisper-gpu');
+    mkdirSync(gpu);
+    for (const name of GPU_TOOLS) {
+      config.toolSources[name] = path.join(gpu, name.replace('-gpu', ''));
+      writeFileSync(config.toolSources[name], `gpu:${name}`);
+    }
+    const plain = config.inspectDependencies;
+    config.inspectDependencies = (file) =>
+      file.startsWith(gpu) ? ['vulkan-1.dll', 'MSVCP140.dll'] : plain(file);
+    const audit = stageWindowsTools({ ...config, includeGpu: true, verifyTools: () => undefined });
+    expect(audit.files.map((entry) => entry.name)).toEqual(expect.arrayContaining(GPU_TOOLS));
+    expect(audit.systemDependencies).toContain('vulkan-1.dll');
+    expect(existsSync(path.join(config.outputDir, 'vulkan-1.dll'))).toBe(false);
+
+    const other = fixture();
+    other.inspectDependencies = () => ['vulkan-1.dll'];
+    expect(() => stageWindowsTools({ ...other, verifyTools: () => undefined })).toThrow(
+      /vulkan-1\.dll/,
+    );
+  });
+
+  it('records the same source commits that the Vulkan build script checks out', () => {
+    const script = readFileSync('scripts/build-win-vulkan-whisper.ps1', 'utf8');
+    for (const commit of Object.values(VULKAN_BUILD_PINS)) expect(script).toContain(commit);
   });
 
   it('copies six tools and recursively stages their non-system DLLs and notices', () => {

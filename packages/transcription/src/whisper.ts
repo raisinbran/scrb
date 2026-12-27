@@ -1,9 +1,28 @@
+import { existsSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { pcmToWav } from './audio.js';
 import type { ToolPaths } from './config.js';
 import { WorkerFailed, WorkerProcess, runToCompletion, type WorkerExit } from './worker.js';
+
+/** Graphics-card builds that failed since the app started; the processor build is used instead. */
+const failedGpuBuilds = new Set<string>();
+
+/**
+ * The graphics-card build shipped beside a whisper tool (`whisper-cli-gpu.exe`), if there is one.
+ * It is a separate file because it cannot even start on a PC without a Vulkan driver.
+ */
+export function gpuBuildOf(tool: string): string | undefined {
+  const gpu = tool.replace(/(\.exe)?$/i, '-gpu$1');
+  return existsSync(gpu) ? gpu : undefined;
+}
+
+function gpuFailed(tool: string, reason: unknown): void {
+  failedGpuBuilds.add(tool);
+  const exit = reason instanceof WorkerFailed ? ` (exit ${reason.exit.code})` : '';
+  console.warn(`graphics processing failed${exit}; using the processor until Scribe restarts`);
+}
 
 export interface WhisperWord {
   text: string;
@@ -244,8 +263,32 @@ export async function transcribeWholeFile(
   );
 }
 
+/** One decode, on the graphics card where possible; any failure there is repeated on the processor. */
 async function decodeOnce(
   tools: ToolPaths,
+  wavPath: string,
+  workDir: string,
+  options: WholeFileOptions,
+): Promise<WhisperWord[]> {
+  const gpu = options.useGpu === false ? undefined : gpuBuildOf(tools.whisperCli);
+  if (!gpu) return runCli(tools.whisperCli, wavPath, workDir, options);
+  let failure: unknown;
+  if (!failedGpuBuilds.has(gpu)) {
+    try {
+      return await runCli(gpu, wavPath, workDir, options);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      failure = error;
+    }
+  }
+  const words = await runCli(tools.whisperCli, wavPath, workDir, { ...options, useGpu: false });
+  // Only now: had the processor failed too, the graphics card would not be to blame.
+  if (failure !== undefined) gpuFailed(gpu, failure);
+  return words;
+}
+
+async function runCli(
+  command: string,
   wavPath: string,
   workDir: string,
   options: WholeFileOptions,
@@ -254,7 +297,7 @@ async function decodeOnce(
   const pieces: VadPiece[] = [];
   const worker = new WorkerProcess({
     name: 'whisper-cli',
-    command: tools.whisperCli,
+    command,
     args: wholeFileArgs(wavPath, outBase, options),
     ...(options.signal ? { signal: options.signal } : {}),
     onStderrLine: (line) => {
@@ -328,14 +371,57 @@ export interface LiveWhisperOptions {
   signal?: AbortSignal;
 }
 
+const GPU_WARM_UP_MS = 40_000;
+
 /** whisper-server on loopback: one model kept loaded for short live segments. */
 export class LiveWhisper {
   private constructor(
     private readonly worker: WorkerProcess,
     private readonly port: number,
+    private readonly gpu: string | undefined,
   ) {}
 
+  /** Starts on the graphics card where possible, otherwise on the processor. */
   static async start(tools: ToolPaths, o: LiveWhisperOptions): Promise<LiveWhisper> {
+    const gpu = o.useGpu === false ? undefined : gpuBuildOf(tools.whisperServer);
+    if (!gpu) return LiveWhisper.launch(tools.whisperServer, o);
+    let failure: unknown;
+    if (!failedGpuBuilds.has(gpu)) {
+      try {
+        const live = await LiveWhisper.launch(gpu, o, gpu);
+        // The first request on a card compiles its programs (over 20 s the first time). Doing
+        // that here keeps it from counting against a segment's time limit.
+        try {
+          const limit = AbortSignal.timeout(GPU_WARM_UP_MS);
+          await live.transcribe(
+            new Int16Array(16_000),
+            o.signal ? AbortSignal.any([o.signal, limit]) : limit,
+          );
+        } catch (error) {
+          live.kill();
+          await live.exited;
+          throw error;
+        }
+        // A crash in mid-meeting: the restart that follows then uses the processor.
+        void live.exited.then((exit) => {
+          if (exit.code !== null && exit.code !== 0) gpuFailed(gpu, exit.code);
+        });
+        return live;
+      } catch (error) {
+        o.signal?.throwIfAborted();
+        failure = error;
+      }
+    }
+    const live = await LiveWhisper.launch(tools.whisperServer, { ...o, useGpu: false });
+    if (failure !== undefined) gpuFailed(gpu, failure);
+    return live;
+  }
+
+  private static async launch(
+    command: string,
+    o: LiveWhisperOptions,
+    gpu?: string,
+  ): Promise<LiveWhisper> {
     const port = await freePort();
     const args = [
       '-m',
@@ -356,12 +442,12 @@ export class LiveWhisper {
     if (o.useGpu === false) args.push('-ng');
     const worker = new WorkerProcess({
       name: 'whisper-server',
-      command: tools.whisperServer,
+      command,
       args,
       ...(o.signal ? { signal: o.signal } : {}),
     });
     worker.stdout.resume();
-    const live = new LiveWhisper(worker, port);
+    const live = new LiveWhisper(worker, port, gpu);
     try {
       await live.waitReady(o.startTimeoutMs ?? 60_000, o.signal);
     } catch (error) {
@@ -420,7 +506,11 @@ export class LiveWhisper {
       body: form,
       ...(signal ? { signal } : {}),
     });
-    if (!res.ok) throw new Error(`whisper-server returned ${res.status}`);
+    if (!res.ok) {
+      // Running out of graphics memory leaves the server up; a restart must not repeat it.
+      if (this.gpu) gpuFailed(this.gpu, res.status);
+      throw new Error(`whisper-server returned ${res.status}`);
+    }
     const body = (await res.json()) as { text?: string };
     return (body.text ?? '').trim();
   }

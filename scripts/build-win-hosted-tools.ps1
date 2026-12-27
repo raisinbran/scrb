@@ -70,6 +70,9 @@ try {
     foreach ($name in @('whisper-cli.exe','whisper-server.exe','whisper-vad-speech-segments.exe')) {
         [void](Get-Sha (Join-Path $whisperBin $name))
     }
+    $vulkanWork = Join-Path $work 'vk'
+    & (Join-Path $PSScriptRoot 'build-win-vulkan-whisper.ps1') -WorkDirectory $vulkanWork -WhisperSource $whisper
+    $whisperGpuBin = Join-Path $vulkanWork 'whisper-build\bin'
 
     $archive = Join-Path $work 'sherpa-onnx-v2.0.1.tar.bz2'
     Invoke-Download 'https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-win-x64-shared-MD-Release-no-tts.tar.bz2' $archive $sherpaPin
@@ -178,6 +181,7 @@ try {
         '--out', $StagingDirectory,
         '--whisper-bin', $whisperBin,
         '--whisper-source', $whisper,
+        '--whisper-gpu-bin', $whisperGpuBin,
         '--sherpa-bin', $sherpaBin,
         '--sherpa-lib', $sherpaLib,
         '--sherpa-archive', $archive,
