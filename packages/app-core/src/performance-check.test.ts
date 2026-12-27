@@ -177,7 +177,7 @@ describe('resolvePerformance with a check', () => {
     };
     expect(resolvePerformance('balanced', hw, check)).toMatchObject({
       finalThreads: 3,
-      sherpaThreads: 3,
+      sherpaThreads: 4,
       liveThreads: 2,
       liveAudioContext: 768,
     });
