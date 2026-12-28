@@ -30,10 +30,12 @@ async function openPlayer() {
     window.scribeBridge!.invoke('updateSettings', { location: { country: 'US', usState: 'NY' } }),
   );
   await page.reload();
-  await page.keyboard.press('Control+Shift+Alt+D');
-  await page.locator('[data-trigger="start"]').click();
-  await page.locator('[data-trigger="stop"]').click();
-  await page.keyboard.press('Control+Shift+Alt+D');
+  await expect(page.getByRole('heading', { level: 1, name: 'Live' })).toBeVisible();
+  // The real backend can show the shared-library notice (on Windows); it floats over the controls.
+  await page.addLocatorHandler(
+    page.getByRole('button', { name: 'Dismiss shared library permissions notice' }),
+    (dismiss) => dismiss.click(),
+  );
   await page.getByRole('button', { name: 'Recordings', exact: true }).click();
   await page.getByRole('button', { name: /Weekly project sync/ }).click();
   const player = page.getByRole('group', { name: 'Audio player' });
