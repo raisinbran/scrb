@@ -119,8 +119,6 @@ Grid is 4px, steps are tokens:
 - **Skip buttons:** `SkipButton`, an open circular arrow with 15 inside, clockwise to skip forward and mirrored to skip back.
 - Tonal design (the only design in every build, set by `data-design="tonal"` in `index.html`; `e2e/tonal-design.spec.ts` checks it in Electron): one gap, `--space-card-gap` (8px), between stacked cards and panels. Buttons, tabs, cards and panels have no outline: a fill (`--color-card-inset` inside a card, `--color-card` on the page background, set per row with `--btn-fill`) and the radius separate them. Every button, tab and toggle has three looks: selected (card tone, unchanged), idle (soft neutral fill, full-strength text; on the page use `--color-control` with hover `--color-control-hover`, set per row with `--btn-fill` and `--btn-hover`) and disabled (muted text, fill at 30% of idle so it nearly vanishes into the background; stays legible). The keyboard focus ring stays. Inputs and selects keep their subtle edge so the field passes non-text contrast. List-style menus (Settings groups, the Recordings list) share `components/ListItem.module.css`: hover `--color-card-inset`, selected `--color-page`. Secondary menus hug their content; the main panel takes the rest.
 - Two corner radii: `--radius` (10px) for panels, cards, dialogs, menus, section boxes and the save bar; `--radius-control` (6px) for buttons, inputs, selects, tabs, list items, tooltips, banners (compact strips), badges and small bars. A test allows only those two tokens, `50%` or `0`. The mini window is exempt from the test but uses `--radius-control`. A control inside a card is always one step tighter than the card.
-- `--control-height` 30px: dropdowns, buttons and icon buttons that share a row are this tall so they line up.
-- **Box sizing for controls:** every control that shares a row uses `box-sizing: border-box`, so `--control-height` already includes its padding and border. A `content-box` button with `min-height: var(--control-height)` ends up taller than its neighbours (this made the speed button 40px tall). Check the row's heights in the browser before showing a screenshot.
 - **Icon and text pairs** (a person icon with a count, an icon with a label): one `inline-flex` with `align-items: center`, `line-height: 1` on the text, and the icon the same height as the text's cap height or a little more (16px beside 13 to 16px text). Zoom the screenshot to check that the centres line up.
 - **List cards stay compact.** A row in a list card (Recordings, Speakers, Vocabulary) holds a title, a meta line, chips and at most one thin progress bar. No banners, multi-line notices or reminders inside a list card, not even a dismissable one: a notice that must be shown goes in the panel's `PopupLayer` (transient, fades) or into a tooltip on the row's chip. If a row grows taller while something runs, it is a design flaw.
 - **One scroll bar (owner rule, 2026-12-23).** Every scrolling area uses the slim rounded bar in `tokens.css`: `--scrollbar-size` (8px, the gap between cards), no arrows, no track. It shows only while the pointer is over that area or for a second after a key scrolls it, and its strip is always kept, so nothing shifts. `lib/scroll-bars.ts` decides when. Windows high-contrast themes keep the system's bars.
@@ -133,10 +131,11 @@ Grid is 4px, steps are tokens:
 
 **Hard rules for rhythm**
 
-1. **Equal gaps between sibling items.** Siblings in one row or column use one gap token, set with `gap` on the parent, not margins on children. Never mix 8px and 12px between neighbours.
-2. **Every settings row and heading group repeats the same vertical spacing.** Settings sections are boxes with `--space-3` padding top/bottom, `--space-4` sides, `--space-3` between sections; legend sits `--space-2` above its contents; field grids use `--space-3` rows and `--space-4` columns. A new section copies these.
-3. No magic pixel values for spacing. The few px literals that exist are fixed sizes (30px controls, 64px meter), not gaps.
-4. Fixed-size controls do not resize when their value changes (the sensitivity value box reserves `9ch` so "Automatic" and "-100 dB" take the same room; the slider itself is meant to be a fixed 220px, which is pending in PR #288). Test: change the value and confirm nothing shifts.
+1. **Settings spacing.** Sections are boxes with `--space-3` padding top/bottom, `--space-4` sides, `--space-3` between sections; legend sits `--space-2` above its contents; field grids use `--space-3` rows and `--space-4` columns. A new section copies these.
+2. No magic pixel values for spacing. The few px literals that exist are fixed sizes (30px controls, 64px meter), not gaps.
+3. Fixed-size controls do not resize when their value changes (the sensitivity value box reserves `9ch` so "Automatic" and "-100 dB" take the same room; the slider itself is meant to be a fixed 220px, which is pending in PR #288). Test: change the value and confirm nothing shifts.
+
+Equal gaps between siblings (section 13, rule 5):
 
 ```css
 /* Do */
@@ -328,7 +327,11 @@ Every screen must handle every state the UI Specification lists for it. A state 
 2. **Audio input shows live levels.** Anything that lets someone check or choose an input (Test mic, pickers) uses `LevelMeters`/`Meter`, same size and colour. On Live, Mic/Meeting meters stay beside both pickers under "Levels"; in Settings, Test mic's mic-only meter sits directly above the audio switches.
 3. **Add a new button to the existing row, in a consistent position.** Do not float it or add a new row. Example: Hide is in the mini window's button row immediately left of "Open Scribe"; export, folder, audio folder and delete sit together in the meeting icon row.
 4. **Icons are standard.** Minimise is "-", dismiss is X, trash is delete. One icon, one meaning, everywhere.
-5. **One spacing token between sibling items.** See section 6.
+5. **Options of equal standing match (owner rule, 2026-12-28).** Options of equal standing on the same screen or menu use the same text size, control size and spacing. Equal standing means the same role: the switches in Settings, the items in one menu, the buttons in one row. A heading and the options under it are not equal.
+   - **Text size:** all their labels use one text token, and all their descriptions use one text token.
+   - **Control size:** dropdowns, buttons and icon buttons that share a row are `--control-height` (30px) tall so they line up, and segmented options use the shared button size. The few roles with a size of their own are in the button set table (Round 14 rules). Every control that shares a row uses `box-sizing: border-box`, so `--control-height` already includes its padding and border; a `content-box` button with `min-height: var(--control-height)` ends up taller than its neighbours (this made the speed button 40px tall). Check the row's heights in the browser before showing a screenshot.
+   - **Spacing:** siblings in one row or column use one gap token, set with `gap` on the parent, not margins on children. Never mix 8px and 12px between neighbours. The values for Settings are in section 6.
+   - If one of them needs to differ, rule 6 applies.
 6. **Avoid one-time exceptions if possible (owner rule, 2026-12-28).** If one item needs different handling, make it an option with a sensible default.
    - **Behaviour:** the option is a choice the person can make for every similar item, not a special case in code for one of them. A new setting still needs approval first (rule 8).
    - **Look and layout:** reuse the shared piece; never make a second copy or a one-screen version. If it does not fit, change the token or the shared component (`tokens.css`, `Menu`, `Tooltip`, `SplitLayout`) so every screen gets the change, or give the component an option whose default leaves the other screens as they are. Do not use a screen-only pixel value, a copied gradient or a `:global` override. Breakpoints that switch layout live in one place (a constant or token), not in both JS and CSS.
@@ -345,7 +348,8 @@ Every screen must handle every state the UI Specification lists for it. A state 
 ## 14. Pre-merge UI checklist (copy into the PR and tick)
 
 - [ ] Read this guide and matched the nearest existing screen.
-- [ ] Spacing: only `--space-*`; sibling gaps equal; settings rows and headings use the standard rhythm.
+- [ ] Spacing: only `--space-*`; settings rows and headings use the standard rhythm.
+- [ ] Options of equal standing match in text size, control size and spacing (section 13, rule 5).
 - [ ] Screen heading, empty-state text and card content share one left inset (`--space-card-pad`); the list card and the first content card have the same top edge. A `PopupLayer` is never a flex sibling that adds a gap. Check the empty state too, and guard it with a real bounding-box test (see `speakers-layout-and-chrome.spec.ts`).
 - [ ] Controls inside any card keep the card inset (`--space-card-pad`); none touch the card edge.
 - [ ] Colours: tokens only; no `#`, `rgb`, `hsl` outside `tokens.css`; radius is `var(--radius)` (panels) or `var(--radius-control)` (controls).
@@ -433,5 +437,5 @@ The Live and Recordings transcript toolbars use the same two `IconButton`s for t
 ## Round 15 rules
 
 - **Toggle rule (one sentence):** in content and detail panels, the selected tab or segmented option takes the dark fill (`--color-control`) and every available option takes the lighter fill (`--color-card` on the page, `--color-card-inset` inside a card); disabled is about 30% of the idle fill. Menus and lists (Help, Settings groups, the Recordings list, filter menus) keep their own selected style.
-- Every segmented option and every button uses `--radius-control` and the shared button size; the selected segment never uses the accent colour.
+- Every segmented option and every button uses `--radius-control`; the selected segment never uses the accent colour.
 - Stacked banners share one container: as wide as the widest banner (at least 280 px, at most 75% of the panel), centred at the top of the panel, each banner stretched to that width, 8 px between them, X at the top-right of each. The same container class is used by panel stacks, Live alerts and the app notices.
