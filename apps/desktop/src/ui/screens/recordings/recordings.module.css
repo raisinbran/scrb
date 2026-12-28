@@ -1226,7 +1226,7 @@
   accent-color: var(--color-accent);
 }
 
-/* Media transport (play, skip) is bare icons: a rounded-rectangle fill appears only on hover, focus or press. */
+/* Media transport (play, skip) is bare icons while idle. Hover, press and disabled are the shared IconButton's. */
 .player .transport,
 :global([data-design='tonal']) .player .transport {
   width: var(--transport-size, 34px);
@@ -1234,16 +1234,6 @@
   background: transparent;
   border-color: transparent;
   border-radius: var(--radius-control);
-}
-
-.player .transport:hover:not(:disabled),
-:global([data-design='tonal']) .player .transport:hover:not(:disabled) {
-  background: var(--color-control-hover);
-}
-
-.player .transport:active:not(:disabled),
-:global([data-design='tonal']) .player .transport:active:not(:disabled) {
-  background: var(--color-control);
 }
 
 .rateButton {
