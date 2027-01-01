@@ -28,6 +28,8 @@
 - Each blocker gives the file and line, what goes wrong, and the smallest change that would fix it.
 - A later review of an unchanged head must not add new blockers unless it says why the earlier review missed them. Example: on #708 the second rejection came three days after the first, on the same commit `fa9b5149`, and added a new demand (an everyday-phrase guard) that the first review never raised.
 
+- For an asynchronous refresh or read that controls whether a screen, export or other output is current or eligible, record a small state table in the review covering pre-request, pending, success, failure and superseded/out-of-order states. For each state, identify the source of truth, affected consumers and the gate or reconciliation that keeps output correct. If a mutation can commit before its confirming read settles, inspect or test that pending interval; tests of settled success and failure alone do not establish pending-state safety. Mark inapplicable states with a reason.
+
 ## 4. Re-review after a change
 
 - Check every earlier finding against the new head, and review the new commits and what they touch. Reuse the earlier review for code that did not change.
