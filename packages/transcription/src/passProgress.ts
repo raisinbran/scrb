@@ -4,7 +4,7 @@ import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 /** Raise when a stage starts to produce different results from the same inputs. */
-const PROGRESS_VERSION = 1;
+const PROGRESS_VERSION = 2;
 
 const RENAME_RETRIES = 5;
 const RENAME_RETRY_MS = 50;

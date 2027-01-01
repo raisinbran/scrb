@@ -30,7 +30,7 @@ export interface NoiseFilterOptions {
   helperPath: string | undefined;
   /** Saved mic track. Read only: the filter works on a new file beside it. */
   micWav: string;
-  /** Saved meeting track: far-end reference. Read only. */
+  /** Saved meeting track: far-end reference, needed only for echo cancellation. Read only. */
   meetingWav: string | undefined;
   /** Scratch directory the new file is created in. */
   workDir: string;
@@ -169,11 +169,15 @@ export async function filterMicCopy(o: NoiseFilterOptions): Promise<NoiseFilterR
   } catch {
     return { kind: 'bypassed', reason: 'helper-missing' };
   }
-  if (!o.meetingWav) return { kind: 'bypassed', reason: 'no-reference' };
+  if (!o.meetingWav && s.echoCancellation) return { kind: 'bypassed', reason: 'no-reference' };
 
   const out = join(await realpath(o.workDir), FILTERED_MIC_NAME);
-  const [mic, meeting] = await Promise.all([realpath(o.micWav), realpath(o.meetingWav)]);
-  if (out === mic || out === meeting || dirname(out) === out) {
+  // The helper always wants a reference file, but only its echo canceller uses the sound in it.
+  const [mic, reference] = await Promise.all([
+    realpath(o.micWav),
+    realpath(o.meetingWav ?? o.micWav),
+  ]);
+  if (out === mic || out === reference || dirname(out) === out) {
     return { kind: 'bypassed', reason: 'invalid-output' };
   }
   const remove = o.remove ?? ((p: string) => rm(p, { force: true, recursive: true }));
@@ -188,27 +192,27 @@ export async function filterMicCopy(o: NoiseFilterOptions): Promise<NoiseFilterR
   };
   if (!(await removeOut())) return { kind: 'bypassed', reason: 'cleanup-failed' };
 
-  const before = await Promise.all([sha256(mic), sha256(meeting)]);
+  const before = await Promise.all([sha256(mic), sha256(reference)]);
   const failed = async (reason: BypassReason): Promise<NoiseFilterResult> => {
     if (!(await removeOut())) return { kind: 'bypassed', reason: 'cleanup-failed' };
     return { kind: 'bypassed', reason };
   };
   try {
-    await (o.run ?? runHelper)(o.helperPath as string, helperArgs(mic, meeting, out, s), {
+    await (o.run ?? runHelper)(o.helperPath as string, helperArgs(mic, reference, out, s), {
       timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       ...(o.signal ? { signal: o.signal } : {}),
     });
   } catch (err) {
     if (o.signal?.aborted) throw err;
-    const after = await Promise.all([sha256(mic), sha256(meeting)]);
+    const after = await Promise.all([sha256(mic), sha256(reference)]);
     if (after[0] !== before[0]) throw new OriginalModifiedError(mic);
-    if (after[1] !== before[1]) throw new OriginalModifiedError(meeting);
+    if (after[1] !== before[1]) throw new OriginalModifiedError(reference);
     return failed('helper-failed');
   }
 
-  const after = await Promise.all([sha256(mic), sha256(meeting)]);
+  const after = await Promise.all([sha256(mic), sha256(reference)]);
   if (after[0] !== before[0]) throw new OriginalModifiedError(mic);
-  if (after[1] !== before[1]) throw new OriginalModifiedError(meeting);
+  if (after[1] !== before[1]) throw new OriginalModifiedError(reference);
 
   // A helper that exits 0 without writing a readable file is a bypass, not a failed pass.
   const [inStats, outStats] = await Promise.all([pcm16Stats(mic), pcm16Stats(out)]).catch(
