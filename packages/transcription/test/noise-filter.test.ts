@@ -29,6 +29,12 @@ const ON: NoiseFilterSettings = {
   autoGain: false,
 };
 
+const GAIN_ONLY: NoiseFilterSettings = {
+  noiseSuppression: 'off',
+  echoCancellation: false,
+  autoGain: true,
+};
+
 function wav(samples: Int16Array): Buffer {
   const b = Buffer.alloc(44 + samples.length * 2);
   b.write('RIFF', 0, 'latin1');
@@ -97,7 +103,7 @@ describe('filterMicCopy', () => {
     expect([hash(mic), hash(meeting)]).toEqual(before);
   });
 
-  it('bypasses without touching anything when disabled, helper missing or no reference', async () => {
+  it('bypasses without touching anything when disabled, helper missing or no reference for echo', async () => {
     const off = { noiseSuppression: 'off', echoCancellation: false, autoGain: false } as const;
     expect(await filterMicCopy(opts({ settings: off }))).toEqual({
       kind: 'bypassed',
@@ -116,6 +122,27 @@ describe('filterMicCopy', () => {
       reason: 'no-reference',
     });
     expect(existsSync(join(dir, FILTERED_MIC_NAME))).toBe(false);
+  });
+
+  it('runs gain control without a meeting track, which only echo cancellation needs', async () => {
+    const before = hash(mic);
+    let args: string[] = [];
+    const r = await filterMicCopy(
+      opts({
+        meetingWav: undefined,
+        settings: GAIN_ONLY,
+        run: async (_f, a) => {
+          args = a;
+          writeFileSync(a[a.indexOf('--out') + 1]!, wav(burstSignal(3, 1).map((v) => v >> 1)));
+        },
+      }),
+    );
+    expect(r).toEqual({ kind: 'filtered', wavPath: expect.stringContaining(FILTERED_MIC_NAME) });
+    const value = (name: string): string => args[args.indexOf(name) + 1]!;
+    expect(value('--agc')).toBe('on');
+    expect(value('--aec')).toBe('off');
+    expect(value('--ref')).toBe(value('--mic'));
+    expect(hash(mic)).toBe(before);
   });
 
   it('a failing helper bypasses and leaves no partial output', async () => {
@@ -283,6 +310,35 @@ describe.skipIf(!existsSync(exe))('real WebRTC helper (synthetic echo)', () => {
       const db = 10 * Math.log10(e(echo) / Math.max(e(out), 1));
       expect(db).toBeGreaterThanOrEqual(8);
       expect([hash(micP), hash(refP)]).toEqual(before);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('raises a quiet mic the same with or without a meeting track', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'scrb-nf-gain-'));
+    try {
+      const micP = join(d, 'mic.wav');
+      const refP = join(d, 'meeting.wav');
+      const quiet = burstSignal(20, 3).map((v) => Math.round(v / 40));
+      writeFileSync(micP, wav(quiet));
+      writeFileSync(refP, wav(burstSignal(20, 4)));
+      const filter = async (meetingWav: string | undefined): Promise<Int16Array> => {
+        const r = await filterMicCopy({
+          helperPath: exe,
+          micWav: micP,
+          meetingWav,
+          workDir: d,
+          settings: GAIN_ONLY,
+        });
+        if (r.kind !== 'filtered') throw new Error(r.reason);
+        return new Int16Array(readFileSync(r.wavPath).buffer.slice(44));
+      };
+      const alone = await filter(undefined);
+      const withMeeting = await filter(refP);
+      const energy = (x: Int16Array): number => x.reduce((sum, v) => sum + v * v, 0);
+      expect(energy(alone)).toBeGreaterThan(energy(quiet));
+      expect(Buffer.from(alone.buffer).equals(Buffer.from(withMeeting.buffer))).toBe(true);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

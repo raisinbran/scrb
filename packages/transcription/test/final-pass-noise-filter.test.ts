@@ -216,6 +216,35 @@ describe('runFinalPass noise filter', () => {
     },
   );
 
+  it.skipIf(process.platform === 'win32')(
+    'without a meeting track, gain control still runs while echo removal reports no reference',
+    async () => {
+      const helper = join(dir, 'fake-helper.sh');
+      writeFileSync(
+        helper,
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --mic) m="$2";; --out) o="$2";; esac; shift; done\ncp "$m" "$o"\n',
+        { mode: 0o755 },
+      );
+      const before = hash(mic);
+      const gain: { filtered: boolean; bypassReason?: string }[] = [];
+      const echo: { applied: boolean; bypassReason?: string }[] = [];
+      await runFinalPass({
+        ...base(),
+        tracks: [{ kind: 'mic', source: { wavPath: mic } }],
+        noiseFilter: {
+          helperPath: helper,
+          settings: { noiseSuppression: 'off', echoCancellation: false, autoGain: true },
+          onResult: (r) => gain.push(r),
+        },
+        echoRemoval: { helperPath: helper, onResult: (r) => echo.push(r) },
+      });
+      expect(gain).toEqual([{ filtered: true }]);
+      expect(echo).toEqual([{ applied: false, bypassReason: 'no-reference' }]);
+      expect(transcribed).toEqual([join(realpathSync(dir), 'work', 'mic-filtered.wav')]);
+      expect(hash(mic)).toBe(before);
+    },
+  );
+
   const exe =
     process.env['SCRB_APM_FILTER'] ??
     join(
