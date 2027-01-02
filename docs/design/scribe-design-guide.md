@@ -17,7 +17,7 @@ Checked against `origin/main` (`73e899d0`) on 2026-11-20. **Proposed** describes
 ## 1. How to use this guide (short version)
 
 1. Find the existing screen or component closest to what you need. Copy its pattern.
-2. Reuse a shared component. Never write a second button, tooltip, banner, dialog or meter.
+2. Reuse a shared component. Never write a second button, tooltip, banner, dialog or meter, and avoid one-time exceptions (section 13, rule 6).
 3. Colours, spacing, type sizes and radius come from tokens only.
 4. Finish with the checklist in section 14 and tick every line in the PR.
 
@@ -109,22 +109,19 @@ Grid is 4px, steps are tokens:
 
 `--space-1` 4 · `--space-2` 8 · `--space-3` 12 · `--space-4` 16 · `--space-5` 24 · `--space-6` 32 · `--space-7` 48
 
-- **Layout B (every screen):** left sidebar | optional second column (a scrollable list) | content panel. Screens with a list (Recordings, Settings, Vocabulary) use `screens/SplitLayout.tsx` and nothing else: one fixed column width (`clamp(200px, 24vw, 280px)`), title at the top of the column, an optional pinned header (search, filters, actions), then the list on its own scroll; the content panel scrolls on its own too. List rows use `components/ListItem.module.css` (`list` and `item`: same padding, radius, hover and selected tint). Screens without a list (Live, Speakers, Help) are one content card on the page tone with the same outer gutter. Do not invent another screen layout, and do not use top pills for sections.
+- **Layout B (every screen):** left sidebar | optional second column (a scrollable list) | content panel. Screens with a list (Recordings, Settings, Vocabulary) use `screens/SplitLayout.tsx` and nothing else: one fixed column width (`clamp(200px, 24vw, 280px)`), title at the top of the column, an optional pinned header (search, filters, actions), then the list on its own scroll; the content panel scrolls on its own too. List rows use `components/ListItem.module.css` (`list` and `item`: same padding, radius, hover and selected tint). Screens without a list (Live, Speakers, Help) are one content card on the page tone with the same outer gutter. Do not use top pills for sections.
 - **Sidebar:** labels and icons by default; a toggle at its bottom left shrinks it to icons only (state saved in the browser's local storage under `scrb.sidebar.collapsed`, since the contract has no field for it). Icons-only items keep their names for screen readers and show them in the shared tooltip. **No button in the left menu may move, sideways, up or down, when it collapses or expands (owner rule, 2026-12-23).** That covers every item, Settings, Help and the toggle. Both states share one vertical layout with the same item height and icon inset; only the width changes and the labels hide. `e2e/speakers-layout-and-chrome.spec.ts` compares the positions to a hundredth of a pixel. At 1000px window width or less it collapses on its own and the toggle is disabled.
 - **List rows with status:** the status badge sits on the same line as the speaker count; a processing meeting shows a short fixed-width bar on that line (outside the row button so it keeps its progress role). No separate rows for status.
-- **One inner padding:** `--space-card-pad` (tokens.css) is the padding of every card and panel. Text, inputs, buttons and tabs start that far from the card edge; a row with its own tint (list rows, transcript lines) extends into it by its own padding so its text lands on the same edge. No one-off panel paddings. Every button, input and tab inside a card, including toolbars, footers, player bars and floating buttons such as Jump to Live, keeps at least `--space-card-pad` from every edge of that card; none touches it (`e2e/transcript-control-inset.spec.ts` enforces this for the transcript cards).
+- **One inner padding:** `--space-card-pad` (tokens.css) is the padding of every card and panel. Text, inputs, buttons and tabs start that far from the card edge; a row with its own tint (list rows, transcript lines) extends into it by its own padding so its text lands on the same edge. Every button, input and tab inside a card, including toolbars, footers, player bars and floating buttons such as Jump to Live, keeps at least `--space-card-pad` from every edge of that card; none touches it (`e2e/transcript-control-inset.spec.ts` enforces this for the transcript cards).
 - **Banners never push content:** every banner, notice and note is an overlay (absolutely positioned, raised, higher z-index) in a space that is always reserved and empty, so it moves nothing and hides no text: the meeting panel keeps a 40px strip at its top (`--popup-gutter`); app notices and list notes float at the bottom edge. Showing or dismissing one must not move or resize anything below it. Use `PopupLayer`/`PopupBanner`; `overlays.test.ts` guards the rule.
 - **Progress bars:** a known percentage fills left to right; with none, a short soft segment sweeps left to right and restarts (never back and forth); reduced motion shows a static partial fill. Keep `role="progressbar"`.
 - **Recordings search:** clicking into the field opens a Filters dropdown: rows with an icon, plain wording and the typed keyword in muted text (`source:`, `from:`, `to:`), then More filters, which opens a dialog (Source, Before/After dates, Clear filters, Cancel, Apply filters). Typing a keyword prefix narrows the rows; a picked filter becomes a chip in the field; the x or Backspace removes it. Escape, an outside click and Tab-away close it.
 - **Skip buttons:** `SkipButton`, an open circular arrow with 15 inside, clockwise to skip forward and mirrored to skip back.
 - Tonal design (the only design in every build, set by `data-design="tonal"` in `index.html`; `e2e/tonal-design.spec.ts` checks it in Electron): one gap, `--space-card-gap` (8px), between stacked cards and panels. Buttons, tabs, cards and panels have no outline: a fill (`--color-card-inset` inside a card, `--color-card` on the page background, set per row with `--btn-fill`) and the radius separate them. Every button, tab and toggle has three looks: selected (card tone, unchanged), idle (soft neutral fill, full-strength text; on the page use `--color-control` with hover `--color-control-hover`, set per row with `--btn-fill` and `--btn-hover`) and disabled (muted text, fill at 30% of idle so it nearly vanishes into the background; stays legible). The keyboard focus ring stays. Inputs and selects keep their subtle edge so the field passes non-text contrast. List-style menus (Settings groups, the Recordings list) share `components/ListItem.module.css`: hover `--color-card-inset`, selected `--color-page`. Secondary menus hug their content; the main panel takes the rest.
 - Two corner radii: `--radius` (10px) for panels, cards, dialogs, menus, section boxes and the save bar; `--radius-control` (6px) for buttons, inputs, selects, tabs, list items, tooltips, banners (compact strips), badges and small bars. A test allows only those two tokens, `50%` or `0`. The mini window is exempt from the test but uses `--radius-control`. A control inside a card is always one step tighter than the card.
-- `--control-height` 30px: dropdowns, buttons and icon buttons that share a row are this tall so they line up.
-- **Box sizing for controls:** every control that shares a row uses `box-sizing: border-box`, so `--control-height` already includes its padding and border. A `content-box` button with `min-height: var(--control-height)` ends up taller than its neighbours (this made the speed button 40px tall). Check the row's heights in the browser before showing a screenshot.
 - **Icon and text pairs** (a person icon with a count, an icon with a label): one `inline-flex` with `align-items: center`, `line-height: 1` on the text, and the icon the same height as the text's cap height or a little more (16px beside 13 to 16px text). Zoom the screenshot to check that the centres line up.
 - **List cards stay compact.** A row in a list card (Recordings, Speakers, Vocabulary) holds a title, a meta line, chips and at most one thin progress bar. No banners, multi-line notices or reminders inside a list card, not even a dismissable one: a notice that must be shown goes in the panel's `PopupLayer` (transient, fades) or into a tooltip on the row's chip. If a row grows taller while something runs, it is a design flaw.
-- **No per-screen overrides.** A fix that needs a screen-only pixel value, a copied gradient or a `:global` override means the shared piece is wrong: change the token or the shared component (`tokens.css`, `Menu`, `Tooltip`, `SplitLayout`) so every screen gets it. Breakpoints that switch layout live in one place (a constant or token), not in both JS and CSS.
-- **One scroll bar (owner rule, 2026-12-23).** Every scrolling area uses the slim rounded bar in `tokens.css`: `--scrollbar-size` (8px, the gap between cards), no arrows, no track. It shows only while the pointer is over that area or for a second after a key scrolls it, and its strip is always kept, so nothing shifts. `lib/scroll-bars.ts` decides when. Never style a scroll bar in a screen's own CSS. Windows high-contrast themes keep the system's bars.
+- **One scroll bar (owner rule, 2026-12-23).** Every scrolling area uses the slim rounded bar in `tokens.css`: `--scrollbar-size` (8px, the gap between cards), no arrows, no track. It shows only while the pointer is over that area or for a second after a key scrolls it, and its strip is always kept, so nothing shifts. `lib/scroll-bars.ts` decides when. Windows high-contrast themes keep the system's bars.
 - **Every scrolling area works by keyboard.** `SplitLayout`'s content panel is a named region and becomes a tab stop when it scrolls (`contentLabel` names it). Page Up and Page Down in the list beside it (`SettingsNav`) scroll the panel. A new scrolling area without controls inside needs `tabIndex={0}`, a role and a name.
 - **A toggle stays under the pointer (owner rule, 2026-12-23).** A button that switches something on and off, or opens and closes something, sits in exactly the same spot in both states, so a second click without moving the mouse undoes the first. This holds even when the thing it controls changes size (the sidebar) and when its icon or label changes (Play and Pause). Test it by comparing the button's position in both states.
 - **One row of buttons stays one row.** Never let a row of buttons, tabs or tools wrap to a second row. When they no longer fit, group them: tabs become one dropdown button (current tab as its label) beside the tools; secondary actions go into a menu. Measure the width a full row needs, keep it, and decide the same way on every tab so nothing shifts when the person switches tabs.
@@ -134,10 +131,11 @@ Grid is 4px, steps are tokens:
 
 **Hard rules for rhythm**
 
-1. **Equal gaps between sibling items.** Siblings in one row or column use one gap token, set with `gap` on the parent, not margins on children. Never mix 8px and 12px between neighbours.
-2. **Every settings row and heading group repeats the same vertical spacing.** Settings sections are boxes with `--space-3` padding top/bottom, `--space-4` sides, `--space-3` between sections; legend sits `--space-2` above its contents; field grids use `--space-3` rows and `--space-4` columns. A new section copies these; it does not pick its own numbers.
-3. No magic pixel values for spacing. The few px literals that exist are fixed sizes (30px controls, 64px meter), not gaps.
-4. Fixed-size controls do not resize when their value changes (the sensitivity value box reserves `9ch` so "Automatic" and "-100 dB" take the same room; the slider itself is meant to be a fixed 220px, which is pending in PR #288). Test: change the value and confirm nothing shifts.
+1. **Settings spacing.** Sections are boxes with `--space-3` padding top/bottom, `--space-4` sides, `--space-3` between sections; legend sits `--space-2` above its contents; field grids use `--space-3` rows and `--space-4` columns. A new section copies these.
+2. No magic pixel values for spacing. The few px literals that exist are fixed sizes (30px controls, 64px meter), not gaps.
+3. Fixed-size controls do not resize when their value changes (the sensitivity value box reserves `9ch` so "Automatic" and "-100 dB" take the same room; the slider itself is meant to be a fixed 220px, which is pending in PR #288). Test: change the value and confirm nothing shifts.
+
+Equal gaps between siblings (section 13, rule 5):
 
 ```css
 /* Do */
@@ -181,7 +179,7 @@ Grid is 4px, steps are tokens:
 
 ## 8. Component catalogue
 
-Always import these; do not re-implement.
+Always import these (section 13, rule 6).
 
 ### Button (`components/Button.tsx`)
 
@@ -207,9 +205,9 @@ Variants: `secondary` (default, bordered, transparent), `primary` (accent fill, 
 
 ### Tooltip (`components/Tooltip.tsx`)
 
-Wraps one control. Opens without a hover delay, instantly on keyboard focus, then fades in and out over 80ms; hides on leave, blur, Escape or click. Themed (raised surface, border, `--text-xs`) using the resolved Light/Dark/System color tokens. Existing accessible descriptions are preserved when the tooltip is open. Max 240px; `\n` makes a line break. **No line for a single leftover word (owner rule, 2026-12-23).** Shorten the sentence until it fits; a sentence plus a link is two lines, one each. Aim for two lines in any tooltip. `text-wrap: pretty` in the shared bubble keeps a longer one from ending on a lone word. Use it for: icon-only names, why a control is disabled ("Placeholder: this switch doesn't remove echo yet."), short explanations that replace a permanent paragraph. Never put essential information only in a tooltip: the control must still be usable and named without it. Do not use the `title` attribute for tips. **Pointer:** every tooltip has a pointer with a softly rounded tip, centred on the target. The bubble has a 1px `--color-border` outline and the pointer is a rotated square carrying the same outline, so it shows on a surface of the bubble's own tone (a dialog or card), where a shadow-only pointer vanished. Do not draw a pointer another way. **Placement:** see the fixed-placement rule below. A tooltip must not cover the target's neighbours, meaning controls in the same row as the target; it may cover controls and text in other rows.
+Wraps one control. Opens without a hover delay, instantly on keyboard focus, then fades in and out over 80ms; hides on leave, blur, Escape or click. Themed (raised surface, border, `--text-xs`) using the resolved Light/Dark/System color tokens. Existing accessible descriptions are preserved when the tooltip is open. Max 240px; `\n` makes a line break. **No line for a single leftover word (owner rule, 2026-12-23).** Shorten the sentence until it fits; a sentence plus a link is two lines, one each. Aim for two lines in any tooltip. `text-wrap: pretty` in the shared bubble keeps a longer one from ending on a lone word. Use it for: icon-only names, why a control is disabled ("Placeholder: this switch doesn't remove echo yet."), short explanations that replace a permanent paragraph. Never put essential information only in a tooltip: the control must still be usable and named without it. Do not use the `title` attribute for tips. **Pointer:** every tooltip has a pointer with a softly rounded tip, centred on the target. The bubble has a 1px `--color-border` outline and the pointer is a rotated square carrying the same outline, so it shows on a surface of the bubble's own tone (a dialog or card), where a shadow-only pointer vanished. **Placement:** see the fixed-placement rule below. A tooltip must not cover the target's neighbours, meaning controls in the same row as the target; it may cover controls and text in other rows.
 
-**One fixed placement per tooltip (owner rule, 2026-12-23).** A control's tooltip always opens on the same side, whatever the window size, the scroll position or the controls around it. It never picks another side to fit. An exception needs the owner's explicit permission for that tooltip. Pick the side once, in code, so that it has room everywhere the control can be:
+**One fixed placement per tooltip (owner rule, 2026-12-23).** A control's tooltip always opens on the same side, whatever the window size, the scroll position or the controls around it. It never picks another side to fit. For an exception, see section 13, rule 6. Pick the side once, in code, so that it has room everywhere the control can be:
 
 | Where the control is                                                                       | `placement`       |
 | ------------------------------------------------------------------------------------------ | ----------------- |
@@ -221,7 +219,7 @@ At the window's edge the bubble only slides to stay inside, with its pointer sti
 
 **A tooltip appears only when asked for (owner rule, 2026-12-23).** That means the pointer moved onto the control, or a navigation key (Tab, arrows, Home, End) moved focus to it. Coming back to the window with Alt+Tab, a dialog closing, or a script moving focus opens nothing, and a tooltip that is open closes when the window loses focus. `components/tooltip-intent.ts` decides this for every tooltip; do not open one from a plain `focus` event.
 
-**Links in hints:** when a tooltip, banner or notice sends the person to another screen, the destination word is a `ScreenLink` (`lib/navigation.tsx`), shown in the accent colour with an underline; do not add one-off buttons. A tooltip holding a link takes `interactive`: it can be hovered and stays open 250ms after the pointer leaves. Its links are pointer-only, so the same place must also be reachable from the sidebar or tabs.
+**Links in hints:** when a tooltip, banner or notice sends the person to another screen, the destination word is a `ScreenLink` (`lib/navigation.tsx`), not a button, shown in the accent colour with an underline. A tooltip holding a link takes `interactive`: it can be hovered and stays open 250ms after the pointer leaves. Its links are pointer-only, so the same place must also be reachable from the sidebar or tabs.
 
 ### PopupLayer and PopupBanner (`components/PopupBanner.tsx`)
 
@@ -255,7 +253,7 @@ When the safe choice is to stay (`QuitDialog`), staying is the primary button on
 
 ### Level meter (`screens/live/LevelMeters.tsx`)
 
-`role="meter"`, 8px tall, 64px wide, `--color-ok` fill on a `--color-surface-selected` track, range -60 to 0 dB, updated straight on the DOM (no React render per level). **Hard rule: any control that takes audio input shows this same meter, not a new one.** Reuse `LevelMeters` or its `Meter`; do not draw another bar.
+`role="meter"`, 8px tall, 64px wide, `--color-ok` fill on a `--color-surface-selected` track, range -60 to 0 dB, updated straight on the DOM (no React render per level). **Hard rule: any control that takes audio input shows this same meter.** Reuse `LevelMeters` or its `Meter`.
 
 ### Toggles, radios, selects, sliders
 
@@ -329,8 +327,16 @@ Every screen must handle every state the UI Specification lists for it. A state 
 2. **Audio input shows live levels.** Anything that lets someone check or choose an input (Test mic, pickers) uses `LevelMeters`/`Meter`, same size and colour. On Live, Mic/Meeting meters stay beside both pickers under "Levels"; in Settings, Test mic's mic-only meter sits directly above the audio switches.
 3. **Add a new button to the existing row, in a consistent position.** Do not float it or add a new row. Example: Hide is in the mini window's button row immediately left of "Open Scribe"; export, folder, audio folder and delete sit together in the meeting icon row.
 4. **Icons are standard.** Minimise is "-", dismiss is X, trash is delete. One icon, one meaning, everywhere.
-5. **One spacing token between sibling items.** See section 6.
-6. **Reuse, never duplicate.** If a second copy of a component is tempting, extend the shared one. `MicTest` is kept self-contained so PR #288 can move it between screens with a three-line change.
+5. **Options of equal standing match (owner rule, 2026-12-28).** Options of equal standing on the same screen or menu use the same text size, control size and spacing. Equal standing means the same role: the switches in Settings, the items in one menu, the buttons in one row. A heading and the options under it are not equal.
+   - **Text size:** all their labels use one text token, and all their descriptions use one text token.
+   - **Control size:** dropdowns, buttons and icon buttons that share a row are `--control-height` (30px) tall so they line up, and segmented options use the shared button size. The few roles with a size of their own are in the button set table (Round 14 rules). Every control that shares a row uses `box-sizing: border-box`, so `--control-height` already includes its padding and border; a `content-box` button with `min-height: var(--control-height)` ends up taller than its neighbours (this made the speed button 40px tall). Check the row's heights in the browser before showing a screenshot.
+   - **Spacing:** siblings in one row or column use one gap token, set with `gap` on the parent, not margins on children. Never mix 8px and 12px between neighbours. The values for Settings are in section 6.
+   - If one of them needs to differ, rule 6 applies.
+6. **Avoid one-time exceptions if possible (owner rule, 2026-12-28).** If one item needs different handling, make it an option with a sensible default.
+   - **Behaviour:** the option is a choice the person can make for every similar item, not a special case in code for one of them. A new setting still needs approval first (rule 8).
+   - **Look and layout:** reuse the shared piece; never make a second copy or a one-screen version. If it does not fit, change the token or the shared component (`tokens.css`, `Menu`, `Tooltip`, `SplitLayout`) so every screen gets the change, or give the component an option whose default leaves the other screens as they are. Do not use a screen-only pixel value, a copied gradient or a `:global` override. Breakpoints that switch layout live in one place (a constant or token), not in both JS and CSS.
+   - **Covers** screen layouts, card padding, section spacing, scroll bars, banners, button styles, tooltip pointers and level meters alike. A tooltip that opens on a different side also needs the owner's explicit permission for that tooltip.
+   - Exceptions this guide already records stay as they are.
 7. **Explanations go in tooltips, not permanent rows.** Re-process info became a tooltip. A permanent paragraph is for facts the person needs before acting.
 8. **Do not add a hidden option.** A setting, field or contract change that is not approved stays out of the UI. `packages/contracts/` changes only with owner approval; if the contract lacks something, write a handoff note in `docs/handoffs/`. Example: a model picker or benchmark button needs approved contract changes, so it is documented in a handoff, not built.
 9. **Do not show what does not work.** Hide or label honestly (see "Automatic" sensitivity).
@@ -342,11 +348,12 @@ Every screen must handle every state the UI Specification lists for it. A state 
 ## 14. Pre-merge UI checklist (copy into the PR and tick)
 
 - [ ] Read this guide and matched the nearest existing screen.
-- [ ] Spacing: only `--space-*`; sibling gaps equal; settings rows and headings use the standard rhythm.
+- [ ] Spacing: only `--space-*`; settings rows and headings use the standard rhythm.
+- [ ] Options of equal standing match in text size, control size and spacing (section 13, rule 5).
 - [ ] Screen heading, empty-state text and card content share one left inset (`--space-card-pad`); the list card and the first content card have the same top edge. A `PopupLayer` is never a flex sibling that adds a gap. Check the empty state too, and guard it with a real bounding-box test (see `speakers-layout-and-chrome.spec.ts`).
 - [ ] Controls inside any card keep the card inset (`--space-card-pad`); none touch the card edge.
 - [ ] Colours: tokens only; no `#`, `rgb`, `hsl` outside `tokens.css`; radius is `var(--radius)` (panels) or `var(--radius-control)` (controls).
-- [ ] Reused shared components (Button, IconButton, Tooltip, PopupBanner, Dialog, Progress, meters); nothing duplicated.
+- [ ] Reused shared components (Button, IconButton, Tooltip, PopupBanner, Dialog, Progress, meters); nothing duplicated, no one-time exceptions (section 13, rule 6).
 - [ ] Every icon-only control has a `label` and tooltip.
 - [ ] Banners, notices and toasts are dismissed with the shared X `DismissButton`, never a text button.
 - [ ] Banners use `PopupLayer` inside the right panel and cover no control (checked at 1280×720).
@@ -389,7 +396,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 8. Run `npm run check`; tick section 14.
 
 - **Dismissing is always the X:** dismissing a banner, notice or toast uses the shared `DismissButton` (X, tooltip and name "Dismiss…") in the banner's `dismissSlot`, never a text button; `components/dismiss-button-rule.test.ts` fails on a text Dismiss button.
-- **One banner look:** every banner or notice that pops over a panel uses `components/Banner.module.css`: 75% of that panel's width, centred, compact padding, raised surface, no border (a coloured inner edge marks the level: accent for information, amber for warnings, red for errors). Never set another width or look on a banner.
+- **One banner look:** every banner or notice that pops over a panel uses `components/Banner.module.css`: 75% of that panel's width, centred, compact padding, raised surface, no border (a coloured inner edge marks the level: accent for information, amber for warnings, red for errors).
 - **One list column width:** every two-column screen (Recordings, Settings, Vocabulary, and Speakers later) uses `SplitLayout`'s `clamp(212px, 24.6vw, 282px)` column and nothing else. Measured in the browser: 236px at 960, 266px at 1080 and 282px from about 1146px up, identical on all three screens.
 - **Vocabulary list:** one line per term (name, then a small badge for Suggested or Disabled, none for Enabled), a segmented All, Suggested, Enabled, Disabled filter with counts above, sorted Suggested, Enabled, Disabled. The misheard versions live in the detail panel.
 
@@ -397,7 +404,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 
 - Banners hug their text: `fit-content`, centred, at most 75% of the panel and 32rem, `text-wrap: balance`. Stacked banners keep a gap.
 - The playback row is always one row. The seek track flexes and shrinks; below 460 px of player width the transport buttons tighten and volume moves into a popover (it never disappears). The speed button is sized to its widest label and its menu is exactly as wide as the button. A list row shows the speaker count as a person icon and number (tooltip "Speakers") so the Processing row, with its status chip and progress bar, fits the 212 px column without clipping. The window minimum width is 720 px.
-- Deliberate exception to the soft idle fill: media transport icons (play, skip back, skip forward) have no idle fill. A round fill shows on hover, focus and press; the hit target stays 34 px. Speed and Jump to playback keep the normal button fill.
+- Deliberate exception to the soft idle fill, idle only (owner, 2026-12-28): media transport icons (play or pause, skip back, skip forward) have no fill at rest. Hovered, pressed or disabled, they look like every other `IconButton` and have no styles of their own for those states (`e2e/transport-buttons.spec.ts` compares them with the volume button). The hit target stays 34 px. Speed and Jump to playback keep the normal button fill.
 - The sidebar toggle sits at the bottom; the sidebar is its own card.
 - Search fields show their full placeholder at 960 px. A title-row action (Import, info icon) sits right of the title.
 
@@ -415,7 +422,7 @@ Every screen must handle every state the UI Specification lists for it. A state 
 - No banner gutter. The popup layer has zero height and banners float over the top of the card; every card keeps the same small top padding (`--space-card-pad`).
 - Every optional banner has an X; only errors and recording or data-safety notices lack one. A dismissal lasts for that meeting or session and counts as the first dismissal for the one-time pointer. The pointer is persisted when it closes, so a dismissal with no pointer showing is never lost.
 - Banners use the elevated tokens `--color-banner` (lighter than the card in dark, a cool off-white in light) and `--shadow-banner`, plus the coloured left accent for warning and danger.
-- Button set (the only styles in use; add none without a stated reason):
+- Button set (the only styles in use):
 
 | Role                                                     | Component                                                        | Size                                  | Padding                   | Type                     |
 | -------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------- | ------------------------- | ------------------------ |
@@ -430,5 +437,5 @@ The Live and Recordings transcript toolbars use the same two `IconButton`s for t
 ## Round 15 rules
 
 - **Toggle rule (one sentence):** in content and detail panels, the selected tab or segmented option takes the dark fill (`--color-control`) and every available option takes the lighter fill (`--color-card` on the page, `--color-card-inset` inside a card); disabled is about 30% of the idle fill. Menus and lists (Help, Settings groups, the Recordings list, filter menus) keep their own selected style.
-- Every segmented option and every button uses `--radius-control` and the shared button size; the selected segment never uses the accent colour.
+- Every segmented option and every button uses `--radius-control`; the selected segment never uses the accent colour.
 - Stacked banners share one container: as wide as the widest banner (at least 280 px, at most 75% of the panel), centred at the top of the panel, each banner stretched to that width, 8 px between them, X at the top-right of each. The same container class is used by panel stacks, Live alerts and the app notices.
